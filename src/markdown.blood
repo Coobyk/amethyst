@@ -21,6 +21,8 @@ pub struct Block {
     pub lang: str
     pub checked: bool
     pub rows: Vec<Vec<str>>
+    pub depth: u64 = 0u64
+    pub body: str = ""
 }
 
 pub struct Doc {
@@ -50,6 +52,10 @@ pub struct Span {
 pub struct Heading {
     pub level: u64
     pub text: str
+}
+
+fn is_alnum(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
 }
 
 fn find_or(s: str, needle: str, from: u64, fallback: u64) -> u64 {
@@ -169,13 +175,15 @@ pub fn parse(src: str) -> Doc {
             continue
         }
         if line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ ") {
+            let indent = raw.len() - raw.trim().len()
+            let depth = if indent > 16u64 { 8u64 } else { indent / 2u64 }
             let rest = line[2..].trim()
             if rest.starts_with("[ ] ") || rest.starts_with("[x] ") || rest.starts_with("[X] ") {
                 let checked = rest.starts_with("[x] ") || rest.starts_with("[X] ")
                 let body = rest[4..].trim().clone()
-                blocks.push(Block { kind: .Task, level: 0u64, text: body, lang: "", checked, rows: [] })
+                blocks.push(Block { kind: .Task, level: 0u64, text: body, lang: "", checked, rows: [], depth, body: "" })
             } else {
-                blocks.push(Block { kind: .Bullet, level: 0u64, text: rest.clone(), lang: "", checked: false, rows: [] })
+                blocks.push(Block { kind: .Bullet, level: 0u64, text: rest.clone(), lang: "", checked: false, rows: [], depth, body: "" })
             }
             i += 1u64
             continue
@@ -183,9 +191,15 @@ pub fn parse(src: str) -> Doc {
         if is_ordered(line) {
             let b: [u8] = line
             let d = 0u64
-            while d < b.len && b[d] >= 48u8 && b[d] <= 57u8 { d += 1u64 }
+            let num = 0u64
+            while d < b.len && b[d] >= 48u8 && b[d] <= 57u8 {
+                num = num * 10u64 + (b[d] - 48u8).to_u64()
+                d += 1u64
+            }
+            let indent = raw.len() - raw.trim().len()
+            let depth = if indent > 16u64 { 8u64 } else { indent / 2u64 }
             let body = if d + 2u64 <= line.len() { line[d + 2u64..].trim().clone() } else { "" }
-            blocks.push(Block { kind: .Ordered, level: 0u64, text: body, lang: "", checked: false, rows: [] })
+            blocks.push(Block { kind: .Ordered, level: num, text: body, lang: "", checked: false, rows: [], depth, body: "" })
             i += 1u64
             continue
         }
@@ -196,8 +210,17 @@ pub fn parse(src: str) -> Doc {
                 if close > 2u64 && close < rest.len() {
                     let kind = rest[2..close].trim().clone()
                     let title = if close + 1u64 < rest.len() { rest[close + 1u64..].trim().clone() } else { "" }
-                    blocks.push(Block { kind: .Callout, level: 0u64, text: title, lang: kind, checked: false, rows: [] })
+                    let cbody = ""
                     i += 1u64
+                    while i < n && lines[i].trim().starts_with(">") {
+                        let cl = lines[i].trim()
+                        let stripped = if cl.len() > 2u64 { cl[2..].trim() } else { "" }
+                        if stripped.starts_with("[!") { break }
+                        if cbody.len() > 0u64 { cbody.push("\n") }
+                        cbody.push(stripped)
+                        i += 1u64
+                    }
+                    blocks.push(Block { kind: .Callout, level: 0u64, text: title, lang: kind, checked: false, rows: [], depth: 0u64, body: cbody })
                     continue
                 }
             }
@@ -353,13 +376,21 @@ pub fn parse_inline(s: str) -> Vec<Span> {
             }
         }
         if rest.starts_with("*") || rest.starts_with("_") {
-            let close = find_or(rest, rest[..1].clone(), 1u64, 0u64)
-            if close > 1u64 {
-                push_plain(mut out, plain)
-                plain = ""
-                push_span(mut out, .Italic, rest[1..close].clone(), "")
-                i += close + 1u64
-                continue
+            let marker = rest[..1].clone()
+            let prev_alnum = i > 0u64 && is_alnum(s.byte(i - 1u64))
+            if !(marker == "_" && prev_alnum) {
+                let close = find_or(rest, marker.clone(), 1u64, 0u64)
+                if close > 1u64 {
+                    let after = i + close + 1u64
+                    let next_alnum = marker == "_" && after < n && is_alnum(s.byte(after))
+                    if !next_alnum {
+                        push_plain(mut out, plain)
+                        plain = ""
+                        push_span(mut out, .Italic, rest[1..close].clone(), "")
+                        i += close + 1u64
+                        continue
+                    }
+                }
             }
         }
         let d = std.text.decode_char(s, i)

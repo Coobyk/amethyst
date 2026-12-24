@@ -9,11 +9,16 @@ telemetry.
 
 ## Features
 
+- **Obsidian-style workspace** — a tab strip with vault name in the title bar, a left icon ribbon,
+  a collapsible file explorer, a centred reading/editing column, a right sidebar for backlinks,
+  tags and outline, and a status bar. Dark and light palettes mirror Obsidian's defaults.
 - **Vaults as folders** — open or create any directory; every note is a plain `.md` file.
-- **Editor modes** — `Preview` (rendered WYSIWYG reading view), `Source` (raw Markdown editor),
-  and `Split` (both side by side). Toggle with `Ctrl+E` or the toolbar.
-- **Markdown** — CommonMark-style blocks and GFM extras: headings, paragraphs, lists, task lists,
-  code fences, blockquotes, callouts (`> [!note] Title`), tables, horizontal rules,
+- **Editor modes** — `Reading` (rendered WYSIWYG view), `Editing` (raw Markdown editor), and
+  `Split` (both side by side). Toggle with `Ctrl+E` or the header buttons. Typing while in Reading
+  view automatically switches to Editing.
+- **Markdown** — CommonMark-style blocks and GFM extras: headings, paragraphs, nested bullet and
+  numbered lists (numbers preserved), task lists (click to toggle), code fences, blockquotes,
+  multi-line callouts (`> [!note] Title`), tables, horizontal rules,
   bold/italic/strikethrough/highlight, inline code, links.
 - **Knowledge graph** — `[[wikilinks]]`, `![[embeds]]`, Markdown links, backlinks, tags with counts,
   outline, and a graph view of the whole vault.
@@ -22,10 +27,10 @@ telemetry.
 - **LaTeX + Typst math** — `$inline$`, `$$block$$`, ```` ```math ````, ```` ```latex ```` and
   ```` ```typst ```` blocks render through a built-in Unicode math typesetter (fractions, roots,
   superscripts/subscripts, Greek letters and common operators).
-- **Quick switcher, search, command palette** — `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+K`.
+- **Quick switcher, search, command palette** — `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+K` (palette filters
+  as you type).
 - **Import** — copy an Obsidian vault or Markdown folder (notes, canvases, attachments) into a new
   vault. Obsidian's `.obsidian/` internals are skipped.
-- **Themes** — dark and light, persisted in `~/.config/amethyst/config.conf`.
 - **Offline by default** — no HTTP dependency, no analytics, no telemetry, no network code.
 
 ## Build
@@ -71,7 +76,7 @@ import an existing Obsidian vault. Configuration lives in `~/.config/amethyst/co
 | `Ctrl+K` | Command palette |
 | `Ctrl+N` | New note |
 | `Ctrl+S` | Save current note |
-| `Ctrl+E` | Cycle Preview → Source → Split |
+| `Ctrl+E` | Cycle Reading → Editing → Split |
 | `Ctrl+B` | Toggle sidebar |
 | `Ctrl+G` | Graph view |
 | `Esc` | Close overlay |

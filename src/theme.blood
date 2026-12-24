@@ -1,9 +1,11 @@
 namespace amethyst.theme
 
+/// Obsidian-inspired palettes. Dark mirrors Obsidian's default dark theme:
+/// #1e1e1e canvas, #262626 sidebars, #dadada text, #7f6df2 accent.
 pub struct Palette {
     pub bg: ui.Color
-    pub surface: ui.Color
     pub panel: ui.Color
+    pub surface: ui.Color
     pub border: ui.Color
     pub text: ui.Color
     pub muted: ui.Color
@@ -13,39 +15,48 @@ pub struct Palette {
     pub link: ui.Color
     pub danger: ui.Color
     pub selection: ui.Color
+    pub tab_active: ui.Color
+    pub tab_inactive: ui.Color
+    pub titlebar: ui.Color
 }
 
 pub fn dark() -> Palette {
     Palette {
-        bg: ui.Color.srgb(16u8, 14u8, 20u8, 1.0)
-        surface: ui.Color.srgb(26u8, 23u8, 32u8, 1.0)
-        panel: ui.Color.srgb(22u8, 19u8, 28u8, 1.0)
-        border: ui.Color.srgb(50u8, 44u8, 62u8, 1.0)
-        text: ui.Color.srgb(232u8, 226u8, 240u8, 1.0)
-        muted: ui.Color.srgb(150u8, 142u8, 166u8, 1.0)
-        accent: ui.Color.srgb(167u8, 130u8, 242u8, 1.0)
-        accent_soft: ui.Color.srgb(64u8, 48u8, 96u8, 1.0)
-        code_bg: ui.Color.srgb(30u8, 26u8, 40u8, 1.0)
-        link: ui.Color.srgb(190u8, 160u8, 250u8, 1.0)
-        danger: ui.Color.srgb(238u8, 110u8, 130u8, 1.0)
-        selection: ui.Color.srgb(88u8, 66u8, 128u8, 1.0)
+        bg: ui.Color.srgb(30u8, 30u8, 30u8, 1.0)
+        panel: ui.Color.srgb(38u8, 38u8, 38u8, 1.0)
+        surface: ui.Color.srgb(42u8, 42u8, 42u8, 1.0)
+        border: ui.Color.srgb(54u8, 54u8, 54u8, 1.0)
+        text: ui.Color.srgb(218u8, 218u8, 218u8, 1.0)
+        muted: ui.Color.srgb(153u8, 153u8, 153u8, 1.0)
+        accent: ui.Color.srgb(127u8, 109u8, 242u8, 1.0)
+        accent_soft: ui.Color.srgb(58u8, 51u8, 87u8, 1.0)
+        code_bg: ui.Color.srgb(22u8, 22u8, 22u8, 1.0)
+        link: ui.Color.srgb(155u8, 138u8, 251u8, 1.0)
+        danger: ui.Color.srgb(233u8, 49u8, 71u8, 1.0)
+        selection: ui.Color.srgb(58u8, 51u8, 87u8, 1.0)
+        tab_active: ui.Color.srgb(32u8, 32u8, 32u8, 1.0)
+        tab_inactive: ui.Color.srgb(24u8, 24u8, 24u8, 1.0)
+        titlebar: ui.Color.srgb(24u8, 24u8, 24u8, 1.0)
     }
 }
 
 pub fn light() -> Palette {
     Palette {
-        bg: ui.Color.srgb(250u8, 248u8, 252u8, 1.0)
+        bg: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+        panel: ui.Color.srgb(246u8, 246u8, 246u8, 1.0)
         surface: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
-        panel: ui.Color.srgb(242u8, 238u8, 247u8, 1.0)
-        border: ui.Color.srgb(214u8, 206u8, 226u8, 1.0)
-        text: ui.Color.srgb(32u8, 26u8, 44u8, 1.0)
-        muted: ui.Color.srgb(112u8, 102u8, 126u8, 1.0)
-        accent: ui.Color.srgb(118u8, 74u8, 210u8, 1.0)
-        accent_soft: ui.Color.srgb(226u8, 214u8, 250u8, 1.0)
-        code_bg: ui.Color.srgb(240u8, 236u8, 246u8, 1.0)
-        link: ui.Color.srgb(94u8, 56u8, 180u8, 1.0)
-        danger: ui.Color.srgb(190u8, 40u8, 70u8, 1.0)
-        selection: ui.Color.srgb(212u8, 198u8, 242u8, 1.0)
+        border: ui.Color.srgb(224u8, 224u8, 224u8, 1.0)
+        text: ui.Color.srgb(34u8, 34u8, 34u8, 1.0)
+        muted: ui.Color.srgb(119u8, 119u8, 119u8, 1.0)
+        accent: ui.Color.srgb(109u8, 74u8, 221u8, 1.0)
+        accent_soft: ui.Color.srgb(239u8, 234u8, 253u8, 1.0)
+        code_bg: ui.Color.srgb(243u8, 243u8, 243u8, 1.0)
+        link: ui.Color.srgb(109u8, 74u8, 221u8, 1.0)
+        danger: ui.Color.srgb(233u8, 49u8, 71u8, 1.0)
+        selection: ui.Color.srgb(227u8, 220u8, 251u8, 1.0)
+        tab_active: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+        tab_inactive: ui.Color.srgb(240u8, 240u8, 240u8, 1.0)
+        titlebar: ui.Color.srgb(240u8, 240u8, 240u8, 1.0)
     }
 }
 

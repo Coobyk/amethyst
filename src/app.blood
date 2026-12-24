@@ -51,6 +51,7 @@ pub enum Msg {
     TagClick(str)
     GraphClick(str)
     EditorText(str)
+    PreviewText(str)
     EditorKey(ui.KeyIn)
     EditorClick(u64)
     AddCard
@@ -220,7 +221,8 @@ pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
     let is_canvas = p.ends_with(".canvas")
     let cv = if is_canvas { amethyst.canvas.parse(text) } else { amethyst.canvas.empty() }
     let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }
-    s.tabs.push(Tab { path: p.clone(), text, cursor: 0u64, dirty: false, view: vw, canvas: cv })
+    let end_at = text.len()
+    s.tabs.push(Tab { path: p.clone(), text, cursor: end_at, dirty: false, view: vw, canvas: cv })
     s.active = s.tabs.len() - 1u64
     s.view = vw
     let existing = s.contents.lookup(p) ?? ""

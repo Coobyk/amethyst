@@ -27,7 +27,7 @@ pub fn search(query: str, paths: Vec<str>, contents: Map<str, str>) -> Vec<Hit> 
             ln += 1u64
             if amethyst.util.contains_ci(line, q) {
                 let t = line.trim()
-                let snippet = if t.len() > 120u64 { t[..120u64].clone() } else { t.clone() }
+                let snippet = if t.len() > 120u64 { t[..t.floor_char_boundary(120u64)].clone() } else { t.clone() }
                 let score = 10u64 + (if title_hit { 5u64 } else { 0u64 })
                 out.push(Hit { path: p.clone(), line: ln, snippet, score })
                 break

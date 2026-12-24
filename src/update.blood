@@ -1,7 +1,20 @@
 namespace amethyst
 
-fn editor_focus_id() -> ui.Id {
-    ui.key("root").child("body").child("center").child("note-pane").child("editor-scroll")
+fn preview_focus_id() -> ui.Id {
+    ui.key("root").child("body").child("center").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+}
+
+fn focus_id(s: App) -> ui.Id {
+    if s.mode is .Preview { return preview_focus_id() }
+    editor_focus_id(s)
+}
+
+fn editor_focus_id(s: App) -> ui.Id {
+    let base = ui.key("root").child("body").child("center").child("note-pane")
+    if s.mode is .Split {
+        return base.child("split").child("split-src").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+    }
+    base.child("source-row").child("source-col").child("editor-scroll").child("editor-input")
 }
 
 fn refresh_overlay(mut s: App) {
@@ -83,13 +96,13 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             open_note(mut s, path)
             s.overlay = .None
             save_ui_state(s)
-            if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
         },
         .OpenWiki(target) => {
             open_wiki(mut s, target)
             s.overlay = .None
             save_ui_state(s)
-            if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
         },
         .CloseTab(i) => {
             close_tab(mut s, i)
@@ -101,7 +114,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.active = i
                 s.view = s.tabs[i].view
             }
-            if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
         },
         .QuickSwitcher => {
             save_tab_if_dirty(mut s)
@@ -117,6 +130,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .PaletteOpen => {
             s.overlay = .Palette
+            s.query = "".clone()
             refresh_overlay(mut s)
         },
         .NewNoteOpen => {
@@ -131,6 +145,14 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .ImportOpen => {
             s.overlay = .Import
+            if s.import_dst.len() == 0u64 {
+                let home = amethyst.vault.home_dir()
+                s.import_dst = if s.vault.len() > 0u64 { s.vault.clone() } else { "${home}/AmethystVault" }
+            }
+            if s.import_src.len() == 0u64 {
+                s.status = "Enter the folder you want to import"
+                s.status_ok = true
+            }
         },
         .CloseOverlay => {
             s.overlay = .None
@@ -156,7 +178,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 open_note(mut s, p)
                 if ov is .Search { save_ui_state(s) }
                 s.overlay = .None
-                if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+                cmds.focus(focus_id(s))
             }
         },
         .PaletteRun(i) => {
@@ -170,7 +192,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 5u64 => { s.dark = !s.dark; save_ui_state(s) },
                 6u64 => { s.sidebar = !s.sidebar; save_ui_state(s) },
                 7u64 => { s.right = !s.right; save_ui_state(s) },
-                8u64 => { cycle_mode(mut s); if s.mode != .Preview { cmds.focus(editor_focus_id()) } },
+                8u64 => { cycle_mode(mut s); cmds.focus(focus_id(s)) },
                 9u64 => { save_tab_if_dirty(mut s) },
                 10u64 => { s.overlay = .Import },
                 _ => {}
@@ -182,7 +204,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .SetMode(m) => {
             s.mode = m
             save_ui_state(s)
-            if m != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
         },
         .SetView(v) => {
             s.view = v
@@ -209,7 +231,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.status = "Created note"
             s.status_ok = true
             save_ui_state(s)
-            if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
         },
         .CreateCanvasSubmit => {
             let name = s.new_name.trim().clone()
@@ -276,7 +298,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .BacklinkClick(p) => {
             open_note(mut s, p)
             save_ui_state(s)
-            if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
         },
         .TagClick(t) => {
             s.overlay = .Search
@@ -286,7 +308,22 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .GraphClick(p) => {
             open_note(mut s, p)
             s.overlay = .None
-            if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
+        },
+        .PreviewText(t) => {
+            if s.tabs.len() > 0u64 {
+                s.mode = .Source
+                let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
+                let r = amethyst.editor.insert(s.tabs[i].text.clone(), s.tabs[i].cursor, t.clone())
+                s.tabs[i].text = r.text
+                s.tabs[i].cursor = r.cursor
+                s.tabs[i].dirty = true
+                let tpath = s.tabs[i].path.clone()
+                s.contents.insert(tpath, s.tabs[i].text.clone())
+                s.index_dirty = true
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
         },
         .EditorText(t) => {
             if active_tab_index(s) is .Some(i) {
@@ -349,10 +386,15 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if s.index_dirty { rebuild_index(mut s) }
             save_ui_state(s)
         },
-        .Quit => { cmds.quit() },
+        .Quit => {
+            for i in 0..s.tabs.len() {
+                if s.tabs[i].dirty { save_tab(mut s, i) }
+            }
+            cmds.quit()
+        },
         .CycleMode => {
             cycle_mode(mut s)
-            if s.mode != .Preview { cmds.focus(editor_focus_id()) }
+            cmds.focus(focus_id(s))
         },
         .ToggleTask(target) => {
             if active_tab_index(s) is .Some(i) {
@@ -378,6 +420,10 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     let width = vp.w
     let bg = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text) })
     let vault_name = amethyst.util.basename(s.vault)
+    let side_w = if s.sidebar && s.ready { 264.0 } else { 0.0 }
+    let rib_w = if s.ready { 44.0 } else { 0.0 }
+    let right_w = if s.right && s.ready && s.overlay == .None { 280.0 } else { 0.0 }
+    let center_w = if width - side_w - rib_w - right_w > 320.0 { width - side_w - rib_w - right_w } else { 320.0 }
     v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .PaletteOpen)
@@ -390,27 +436,24 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
         draw_topbar(s, mut v, p, vault_name)
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+            if s.ready { draw_ribbon(s, mut v, p) }
             if s.sidebar && s.ready { draw_sidebar(s, mut v, p) }
             v.col("center", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
                 if s.overlay != .None {
-                    draw_overlay(s, mut v, p, width)
+                    draw_overlay(s, mut v, p, center_w)
                 } else if !s.ready {
                     draw_empty_center(s, mut v, p)
+                } else if s.view is .Graph {
+                    draw_graph(s, mut v, p, center_w)
+                } else if s.tabs.len() == 0u64 {
+                    draw_empty_center(s, mut v, p)
                 } else {
-                    draw_tabs(s, mut v, p)
-                    if s.view is .Graph {
-                        draw_graph(s, mut v, p, width - 260.0)
-                    } else if s.tabs.len() == 0u64 {
-                        draw_empty_center(s, mut v, p)
+                    let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
+                    let tab = s.tabs[i].clone()
+                    if tab.view is .Canvas {
+                        draw_canvas(s, tab, mut v, p)
                     } else {
-                        let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
-                        let tab = s.tabs[i].clone()
-                        if tab.view is .Canvas {
-                            draw_canvas(s, tab, mut v, p)
-                        } else {
-                            let center_w = if s.sidebar { width - 252.0 } else { width } - (if s.right { 232.0 } else { 0.0 })
-                            draw_note_center(s, tab, mut v, p, center_w)
-                        }
+                        draw_note_center(s, tab, mut v, p, center_w)
                     }
                 }
             })
