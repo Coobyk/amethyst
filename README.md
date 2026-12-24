@@ -48,6 +48,11 @@ BLOOD_CC="$PWD/tools/bloodcc" blood test
 BLOOD_CC="$PWD/tools/bloodcc" blood build -o amethyst
 ```
 
+To actually open a window, the Linux `pkg/ui` shell also needs `wgpu-native` v29 (headers and
+`libwgpu_native`) and Vulkan plus the Wayland/X11 dev libraries. Point `BLOOD_CC` at your own
+wrapper that adds the `wgpu-native` include/library paths (see `pkg/ui/README.md`) if they are not
+installed in `/usr/local`. The test suite runs fully headless and needs none of the GPU pieces.
+
 ## Run
 
 ```sh
