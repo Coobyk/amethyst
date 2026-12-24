@@ -1,0 +1,140 @@
+namespace amethyst.editor
+
+pub struct EditResult {
+    pub text: str
+    pub cursor: u64
+}
+
+@derive(Copy)
+pub struct LineSpan {
+    pub start: u64
+    pub end: u64
+}
+
+pub fn insert(text: str, cursor: u64, ins: str) -> EditResult {
+    let at = text.floor_char_boundary(cursor)
+    let out = "${text[..at]}${ins}${text[at..]}"
+    EditResult { text: out, cursor: at + ins.len() }
+}
+
+fn prev_boundary(text: str, at: u64) -> u64 {
+    if at == 0u64 { return 0u64 }
+    text.floor_char_boundary(at - 1u64)
+}
+
+pub fn backspace(text: str, cursor: u64) -> EditResult {
+    if cursor == 0u64 { return EditResult { text: text.clone(), cursor: 0u64 } }
+    let p = prev_boundary(text, cursor)
+    EditResult { text: "${text[..p]}${text[cursor..]}", cursor: p }
+}
+
+pub fn delete(text: str, cursor: u64) -> EditResult {
+    if cursor >= text.len() { return EditResult { text: text.clone(), cursor } }
+    let n = text.floor_char_boundary(cursor + 1u64)
+    if n <= cursor { return EditResult { text: text.clone(), cursor } }
+    EditResult { text: "${text[..cursor]}${text[n..]}", cursor }
+}
+
+pub fn left(text: str, cursor: u64) -> u64 {
+    prev_boundary(text, cursor)
+}
+
+pub fn right(text: str, cursor: u64) -> u64 {
+    if cursor >= text.len() { return text.len() }
+    let n = text.floor_char_boundary(cursor + 1u64)
+    if n <= cursor { cursor } else { n }
+}
+
+pub fn line_start(text: str, cursor: u64) -> u64 {
+    let i = cursor
+    while i > 0u64 && text.byte(i - 1u64) != 10u8 { i -= 1u64 }
+    i
+}
+
+pub fn line_end(text: str, cursor: u64) -> u64 {
+    let i = cursor
+    while i < text.len() && text.byte(i) != 10u8 { i += 1u64 }
+    i
+}
+
+pub fn up(text: str, cursor: u64) -> u64 {
+    let start = line_start(text, cursor)
+    if start == 0u64 { return 0u64 }
+    let col = cursor - start
+    let prev_end = start - 1u64
+    let prev_start = line_start(text, prev_end)
+    let len = prev_end - prev_start
+    prev_start + if col > len { len } else { col }
+}
+
+pub fn down(text: str, cursor: u64) -> u64 {
+    let end = line_end(text, cursor)
+    if end >= text.len() { return text.len() }
+    let start = line_start(text, cursor)
+    let col = cursor - start
+    let next_start = end + 1u64
+    let next_end = line_end(text, next_start)
+    let len = next_end - next_start
+    next_start + if col > len { len } else { col }
+}
+
+pub fn visual_lines(text: str, cols: u64) -> Vec<LineSpan> {
+    let out: Vec<LineSpan> = []
+    let n = text.len()
+    let line_start = 0u64
+    let i = 0u64
+    while i <= n {
+        if i == n || text.byte(i) == 10u8 {
+            let s = line_start
+            let mut_pos = s
+            if s == i {
+                out.push(LineSpan { start: s, end: s })
+            } else {
+                while mut_pos < i {
+                    let e = mut_pos + cols
+                    if e > i { e = i }
+                    e = text.floor_char_boundary(e)
+                    if e <= mut_pos { e = mut_pos + 1u64 }
+                    if e > i { e = i }
+                    out.push(LineSpan { start: mut_pos, end: e })
+                    mut_pos = e
+                }
+            }
+            if i == n { break }
+            line_start = i + 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn line_index_for_cursor(lines: Vec<LineSpan>, cursor: u64) -> u64 {
+    if lines.len() == 0u64 { return 0u64 }
+    for i in 0..lines.len() {
+        if cursor <= lines[i].end && cursor >= lines[i].start { return i }
+    }
+    lines.len() - 1u64
+}
+
+pub fn cursor_for_click(lines: Vec<LineSpan>, x: f32, y: f32, line_h: f32, char_w: f32, text: str) -> u64 {
+    if lines.len() == 0u64 { return 0u64 }
+    if line_h <= 0.0 || char_w <= 0.0 { return 0u64 }
+    let row = (y / line_h).to_u64()
+    let li = if row >= lines.len() { lines.len() - 1u64 } else { row }
+    let col = (x / char_w).to_u64()
+    let span = lines[li]
+    let off = span.start + col
+    if off > span.end { return span.end }
+    text.floor_char_boundary(off)
+}
+
+pub fn word_count(text: str) -> u64 {
+    amethyst.markdown.count_words(text)
+}
+
+pub fn cursor_line_col(text: str, cursor: u64) -> (u64, u64) {
+    let ls = line_start(text, cursor)
+    let ln = 1u64
+    for i in 0..ls { if text.byte(i) == 10u8 { ln += 1u64 } }
+    (ln, cursor - ls + 1u64)
+}

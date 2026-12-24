@@ -1,0 +1,9 @@
+#!/bin/sh
+args=""
+for a in "$@"; do
+  case "$a" in
+    -fno-gnu-inline-asm) ;;
+    *) args="$args $a" ;;
+  esac
+done
+exec /usr/bin/clang -fgnu-inline-asm $args

@@ -1,0 +1,81 @@
+namespace amethyst.index
+
+pub struct GraphEdge {
+    pub from: str
+    pub to: str
+}
+
+pub struct Index {
+    pub backlinks: Map<str, Vec<str>>
+    pub outgoing: Map<str, Vec<str>>
+    pub tags: Map<str, Vec<str>>
+    pub edges: Vec<GraphEdge>
+    pub words: Map<str, u64>
+    pub error: str
+}
+
+fn push_to(mut m: Map<str, Vec<str>>, key: str, value: str) {
+    let v: Vec<str> = []
+    if m.contains(key) {
+        v = m.lookup(key) ?? []
+    }
+    let found = false
+    for x in v { if x == value { found = true; break } }
+    if !found { v.push(value.clone()) }
+    m.insert(key.clone(), move v)
+}
+
+fn add_edge(mut edges: Vec<GraphEdge>, from: str, to: str) {
+    for e in edges {
+        if e.from == from && e.to == to { return }
+    }
+    edges.push(GraphEdge { from: from.clone(), to: to.clone() })
+}
+
+pub fn build(paths: Vec<str>, contents: Map<str, str>) -> Index {
+    let idx = Index { backlinks: Map.new(), outgoing: Map.new(), tags: Map.new(), edges: [], words: Map.new(), error: "" }
+    for p in paths {
+        let content = contents.lookup(p) ?? ""
+        if content.len() == 0u64 { continue }
+        idx.words.insert(p.clone(), amethyst.markdown.count_words(content))
+        for tag in amethyst.links.extract_tags(content) {
+            push_to(mut idx.tags, tag, p)
+        }
+        for l in amethyst.links.extract(content) {
+            let target = amethyst.links.resolve_path(l.target, paths)
+            if target is .Some(tp) {
+                if tp != p {
+                    push_to(mut idx.outgoing, p.clone(), tp)
+                    push_to(mut idx.backlinks, tp, p)
+                    add_edge(mut idx.edges, p, tp)
+                }
+            }
+        }
+    }
+    idx
+}
+
+pub fn tag_counts(idx: Index) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for k in idx.tags.keys_view() {
+        let v = idx.tags.lookup(k) ?? []
+        out.push((k.clone(), v.len()))
+    }
+    out.sort_by { a, b => std.Ord.cmp(b.1, a.1) }
+    out
+}
+
+pub fn notes_with_tag(idx: Index, tag: str) -> Vec<str> {
+    idx.tags.lookup(tag) ?? []
+}
+
+pub fn adjacency(idx: Index, path: str, paths: Vec<str>) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    if idx.outgoing.contains(path) {
+        for t in (idx.outgoing.lookup(path) ?? []) { out.push((t.clone(), true)) }
+    }
+    if idx.backlinks.contains(path) {
+        for t in (idx.backlinks.lookup(path) ?? []) { out.push((t.clone(), false)) }
+    }
+    out
+}

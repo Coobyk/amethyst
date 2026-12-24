@@ -1,0 +1,23 @@
+namespace amethyst.importer_tests
+
+test "imports markdown, canvas and attachments while skipping obsidian internals" {
+    provide { std.sys.Host } {
+        let src = std.r#test.TempDir.with_prefix("amethyst-import-src")?
+        defer src.close_quiet()
+        let dst = std.r#test.TempDir.with_prefix("amethyst-import-dst")?
+        defer dst.close_quiet()
+        let _ = amethyst.vault.write(src.path(), "Note.md", "# Note\n\n[[Other]]\n")
+        let _ = amethyst.vault.write(src.path(), "sub/Other.md", "Other body\n")
+        let _ = amethyst.vault.write(src.path(), "Board.canvas", "{\"nodes\":[],\"edges\":[]}\n")
+        let _ = amethyst.vault.write(src.path(), ".obsidian/plugins/x/main.js", "ignored")
+        let _ = amethyst.vault.write(src.path(), "assets/pic.png", "PNGDATA")
+        let res = amethyst.importer.import_vault(src.path(), dst.path())
+        assert res.ok
+        assert res.notes == 2u64
+        assert res.canvases == 1u64
+        assert res.attachments == 1u64
+        assert amethyst.vault.exists("${dst.path()}/Note.md")
+        assert amethyst.vault.exists("${dst.path()}/sub/Other.md")
+        assert amethyst.vault.read(dst.path(), "Note.md").contains("[[Other]]")
+    }
+}

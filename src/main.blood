@@ -1,0 +1,10 @@
+namespace amethyst
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let app = boot()
+        ui.app.run("Amethyst", 1320.0, 860.0, move app, root_draw, |mut s: App, move m: Msg, mut c: ui.Cmds<Msg>| {
+            handle(mut s, move m, mut c)
+        })
+    }
+}

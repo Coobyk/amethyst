@@ -1,0 +1,338 @@
+namespace amethyst.mathrender
+
+fn find_or(s: str, needle: str, from: u64, fallback: u64) -> u64 {
+    try { s.find_from(needle, from)? } catch { std.NotFound { .. } => fallback }
+}
+
+fn is_alpha(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+fn read_group(s: str, start: u64) -> (str, u64) {
+    let i = start
+    let n = s.len()
+    while i < n && s.byte(i) == 32u8 { i += 1u64 }
+    if i >= n { return ("", i) }
+    let open = s.byte(i)
+    let close = if open == 123u8 { 125u8 } else if open == 40u8 { 41u8 } else { 0u8 }
+    if close == 0u8 {
+        return (s[i..i + 1u64].clone(), i + 1u64)
+    }
+    let depth = 1u64
+    let j = i + 1u64
+    while j < n {
+        let b = s.byte(j)
+        if b == open { depth += 1u64 }
+        else if b == close {
+            depth -= 1u64
+            if depth == 0u64 { return (s[i + 1u64..j].clone(), j + 1u64) }
+        }
+        j += 1u64
+    }
+    (s[i + 1u64..].clone(), n)
+}
+
+fn superscript(c: u32) -> str {
+    if c == 48u32 { return "⁰" }
+    if c == 49u32 { return "¹" }
+    if c == 50u32 { return "²" }
+    if c == 51u32 { return "³" }
+    if c == 52u32 { return "⁴" }
+    if c == 53u32 { return "⁵" }
+    if c == 54u32 { return "⁶" }
+    if c == 55u32 { return "⁷" }
+    if c == 56u32 { return "⁸" }
+    if c == 57u32 { return "⁹" }
+    if c == 43u32 { return "⁺" }
+    if c == 45u32 { return "⁻" }
+    if c == 40u32 { return "⁽" }
+    if c == 41u32 { return "⁾" }
+    if c == 110u32 { return "ⁿ" }
+    if c == 105u32 { return "ⁱ" }
+    ""
+}
+
+fn subscript(c: u32) -> str {
+    if c == 48u32 { return "₀" }
+    if c == 49u32 { return "₁" }
+    if c == 50u32 { return "₂" }
+    if c == 51u32 { return "₃" }
+    if c == 52u32 { return "₄" }
+    if c == 53u32 { return "₅" }
+    if c == 54u32 { return "₆" }
+    if c == 55u32 { return "₇" }
+    if c == 56u32 { return "₈" }
+    if c == 57u32 { return "₉" }
+    if c == 97u32 { return "ₐ" }
+    if c == 101u32 { return "ₑ" }
+    if c == 105u32 { return "ᵢ" }
+    if c == 110u32 { return "ₙ" }
+    if c == 111u32 { return "ₒ" }
+    if c == 114u32 { return "ᵣ" }
+    if c == 117u32 { return "ᵤ" }
+    if c == 120u32 { return "ₓ" }
+    ""
+}
+
+fn command_symbol(name: str) -> Option<str> {
+    if name == "alpha" { return .Some("α") }
+    if name == "beta" { return .Some("β") }
+    if name == "gamma" { return .Some("γ") }
+    if name == "delta" { return .Some("δ") }
+    if name == "epsilon" || name == "varepsilon" { return .Some("ε") }
+    if name == "zeta" { return .Some("ζ") }
+    if name == "eta" { return .Some("η") }
+    if name == "theta" || name == "vartheta" { return .Some("θ") }
+    if name == "iota" { return .Some("ι") }
+    if name == "kappa" { return .Some("κ") }
+    if name == "lambda" { return .Some("λ") }
+    if name == "mu" { return .Some("μ") }
+    if name == "nu" { return .Some("ν") }
+    if name == "xi" { return .Some("ξ") }
+    if name == "pi" || name == "varpi" { return .Some("π") }
+    if name == "rho" || name == "varrho" { return .Some("ρ") }
+    if name == "sigma" || name == "varsigma" { return .Some("σ") }
+    if name == "tau" { return .Some("τ") }
+    if name == "upsilon" { return .Some("υ") }
+    if name == "phi" || name == "varphi" { return .Some("φ") }
+    if name == "chi" { return .Some("χ") }
+    if name == "psi" { return .Some("ψ") }
+    if name == "omega" { return .Some("ω") }
+    if name == "Gamma" { return .Some("Γ") }
+    if name == "Delta" { return .Some("Δ") }
+    if name == "Theta" { return .Some("Θ") }
+    if name == "Lambda" { return .Some("Λ") }
+    if name == "Xi" { return .Some("Ξ") }
+    if name == "Pi" { return .Some("Π") }
+    if name == "Sigma" { return .Some("Σ") }
+    if name == "Phi" { return .Some("Φ") }
+    if name == "Psi" { return .Some("Ψ") }
+    if name == "Omega" { return .Some("Ω") }
+    if name == "times" { return .Some("×") }
+    if name == "cdot" { return .Some("·") }
+    if name == "pm" { return .Some("±") }
+    if name == "mp" { return .Some("∓") }
+    if name == "div" { return .Some("÷") }
+    if name == "le" || name == "leq" { return .Some("≤") }
+    if name == "ge" || name == "geq" { return .Some("≥") }
+    if name == "ne" || name == "neq" { return .Some("≠") }
+    if name == "approx" { return .Some("≈") }
+    if name == "equiv" { return .Some("≡") }
+    if name == "sim" { return .Some("∼") }
+    if name == "propto" { return .Some("∝") }
+    if name == "to" || name == "rightarrow" { return .Some("→") }
+    if name == "leftarrow" || name == "gets" { return .Some("←") }
+    if name == "leftrightarrow" { return .Some("↔") }
+    if name == "Rightarrow" { return .Some("⇒") }
+    if name == "Leftarrow" { return .Some("⇐") }
+    if name == "iff" { return .Some("⇔") }
+    if name == "mapsto" { return .Some("↦") }
+    if name == "infty" { return .Some("∞") }
+    if name == "sum" { return .Some("∑") }
+    if name == "prod" { return .Some("∏") }
+    if name == "int" { return .Some("∫") }
+    if name == "oint" { return .Some("∮") }
+    if name == "partial" { return .Some("∂") }
+    if name == "nabla" { return .Some("∇") }
+    if name == "in" { return .Some("∈") }
+    if name == "notin" { return .Some("∉") }
+    if name == "subset" { return .Some("⊂") }
+    if name == "supset" { return .Some("⊃") }
+    if name == "subseteq" { return .Some("⊆") }
+    if name == "cup" { return .Some("∪") }
+    if name == "cap" { return .Some("∩") }
+    if name == "forall" { return .Some("∀") }
+    if name == "exists" { return .Some("∃") }
+    if name == "emptyset" { return .Some("∅") }
+    if name == "dots" || name == "ldots" || name == "cdots" { return .Some("…") }
+    if name == "angle" { return .Some("∠") }
+    if name == "perp" { return .Some("⊥") }
+    if name == "parallel" { return .Some("∥") }
+    if name == "degree" { return .Some("°") }
+    if name == "hbar" { return .Some("ℏ") }
+    if name == "ell" { return .Some("ℓ") }
+    if name == "Re" { return .Some("ℜ") }
+    if name == "Im" { return .Some("ℑ") }
+    if name == "quad" || name == "qquad" { return .Some("  ") }
+    if name == "," || name == ";" || name == ":" || name == "!" || name == " " { return .Some(" ") }
+    if name == "sin" || name == "cos" || name == "tan" || name == "cot" || name == "sec" || name == "csc" || name == "log" || name == "ln" || name == "exp" || name == "lim" || name == "max" || name == "min" || name == "gcd" { return .Some(name.clone()) }
+    if name == "{" || name == "}" { return .Some(name.clone()) }
+    if name == "left" || name == "right" || name == "big" || name == "Big" || name == "bigl" || name == "bigr" { return .Some("") }
+    .None
+}
+
+fn is_typst_word(name: str) -> Option<str> {
+    if name == "alpha" { return .Some("α") }
+    if name == "beta" { return .Some("β") }
+    if name == "gamma" { return .Some("γ") }
+    if name == "delta" { return .Some("δ") }
+    if name == "epsilon" { return .Some("ε") }
+    if name == "theta" { return .Some("θ") }
+    if name == "lambda" { return .Some("λ") }
+    if name == "mu" { return .Some("μ") }
+    if name == "pi" { return .Some("π") }
+    if name == "sigma" { return .Some("σ") }
+    if name == "phi" { return .Some("φ") }
+    if name == "omega" { return .Some("ω") }
+    if name == "Gamma" { return .Some("Γ") }
+    if name == "Delta" { return .Some("Δ") }
+    if name == "Sigma" { return .Some("Σ") }
+    if name == "Omega" { return .Some("Ω") }
+    if name == "times" { return .Some("×") }
+    if name == "dot" { return .Some("·") }
+    if name == "plus.minus" { return .Some("±") }
+    if name == "less.eq" { return .Some("≤") }
+    if name == "greater.eq" { return .Some("≥") }
+    if name == "eq.not" { return .Some("≠") }
+    if name == "approx" { return .Some("≈") }
+    if name == "arrow.r" { return .Some("→") }
+    if name == "arrow.l" { return .Some("←") }
+    if name == "arrow.r.double" { return .Some("⇒") }
+    if name == "infinity" { return .Some("∞") }
+    if name == "sum" { return .Some("∑") }
+    if name == "product" { return .Some("∏") }
+    if name == "integral" { return .Some("∫") }
+    if name == "partial" { return .Some("∂") }
+    if name == "nabla" { return .Some("∇") }
+    if name == "in" { return .Some("∈") }
+    if name == "subset" { return .Some("⊂") }
+    if name == "union" { return .Some("∪") }
+    if name == "sect" { return .Some("∩") }
+    if name == "forall" { return .Some("∀") }
+    if name == "exists" { return .Some("∃") }
+    if name == "emptyset" { return .Some("∅") }
+    if name == "dots.h" { return .Some("…") }
+    .None
+}
+
+pub fn render(src: str) -> str {
+    render_kind(src, false)
+}
+
+pub fn render_typst(src: str) -> str {
+    render_kind(src, true)
+}
+
+fn render_kind(src: str, typst: bool) -> str {
+    let out = ""
+    let n = src.len()
+    let i = 0u64
+    while i < n {
+        let b = src.byte(i)
+        if b == 92u8 && !typst {
+            let j = i + 1u64
+            if j >= n { out.push("\\"); i = j; continue }
+            let nb = src.byte(j)
+            if !is_alpha(nb) {
+                let sym = src[j..j + 1u64]
+                if sym == "\\" { out.push(" "); } else if sym == "(" || sym == ")" || sym == "[" || sym == "]" { out.push(""); } else if sym == "," || sym == ";" || sym == "!" || sym == ":" || sym == " " { out.push(" ") } else { out.push(sym) }
+                i = j + 1u64
+                continue
+            }
+            let k = j
+            while k < n && is_alpha(src.byte(k)) { k += 1u64 }
+            let name = src[j..k].clone()
+            if name == "frac" {
+                let (a, na) = read_group(src, k)
+                let (b2, nb2) = read_group(src, na)
+                out.push("(")
+                out.push(render_kind(a, false))
+                out.push(")/(")
+                out.push(render_kind(b2, false))
+                out.push(")")
+                i = nb2
+                continue
+            }
+            if name == "sqrt" {
+                let (a, na) = read_group(src, k)
+                out.push("√(")
+                out.push(render_kind(a, false))
+                out.push(")")
+                i = na
+                continue
+            }
+            if name == "text" || name == "mathrm" || name == "mathbf" || name == "operatorname" {
+                let (a, na) = read_group(src, k)
+                out.push(a)
+                i = na
+                continue
+            }
+            let sym = command_symbol(name)
+            if sym is .Some(v) {
+                out.push(v)
+            } else {
+                out.push(name)
+            }
+            i = k
+            continue
+        }
+        if b == 94u8 || b == 95u8 {
+            let (raw, next) = read_group(src, i + 1u64)
+            let single = raw.len() == 1u64
+            let mapped = ""
+            if single {
+                let d = std.text.decode_char(raw, 0u64)
+                mapped = if b == 94u8 { superscript(d.c) } else { subscript(d.c) }
+            }
+            if mapped.len() > 0u64 {
+                out.push(mapped)
+            } else {
+                out.push(if b == 94u8 { "^(" } else { "_(" })
+                out.push(raw)
+                out.push(")")
+            }
+            i = next
+            continue
+        }
+        if typst {
+            if b == 45u8 && i + 1u64 < n && src.byte(i + 1u64) == 62u8 { out.push("→"); i += 2u64; continue }
+            if b == 60u8 && i + 1u64 < n && src.byte(i + 1u64) == 61u8 { out.push("≤"); i += 2u64; continue }
+            if b == 62u8 && i + 1u64 < n && src.byte(i + 1u64) == 61u8 { out.push("≥"); i += 2u64; continue }
+            if b == 33u8 && i + 1u64 < n && src.byte(i + 1u64) == 61u8 { out.push("≠"); i += 2u64; continue }
+            if is_alpha(b) {
+                let k = i
+                while k < n {
+                    let c = src.byte(k)
+                    if is_alpha(c) || c == 46u8 || (c >= 48u8 && c <= 57u8) { k += 1u64 } else { break }
+                }
+                let word = src[i..k]
+                if word == "frac" || word == "root" || word == "sqrt" {
+                    let (a, na) = read_group(src, k)
+                    if word == "frac" {
+                        let comma = find_or(a, ",", 0u64, a.len())
+                        if comma < a.len() {
+                            let b2 = a[comma + 1u64..]
+                            out.push("(")
+                            out.push(render_kind(a[..comma], true))
+                            out.push(")/(")
+                            out.push(render_kind(b2, true))
+                            out.push(")")
+                        }
+                        i = na
+                    } else {
+                        out.push("√(")
+                        out.push(render_kind(a, true))
+                        out.push(")")
+                        i = na
+                    }
+                    continue
+                }
+                if word == "upright" || word == "bold" || word == "text" || word == "display" {
+                    let (a, na) = read_group(src, k)
+                    out.push(a)
+                    i = na
+                    continue
+                }
+                let sym = is_typst_word(word)
+                if sym is .Some(v) { out.push(v); i = k; continue }
+                out.push(word)
+                i = k
+                continue
+            }
+        }
+        let d = std.text.decode_char(src, i)
+        out.push(src[i..i + d.len])
+        i += d.len
+    }
+    out
+}

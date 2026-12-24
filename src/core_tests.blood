@@ -1,0 +1,122 @@
+namespace amethyst.tests
+
+test "markdown parses headings, lists, tasks, code and quotes" {
+    let src = "# Title\n\nHello **world** with [[Link]] and #tag.\n\n- one\n- two\n\n1. first\n2. second\n\n> quote\n\n- [x] done\n- [ ] todo\n\n```rust\nlet x = 1;\n```\n"
+    let doc = amethyst.markdown.parse(src)
+    let kinds: Vec<amethyst.markdown.BlockKind> = []
+    for b in doc.blocks { kinds.push(b.kind) }
+    assert kinds.contains(.Heading)
+    assert kinds.contains(.Paragraph)
+    assert kinds.contains(.Bullet)
+    assert kinds.contains(.Ordered)
+    assert kinds.contains(.Quote)
+    assert kinds.contains(.Task)
+    assert kinds.contains(.Code)
+    assert amethyst.markdown.heading_texts(src).len() == 1u64
+    assert doc.words > 0u64
+}
+
+test "markdown parses tables and math blocks" {
+    let src = "| a | b |\n|---|---|\n| 1 | 2 |\n\n$$$$\nx^2 + y^2\n$$$$\n"
+    let doc = amethyst.markdown.parse(src)
+    assert doc.blocks.len() == 2u64
+    assert doc.blocks[0u64].kind is .Table
+    assert doc.blocks[0u64].rows.len() == 2u64
+    assert doc.blocks[1u64].kind is .MathBlock
+}
+
+test "inline spans parse formatting and links" {
+    let spans = amethyst.markdown.parse_inline("Hi **bold** *it* `code` [[Target|Alias]] [md](https://x) #tag $$a^2$$")
+    let bold = false
+    let wiki = false
+    let md = false
+    let tag = false
+    for s in spans {
+        if s.kind is .Bold { bold = s.text == "bold" }
+        if s.kind is .WikiLink { wiki = s.target == "Target" && s.text == "Alias" }
+        if s.kind is .MdLink { md = s.target == "https://x" }
+        if s.kind is .Tag { tag = s.target == "tag" }
+    }
+    assert bold && wiki && md && tag
+}
+
+test "link extraction finds wiki, embed and markdown links" {
+    let src = "[[Alpha]] and ![[img.png]] and [[Beta|B]] and [text](Gamma)"
+    let ls = amethyst.links.extract(src)
+    assert ls.len() == 4u64
+    assert ls[0u64].target == "Alpha"
+    assert ls[1u64].embed
+    assert ls[2u64].target == "Beta" && ls[2u64].display == "B"
+    assert ls[3u64].target == "Gamma"
+}
+
+test "link resolution and backlinks" {
+    let paths: Vec<str> = []
+    paths.push("alpha.md")
+    paths.push("sub/beta.md")
+    let r = amethyst.links.resolve_path("Beta", paths)
+    assert r is .Some(p) && p == "sub/beta.md"
+    let contents = Map.new<str, str>()
+    contents.insert("sub/beta.md", "see [[Alpha]]")
+    let backs = amethyst.links.backlink_sources("alpha.md", contents, paths)
+    assert backs.len() == 1u64 && backs[0u64] == "sub/beta.md"
+}
+
+test "tag extraction skips code fences" {
+    let src = "#tag1 `#nottag`\n```\n#code\n```\n#tag2"
+    let tags = amethyst.links.extract_tags(src)
+    assert tags.len() == 2u64
+    assert tags[0u64] == "tag1" && tags[1u64] == "tag2"
+}
+
+test "fuzzy scoring favors prefix" {
+    let a = amethyst.search.fuzzy_score("am", "amethyst")
+    let b = amethyst.search.fuzzy_score("am", "vim")
+    assert a > 0u64
+    assert b == 0u64
+}
+
+test "search finds lines" {
+    let paths: Vec<str> = []
+    paths.push("a.md")
+    paths.push("b.md")
+    let contents = Map.new<str, str>()
+    contents.insert("a.md", "hello world\nsecond line")
+    contents.insert("b.md", "nothing here")
+    let hits = amethyst.search.search("second", paths, contents)
+    assert hits.len() == 1u64 && hits[0u64].path == "a.md" && hits[0u64].line == 2u64
+}
+
+test "math renders latex symbols" {
+    let out = amethyst.mathrender.render("\\frac{a}{b} \\le \\sqrt{x^2}")
+    assert out.contains("a") && out.contains("b")
+    assert out.contains("≤") && out.contains("√")
+    assert out.contains("x²")
+    let typ = amethyst.mathrender.render_typst("frac(a, b) -> alpha")
+    assert typ.contains("→") && typ.contains("α")
+}
+
+test "canvas parses and encodes" {
+    let raw = "{\"nodes\":[{\"id\":\"a\",\"type\":\"text\",\"text\":\"hello\",\"x\":1,\"y\":2}],\"edges\":[{\"fromNode\":\"a\",\"toNode\":\"b\"}]}"
+    let c = amethyst.canvas.parse(raw)
+    assert c.nodes.len() == 1u64 && c.nodes[0u64].text == "hello"
+    assert c.edges.len() == 1u64 && c.edges[0u64].to == "b"
+    c.push_card("second")
+    let enc = amethyst.canvas.encode(c)
+    let c2 = amethyst.canvas.parse(enc)
+    assert c2.nodes.len() == 2u64 && c2.nodes[1u64].text == "second"
+}
+
+test "index builds links and tags" {
+    let paths: Vec<str> = []
+    paths.push("a.md")
+    paths.push("b.md")
+    let contents = Map.new<str, str>()
+    contents.insert("a.md", "#tag [[b]]")
+    contents.insert("b.md", "hello")
+    let idx = amethyst.index.build(paths, contents)
+    assert idx.edges.len() == 1u64
+    assert idx.backlinks.contains("b.md")
+    assert idx.tags.contains("tag")
+    assert idx.words.contains("a.md")
+}

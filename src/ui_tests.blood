@@ -1,0 +1,51 @@
+namespace amethyst.ui_tests
+
+test "renders preview and source and edits a note" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-ui")?
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Hello.md", "# Hello\n\nWorld [[Other]] #tag\n")
+        let _ = amethyst.vault.write(root, "Other.md", "Other note\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        assert app.ready
+        assert app.tabs.len() == 1u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetMode(.Source), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let ed = ui.key("root").child("body").child("center").child("note-pane").child("editor-scroll")
+        assert w.slab.shown.find(ed) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorClick(app.tabs[0u64].text.len()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("\nMore text"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.tabs[0u64].text.ends_with("More text")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Save, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let saved = amethyst.vault.read(root, "Hello.md")
+        assert saved.ends_with("More text")
+        tmp.close_quiet()
+    }
+}
+
+test "quick switcher and search overlays populate results" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-ui2")?
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "the quick brown fox\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "nothing here\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("alp"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64 && app.results[0u64] == "Alpha.md"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CloseOverlay, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("brown"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64 && app.results[0u64] == "Alpha.md"
+        tmp.close_quiet()
+    }
+}

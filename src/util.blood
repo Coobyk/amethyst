@@ -1,0 +1,101 @@
+namespace amethyst.util
+
+pub fn ascii_lower(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+pub fn eq_ci(a: str, b: str) -> bool {
+    let x: [u8] = a
+    let y: [u8] = b
+    if x.len != y.len { return false }
+    for i in 0..x.len {
+        if ascii_lower(x[i]) != ascii_lower(y[i]) { return false }
+    }
+    true
+}
+
+pub fn contains_ci(hay: str, needle: str) -> bool {
+    let h: [u8] = hay
+    let n: [u8] = needle
+    if n.len == 0u64 { return true }
+    if n.len > h.len { return false }
+    let last = h.len - n.len
+    for i in 0..=last {
+        if ascii_lower(h[i]) == ascii_lower(n[0]) {
+            let ok = true
+            for j in 1..n.len {
+                if ascii_lower(h[i + j]) != ascii_lower(n[j]) { ok = false; break }
+            }
+            if ok { return true }
+        }
+    }
+    false
+}
+
+pub fn starts_with_ci(hay: str, needle: str) -> bool {
+    let h: [u8] = hay
+    let n: [u8] = needle
+    if n.len > h.len { return false }
+    for i in 0..n.len {
+        if ascii_lower(h[i]) != ascii_lower(n[i]) { return false }
+    }
+    true
+}
+
+pub fn ends_with_ci(hay: str, needle: str) -> bool {
+    let h: [u8] = hay
+    let n: [u8] = needle
+    if n.len > h.len { return false }
+    let off = h.len - n.len
+    for i in 0..n.len {
+        if ascii_lower(h[off + i]) != ascii_lower(n[i]) { return false }
+    }
+    true
+}
+
+pub fn basename(path: str) -> str {
+    let b: [u8] = path
+    let at = b.len
+    let i = b.len
+    while i > 0u64 {
+        if b[i - 1u64] == 47u8 { at = i; break }
+        i -= 1u64
+    }
+    if at < b.len { path[at..].clone() } else { path.clone() }
+}
+
+pub fn stem(path: str) -> str {
+    let base = basename(path)
+    if base.ends_with(".md") { base[..base.len() - 3u64].clone() }
+    else if base.ends_with(".canvas") { base[..base.len() - 7u64].clone() }
+    else { base }
+}
+
+pub fn dirname(path: str) -> str {
+    let b: [u8] = path
+    let i = b.len
+    while i > 0u64 {
+        if b[i - 1u64] == 47u8 { return path[..i - 1u64].clone() }
+        i -= 1u64
+    }
+    ""
+}
+
+pub fn pad_left(s: str, width: u64, ch: str) -> str {
+    let out = ""
+    let i = s.len()
+    while i < width { out.push(ch); i += 1u64 }
+    out.push(s)
+    out
+}
+
+pub fn join_path(base: str, child: str) -> str {
+    if base.len() == 0u64 { return child.clone() }
+    if child.starts_with("/") { return child.clone() }
+    if base.ends_with("/") { return "${base}${child}" }
+    "${base}/${child}"
+}
+
+pub fn pad2(n: u64) -> str {
+    "${n}"
+}

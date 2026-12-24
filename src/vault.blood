@@ -1,0 +1,117 @@
+namespace amethyst.vault
+
+pub struct Config {
+    pub vault: str
+    pub theme_dark: bool
+    pub last_note: str
+    pub mode: u8
+    pub sidebar: bool
+}
+
+pub fn home_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var("HOME") ?? "/tmp"
+}
+
+fn walk(root: str, prefix: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let dir = if prefix.len() == 0u64 { root.clone() } else { "${root}/${prefix}" }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        if e.name == "node_modules" || e.name == "target" { continue }
+        let rel = if prefix.len() == 0u64 { e.name.clone() } else { "${prefix}/${e.name}" }
+        match e.kind {
+            .Dir => walk(root, rel, mut out),
+            .File => {
+                if e.name.ends_with(".md") || e.name.ends_with(".canvas") {
+                    out.push(rel)
+                }
+            },
+            _ => {}
+        }
+    }
+}
+
+pub fn scan(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if root.len() == 0u64 { return out }
+    walk(root, "", mut out)
+    out.sort_by { a, b => std.Ord.cmp(a, b) }
+    out
+}
+
+pub fn read(root: str, rel: str) -> str needs { std.sys.Fs } {
+    let abs = "${root}/${rel}"
+    try { std.sys.Fs.read_text(abs)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+}
+
+pub fn write(root: str, rel: str, text: str) -> bool needs { std.sys.Fs } {
+    let abs = "${root}/${rel}"
+    let parent = amethyst.util.dirname(abs)
+    if parent.len() > 0u64 {
+        let made = try { std.sys.Fs.make_dir_all(parent)?; true } catch { std.sys.IoError { .. } => false }
+        if !made { return false }
+    }
+    try { std.sys.write_text(abs, text)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn mkdir(path: str) -> bool needs { std.sys.Fs } {
+    if path.len() == 0u64 { return true }
+    try { std.sys.Fs.make_dir_all(path)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+fn unique_path(root: str, folder: str, base: str, ext: str, n: u64) -> str needs { std.sys.Fs } {
+    let name = if n == 0u64 { "${base}${ext}" } else { "${base} ${n}${ext}" }
+    let rel = if folder.len() == 0u64 { name.clone() } else { "${folder}/${name}" }
+    if exists("${root}/${rel}") {
+        return unique_path(root, folder, base, ext, n + 1u64)
+    }
+    rel
+}
+
+pub fn create_note(root: str, folder: str, base: str) -> str needs { std.sys.Fs } {
+    let clean = base.trim()
+    let title = if clean.len() == 0u64 { "Untitled" } else { clean.clone() }
+    let rel = unique_path(root, folder, title, ".md", 0u64)
+    let _ = write(root, rel, "")
+    rel
+}
+
+pub fn create_canvas(root: str, folder: str, base: str) -> str needs { std.sys.Fs } {
+    let clean = base.trim()
+    let title = if clean.len() == 0u64 { "Untitled" } else { clean.clone() }
+    let rel = unique_path(root, folder, title, ".canvas", 0u64)
+    let _ = write(root, rel, "{\n  \"nodes\": [],\n  \"edges\": []\n}\n")
+    rel
+}
+
+pub fn config_dir() -> str needs { std.sys.Env } {
+    let home = home_dir()
+    "${home}/.config/amethyst"
+}
+
+pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
+    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true }
+    let path = "${config_dir()}/config.conf"
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    if text.len() == 0u64 { return c }
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("vault=") { c.vault = t[6..].clone() }
+        else if t.starts_with("theme=") { c.theme_dark = t[6..] == "dark" }
+        else if t.starts_with("last_note=") { c.last_note = t[10..].clone() }
+        else if t.starts_with("mode=") { c.mode = (try { std.num.parse_u64(t[5..])? } catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }).to_u8() }
+        else if t.starts_with("sidebar=") { c.sidebar = t[8..] == "1" }
+    }
+    c
+}
+
+pub fn save_config(c: Config) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let path = "${config_dir()}/config.conf"
+    if !mkdir(config_dir()) { return false }
+    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\n"
+    try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
+}

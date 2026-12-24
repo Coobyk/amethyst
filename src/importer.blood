@@ -1,0 +1,72 @@
+namespace amethyst.importer
+
+pub struct ImportResult {
+    pub ok: bool
+    pub notes: u64
+    pub canvases: u64
+    pub attachments: u64
+    pub skipped: u64
+    pub error: str
+}
+
+fn is_attachment(name: str) -> bool {
+    let n = name
+    n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg") || n.ends_with(".gif") || n.ends_with(".svg") || n.ends_with(".webp") || n.ends_with(".pdf") || n.ends_with(".mp3") || n.ends_with(".wav") || n.ends_with(".mp4") || n.ends_with(".webm") || n.ends_with(".ogg") || n.ends_with(".txt") || n.ends_with(".csv")
+}
+
+fn should_skip_dir(name: str) -> bool {
+    name == ".obsidian" || name == ".git" || name == "node_modules" || name == "target" || name == ".amethyst" || name.starts_with(".")
+}
+
+fn copy_tree(src: str, dst: str, rel: str, mut res: ImportResult) needs { std.sys.Fs } {
+    let from = if rel.len() == 0u64 { src.clone() } else { "${src}/${rel}" }
+    let to = if rel.len() == 0u64 { dst.clone() } else { "${dst}/${rel}" }
+    let entries = try { std.sys.Fs.list(from)? } catch { std.sys.IoError { .. } => { res.error = "cannot list source"; return } }
+    let made = amethyst.vault.mkdir(to)
+    if !made { res.error = "cannot create destination"; return }
+    for e in entries {
+        let child = if rel.len() == 0u64 { e.name.clone() } else { "${rel}/${e.name}" }
+        match e.kind {
+            .Dir => {
+                if should_skip_dir(e.name) {
+                    res.skipped += 1u64
+                    continue
+                }
+                copy_tree(src, dst, child, mut res)
+            },
+            .File => {
+                if e.name.ends_with(".md") {
+                    if amethyst.vault.write(dst, child, amethyst.vault.read(src, child)) {
+                        res.notes += 1u64
+                    } else {
+                        res.skipped += 1u64
+                    }
+                } else if e.name.ends_with(".canvas") {
+                    if amethyst.vault.write(dst, child, amethyst.vault.read(src, child)) {
+                        res.canvases += 1u64
+                    } else {
+                        res.skipped += 1u64
+                    }
+                } else if is_attachment(e.name) {
+                    let copied = try { std.sys.Fs.copy_file("${src}/${child}", "${dst}/${child}")?; true } catch { std.sys.IoError { .. } => false }
+                    if copied { res.attachments += 1u64 } else { res.skipped += 1u64 }
+                } else {
+                    res.skipped += 1u64
+                }
+            },
+            _ => { res.skipped += 1u64 }
+        }
+    }
+}
+
+pub fn import_vault(src: str, dst: str) -> ImportResult needs { std.sys.Fs } {
+    let res = ImportResult { ok: false, notes: 0u64, canvases: 0u64, attachments: 0u64, skipped: 0u64, error: "" }
+    let s = src.trim()
+    let d = dst.trim()
+    if s.len() == 0u64 { res.error = "source path is empty"; return res }
+    if d.len() == 0u64 { res.error = "destination path is empty"; return res }
+    if !amethyst.vault.exists(s) { res.error = "source path does not exist"; return res }
+    copy_tree(s, d, "", mut res)
+    res.ok = res.error.len() == 0u64
+    res
+}

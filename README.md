@@ -1,5 +1,108 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Bloodsidian
+# Amethyst
 
-Created in [T3 Code](https://t3.codes).
+A fast, offline, local-first Markdown studio for Linux, written in [Blood](https://blood-lang.org).
+Amethyst is a desktop rewrite of the Obsidian idea: your notes are plain `.md` files in a folder
+you own, with links, graph, canvas, math and a WYSIWYG reading view — no plugins, no network, no
+telemetry.
+
+## Features
+
+- **Vaults as folders** — open or create any directory; every note is a plain `.md` file.
+- **Editor modes** — `Preview` (rendered WYSIWYG reading view), `Source` (raw Markdown editor),
+  and `Split` (both side by side). Toggle with `Ctrl+E` or the toolbar.
+- **Markdown** — CommonMark-style blocks and GFM extras: headings, paragraphs, lists, task lists,
+  code fences, blockquotes, callouts (`> [!note] Title`), tables, horizontal rules,
+  bold/italic/strikethrough/highlight, inline code, links.
+- **Knowledge graph** — `[[wikilinks]]`, `![[embeds]]`, Markdown links, backlinks, tags with counts,
+  outline, and a graph view of the whole vault.
+- **Canvas** — reads and writes Obsidian-compatible `.canvas` JSON (text cards, file cards, edges),
+  with an in-app card editor.
+- **LaTeX + Typst math** — `$inline$`, `$$block$$`, ```` ```math ````, ```` ```latex ```` and
+  ```` ```typst ```` blocks render through a built-in Unicode math typesetter (fractions, roots,
+  superscripts/subscripts, Greek letters and common operators).
+- **Quick switcher, search, command palette** — `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+K`.
+- **Import** — copy an Obsidian vault or Markdown folder (notes, canvases, attachments) into a new
+  vault. Obsidian's `.obsidian/` internals are skipped.
+- **Themes** — dark and light, persisted in `~/.config/amethyst/config.conf`.
+- **Offline by default** — no HTTP dependency, no analytics, no telemetry, no network code.
+
+## Build
+
+Requires the [Blood](https://blood-lang.org) toolchain (0.0.20+) and Clang 19+ with the Linux UI
+dependencies (`wayland-client`, `xkbcommon`, `xcb`, Vulkan driver, `wgpu-native` v29, FreeType,
+HarfBuzz, Fontconfig).
+
+```sh
+blood pkg lock
+blood test
+blood build -o amethyst
+```
+
+On this machine Clang 21 disables GNU inline assembly, which the `pkg/ui` Linux shell needs. A tiny
+compiler wrapper re-enables it:
+
+```sh
+BLOOD_CC="$PWD/tools/bloodcc" blood test
+BLOOD_CC="$PWD/tools/bloodcc" blood build -o amethyst
+```
+
+## Run
+
+```sh
+./amethyst
+```
+
+On first launch Amethyst shows a welcome screen: enter a vault folder path to open or create, or
+import an existing Obsidian vault. Configuration lives in `~/.config/amethyst/config.conf`.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+P` | Quick switcher |
+| `Ctrl+Shift+F` | Search the vault |
+| `Ctrl+K` | Command palette |
+| `Ctrl+N` | New note |
+| `Ctrl+S` | Save current note |
+| `Ctrl+E` | Cycle Preview → Source → Split |
+| `Ctrl+B` | Toggle sidebar |
+| `Ctrl+G` | Graph view |
+| `Esc` | Close overlay |
+
+## Project layout
+
+| Path | Purpose |
+|---|---|
+| `src/markdown.blood` | Markdown block + inline parser |
+| `src/mathrender.blood` | LaTeX / Typst to Unicode math typesetter |
+| `src/links.blood` | Wikilink, embed, tag extraction and resolution |
+| `src/index.blood` | Backlinks, tags, graph edges, word counts |
+| `src/search.blood` | Full-text search and fuzzy quick-switcher scoring |
+| `src/vault.blood` | Vault scanning, file I/O, config persistence |
+| `src/canvas.blood` | `.canvas` JSON parse/encode and card model |
+| `src/importer.blood` | Obsidian/Markdown vault import |
+| `src/editor.blood` | Text-editing operations, wrapping, cursor math |
+| `src/theme.blood` | Dark and light palettes |
+| `src/render.blood` | WYSIWYG preview and source editor rendering |
+| `src/shell.blood` | Sidebar, tabs, graph, canvas, overlays, status bar |
+| `src/app.blood` | Application state, vault lifecycle, config |
+| `src/update.blood` | Message handling and root view |
+| `src/main.blood` | Entry point (`ui.app.run`) |
+
+## Tests
+
+```sh
+BLOOD_CC="$PWD/tools/bloodcc" blood test
+```
+
+The suite covers the Markdown parser, inline spans, link/tag extraction, link resolution and
+backlinks, fuzzy search and full-text search, LaTeX/Typst math rendering, `.canvas` round-trips,
+the graph/tag index, editor operations and cursor math, vault import, and headless UI smoke tests
+that render the preview/editor and exercise quick switcher, search and saving.
+
+## Privacy
+
+Amethyst only reads and writes files inside the vault you choose and its own config file. It makes
+no network connections and collects no telemetry.

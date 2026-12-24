@@ -1,0 +1,112 @@
+namespace amethyst.canvas
+
+pub struct CNode {
+    pub id: str
+    pub kind: str
+    pub text: str
+    pub file: str
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}
+
+pub struct CEdge {
+    pub from: str
+    pub to: str
+    pub label: str
+}
+
+pub struct Canvas {
+    pub nodes: Vec<CNode>
+    pub edges: Vec<CEdge>
+}
+
+pub fn empty() -> Canvas {
+    Canvas { nodes: [], edges: [] }
+}
+
+pub fn parse(text: str) -> Canvas {
+    let out = empty()
+    let bytes: [u8] = text
+    let root = std.json.Cursor.new(bytes)
+    let _ = try { parse_root(root, mut out)?; true } catch { std.json.Bad { .. } => false }
+    out
+}
+
+fn parse_root(root: std.json.Cursor, mut out: Canvas) -> () fails { std.json.Bad } {
+    let nodes = root.opt_field("nodes")?
+    if nodes is .Some(nc) {
+        let c = nc
+        loop {
+            let .Some(e) = c.next_elem()? else { break }
+            let id = e.str_or("id", "")?
+            let kind = e.str_or("type", "")?
+            let text = e.str_or("text", "")?
+            let file = e.str_or("file", "")?
+            let x = e.f64_or("x", 0.0)?
+            let y = e.f64_or("y", 0.0)?
+            let w = e.f64_or("width", 250.0)?
+            let h = e.f64_or("height", 80.0)?
+            out.nodes.push(CNode { id, kind, text, file, x, y, w, h })
+        }
+    }
+    let edges = root.opt_field("edges")?
+    if edges is .Some(ec) {
+        let c = ec
+        loop {
+            let .Some(e) = c.next_elem()? else { break }
+            let from = e.str_or("fromNode", "")?
+            let to = e.str_or("toNode", "")?
+            let label = e.str_or("label", "")?
+            out.edges.push(CEdge { from, to, label })
+        }
+    }
+}
+
+fn esc(s: str) -> str {
+    let out = ""
+    for part in s.split("\"") {
+        if out.len() > 0u64 { out.push("\\\"") }
+        out.push(part)
+    }
+    let fixed = ""
+    for part in out.split("\n") {
+        if fixed.len() > 0u64 { fixed.push("\\n") }
+        fixed.push(part)
+    }
+    fixed
+}
+
+pub fn encode(c: Canvas) -> str {
+    let out = "{\n  \"nodes\": ["
+    for i in 0..c.nodes.len() {
+        let n = c.nodes[i]
+        if i > 0u64 { out.push(",") }
+        out.push("\n    {")
+        out.push("\"id\": \"${esc(n.id)}\", ")
+        out.push("\"type\": \"${esc(n.kind)}\", ")
+        out.push("\"text\": \"${esc(n.text)}\", ")
+        out.push("\"file\": \"${esc(n.file)}\", ")
+        out.push("\"x\": ${n.x}, \"y\": ${n.y}, \"width\": ${n.w}, \"height\": ${n.h}")
+        out.push("}")
+    }
+    if c.nodes.len() > 0u64 { out.push("\n  ") }
+    out.push("],\n  \"edges\": [")
+    for i in 0..c.edges.len() {
+        let e = c.edges[i]
+        if i > 0u64 { out.push(",") }
+        out.push("\n    {")
+        out.push("\"fromNode\": \"${esc(e.from)}\", \"toNode\": \"${esc(e.to)}\"")
+        out.push("}")
+    }
+    if c.edges.len() > 0u64 { out.push("\n  ") }
+    out.push("]\n}\n")
+    out
+}
+
+pub fn Canvas.push_card(mut c: Canvas, text: str) {
+    let id = "card-${c.nodes.len() + 1u64}"
+    let body = text.clone()
+    c.nodes.push(CNode { id, kind: "text", text: body, file: "", x: 0.0, y: 0.0, w: 250.0, h: 80.0 })
+}

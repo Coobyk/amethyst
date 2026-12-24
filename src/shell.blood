@@ -1,0 +1,421 @@
+namespace amethyst
+
+fn mode_label(m: EditMode) -> str {
+    match m {
+        .Preview => "Preview",
+        .Source => "Source",
+        .Split => "Split"
+    }
+}
+
+pub fn palette_commands() -> Vec<str> {
+    let c: Vec<str> = []
+    c.push("New note")
+    c.push("New canvas")
+    c.push("Quick switcher")
+    c.push("Search vault")
+    c.push("Graph view")
+    c.push("Toggle theme")
+    c.push("Toggle sidebar")
+    c.push("Toggle right panel")
+    c.push("Cycle editor mode")
+    c.push("Save note")
+    c.push("Import vault")
+    return c
+}
+
+fn draw_topbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, vault_name: str) {
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(14.0, 8.0), border_w: 1.0, border: .Some(p.border) })
+    let title_st = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(17.0, ui.FACE_BOLD) })
+    let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.row("topbar", ui.Box { gap: 8.0, style: bg, h: .Hug }, |mut v| {
+        v.text("logo", "❖ Amethyst", title_st)
+        if vault_name.len() > 0u64 { v.text("vault", vault_name.clone(), sub_st) }
+        v.spacer("grow", .Fill, .Fixed(1.0))
+        v.button("new", "+ Note", .NewNoteOpen)
+        v.button("canvas", "+ Canvas", .NewCanvasOpen)
+        v.button("quick", "Quick", .QuickSwitcher)
+        v.button("search", "Search", .SearchOpen)
+        v.button("graph", "Graph", .SetView(.Graph))
+        v.button("palette", "Commands", .PaletteOpen)
+        v.button("theme", if s.dark { "Light" } else { "Dark" }, .ToggleTheme)
+        v.button("import", "Import", .ImportOpen)
+    })
+}
+
+fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(8.0, 8.0), border_w: 1.0, border: .Some(p.border) })
+    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(4.0, 4.0) })
+    let cur_path = current_tab(s) ?? ""
+    v.col("sidebar", ui.Box { w: .Fixed(252.0), h: .Fill, style: bg, gap: 4.0 }, |mut v| {
+        v.row("shead", ui.Box { gap: 6.0, h: .Hug }, |mut v| {
+            v.text("files", "FILES", hdr)
+            v.spacer("g", .Fill, .Fixed(1.0))
+            v.button("new", "+", .NewNoteOpen)
+        })
+        v.scroll("file-scroll", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
+            let rows = tree_rows(s.files.clone(), s.collapsed)
+            if rows.len() == 0u64 {
+                v.text("none", "No notes yet", hdr)
+            }
+            for i in 0..rows.len() {
+                let r = rows[i].clone()
+                let selected = if r.dir { false } else { cur_path == r.path }
+                let row_bg = if selected { p.accent_soft } else { p.panel }
+                let st = v.style(ui.Style { bg: .Some(row_bg), hover_bg: .Some(if selected { p.accent_soft } else { p.code_bg }), radius: 5.0, pad: ui.Insets.xy(6.0, 3.0) })
+                let glyph_st = v.style(ui.Style { color: .Some(if r.dir { p.muted } else if r.path.ends_with(".canvas") { p.accent } else { p.link }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+                let name_st = v.style(ui.Style { color: .Some(if selected { p.text } else { p.text }), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+                v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(24.0) }, |mut v| {
+                    if r.depth > 0u64 { v.spacer("ind", .Fixed((12u64 * r.depth).to_f32()), .Fixed(1.0)) }
+                    let glyph = if r.dir { if r.collapsed { "▸" } else { "▾" } } else if r.path.ends_with(".canvas") { "◈" } else { "•" }
+                    v.text("g", glyph, glyph_st)
+                    v.text("name", r.name.clone(), name_st)
+                    if r.dir { v.on_click(.ToggleFolder(r.path.clone())) } else { v.on_click(.OpenPath(r.path.clone())) }
+                })
+            }
+        })
+        v.row("sfoot", ui.Box { gap: 6.0, h: .Hug }, |mut v| {
+            v.text("count", "${s.files.len()} notes", hdr)
+            v.spacer("g", .Fill, .Fixed(1.0))
+            v.button("graph", "Graph", .SetView(.Graph))
+        })
+    })
+}
+
+fn draw_tabs(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let bar = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(8.0, 4.0) })
+    v.row("tabs", ui.Box { gap: 4.0, style: bar, h: .Hug }, |mut v| {
+        for i in 0..s.tabs.len() {
+            let t = s.tabs[i].clone()
+            let selected = i == s.active
+            let st = v.style(ui.Style { bg: .Some(if selected { p.accent_soft } else { p.panel }), hover_bg: .Some(p.code_bg), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) })
+            let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+            v.row_ix(i, ui.Box { gap: 6.0, style: st, h: .Fixed(26.0) }, |mut v| {
+                v.text("title", "${amethyst.util.stem(t.path)}${if t.dirty { " •" } else { "" }}", ts)
+                v.on_click(.SwitchTab(i))
+                v.button("x", "×", .CloseTab(i))
+            })
+        }
+        if s.tabs.len() > 0u64 {
+            v.spacer("g", .Fill, .Fixed(1.0))
+            v.button("mode", mode_label(s.mode), .CycleMode)
+        }
+    })
+}
+
+fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(10.0, 8.0), border_w: 1.0, border: .Some(p.border) })
+    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(0.0, 4.0) })
+    let body = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets.xy(4.0, 2.0), radius: 4.0, hover_bg: .Some(p.code_bg) })
+    let path = current_tab(s) ?? ""
+    v.col("right", ui.Box { w: .Fixed(232.0), h: .Fill, style: bg, gap: 6.0 }, |mut v| {
+        v.scroll("right-scroll", ui.Box { h: .Fill, w: .Fill, gap: 4.0 }, |mut v| {
+            v.text("bl-h", "BACKLINKS", hdr)
+            let backs: Vec<str> = if s.index.backlinks.contains(path) { s.index.backlinks.lookup(path) ?? [] } else { [] }
+            if backs.len() == 0u64 { v.text("bl-none", "No backlinks", body) }
+            for i in 0..backs.len() {
+                let bp = backs[i].clone()
+                v.text("bl${i}", amethyst.util.stem(bp.clone()), body)
+                v.on_click(.BacklinkClick(bp))
+            }
+            v.space()
+            v.text("tag-h", "TAGS", hdr)
+            let tc = amethyst.index.tag_counts(s.index)
+            if tc.len() == 0u64 { v.text("tag-none", "No tags", body) }
+            let lim = if tc.len() > 24u64 { 24u64 } else { tc.len() }
+            for i in 0..lim {
+                let tag = tc[i].0.clone()
+                v.text("tag${i}", "#${tag}  ${tc[i].1}", body)
+                v.on_click(.TagClick(tag))
+            }
+            v.space()
+            v.text("ol-h", "OUTLINE", hdr)
+            let headings = amethyst.markdown.heading_texts(active_text(s))
+            if headings.len() == 0u64 { v.text("ol-none", "No headings", body) }
+            for i in 0..headings.len() {
+                let h = headings[i].clone()
+                let indent = if h.level > 1u64 { ((h.level - 1u64) * 10u64).to_f32() } else { 0.0 }
+                v.row_ix(i, ui.Box { gap: 0.0, h: .Hug }, |mut v| {
+                    if indent > 0.0 { v.spacer("i", .Fixed(indent), .Fixed(1.0)) }
+                    v.text("o", h.text.clone(), body)
+                })
+            }
+        })
+    })
+}
+
+pub fn active_text(s: App) -> str {
+    if s.tabs.len() == 0u64 { return "" }
+    let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
+    s.tabs[i].text.clone()
+}
+
+fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
+    let files = s.files.clone()
+    let n = files.len()
+    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    if n == 0u64 {
+        v.text("g-empty", "Create notes and link them with [[wikilinks]] to see the graph.", hdr)
+        return
+    }
+    let w = if width > 200.0 { width - 48.0 } else { 200.0 }
+    let h = 360.0
+    let cx = w / 2.0
+    let cy = h / 2.0
+    let radius = if w < h { w * 0.38 } else { h * 0.38 }
+    let positions: Vec<(f32, f32)> = []
+    for i in 0..n {
+        let ang = 6.2831853 * (i.to_f64() / n.to_f64())
+        let x = cx + radius * std.f32.cos(ang.to_f32())
+        let y = cy + radius * std.f32.sin(ang.to_f32())
+        positions.push((x, y))
+    }
+    let index_of = Map.new<str, u64>()
+    for i in 0..n { index_of.insert(files[i].clone(), i) }
+    let edge_pairs: Vec<(u64, u64)> = []
+    for e in s.index.edges {
+        if index_of.contains(e.from) && index_of.contains(e.to) {
+            edge_pairs.push((index_of.lookup(e.from) ?? 0u64, index_of.lookup(e.to) ?? 0u64))
+        }
+    }
+    let line_col = p.accent.scale_alpha(0.45)
+    let node_col = p.accent
+    let edge_bg = p.code_bg
+    v.col("graph", ui.Box { h: .Fill, w: .Fill, gap: 12.0, pad: ui.Insets.all(16.0) }, |mut v| {
+        v.row("gh", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+            v.text("gt", "Graph view", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(20.0, ui.FACE_BOLD) }))
+            v.spacer("g", .Fill, .Fixed(1.0))
+            v.button("back", "Back to note", .SetView(.Note))
+        })
+        let gs = v.style(ui.Style { bg: .Some(edge_bg), radius: 10.0, border_w: 1.0, border: .Some(p.border) })
+        v.canvas_static_styled("gnodes", ui.Size { w, h }, gs, |mut c: ui.canvas.Ctx| {
+            for pr in edge_pairs {
+                let a = positions[pr.0]
+                let b = positions[pr.1]
+                c.line(ui.canvas.Pt.new(a.0, a.1), ui.canvas.Pt.new(b.0, b.1), ui.canvas.StrokeStyle { width: 1.0, ink: line_col, ..ui.canvas.StrokeStyle.plain(line_col) })
+            }
+            for i in 0..positions.len() {
+                let pt = positions[i]
+                c.arc(ui.canvas.Pt.new(pt.0, pt.1), 6.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 2.0, ink: node_col, ..ui.canvas.StrokeStyle.plain(node_col) })
+            }
+        })
+        v.scroll("glist", ui.Box { h: .Fill, w: .Fill, gap: 2.0 }, |mut v| {
+            for i in 0..n {
+                let f = files[i].clone()
+                let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(6.0, 3.0), radius: 4.0, hover_bg: .Some(p.code_bg) })
+                v.text("gl${i}", "${amethyst.util.stem(f.clone())}  —  ${f}", st)
+                v.on_click(.GraphClick(f))
+            }
+        })
+    })
+}
+
+fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let cv = tab.canvas
+    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    v.col("canvas-view", ui.Box { h: .Fill, w: .Fill, gap: 10.0, pad: ui.Insets.all(16.0) }, |mut v| {
+        v.row("ch", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+            v.text("ct", "Canvas", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(20.0, ui.FACE_BOLD) }))
+            v.spacer("g", .Fill, .Fixed(1.0))
+            v.button("back", "Back to note", .SetView(.Note))
+        })
+        v.row("cadd", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+            v.field("card-input", "Card text", s.card_input, ui.FieldSpec {}, |move x| .SetCardInput(x))
+            v.button("cc", "Add card", .AddCard)
+        })
+        v.scroll("cards", ui.Box { h: .Fill, w: .Fill, gap: 8.0 }, |mut v| {
+            if cv.nodes.len() == 0u64 { v.text("none", "No cards yet. Add one above.", hdr) }
+            for i in 0..cv.nodes.len() {
+                let nd = cv.nodes[i].clone()
+                let st = v.style(ui.Style { bg: .Some(p.surface), radius: 8.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(12.0) })
+                let ts = v.style(ui.Style { color: .Some(if nd.kind == "file" { p.link } else { p.text }), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
+                v.col_ix(i, ui.Box { style: st, gap: 4.0 }, |mut v| {
+                    if nd.kind == "file" && nd.file.len() > 0u64 {
+                        v.text("ft", "◈ ${nd.file}", ts)
+                        v.on_click(.OpenPath(nd.file.clone()))
+                    } else {
+                        v.text("tx", if nd.text.len() == 0u64 { "(empty card)" } else { nd.text.clone() }, ts)
+                        v.text("id", "id: ${nd.id}", hdr)
+                    }
+                })
+            }
+            if cv.edges.len() > 0u64 {
+                v.text("eh", "CONNECTIONS", hdr)
+                for i in 0..cv.edges.len() {
+                    let e = cv.edges[i].clone()
+                    v.text("e${i}", "${e.from}  →  ${e.to}", hdr)
+                }
+            }
+        })
+    })
+}
+
+fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(12.0, 4.0), border_w: 1.0, border: .Some(p.border) })
+    let st = v.style(ui.Style { color: .Some(if s.status_ok { p.muted } else { p.danger }), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let stats = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, ui.FACE_MONO) })
+    let path = current_tab(s) ?? ""
+    let words = amethyst.markdown.count_words(active_text(s))
+    v.row("status", ui.Box { gap: 12.0, style: bg, h: .Hug }, |mut v| {
+        if path.len() > 0u64 { v.text("path", path.clone(), stats) }
+        v.text("words", "${words} words", stats)
+        v.spacer("g", .Fill, .Fixed(1.0))
+        v.text("msg", s.status.clone(), st)
+    })
+}
+
+fn draw_empty_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let ts = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(24.0, ui.FACE_BOLD) })
+    let bs = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
+    v.col("empty", ui.Box { h: .Fill, w: .Fill, gap: 12.0, align: .Center, justify: .Center }, |mut v| {
+        v.text("t1", "Welcome to Amethyst", ts)
+        v.text("t2", "Open a note from the sidebar, or create a new one.", bs)
+        v.row("actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+            v.button("new", "+ New note", .NewNoteOpen)
+            v.button("canvas", "+ New canvas", .NewCanvasOpen)
+            v.button("quick", "Quick switcher", .QuickSwitcher)
+            v.button("import", "Import vault", .ImportOpen)
+        })
+        v.text("tip", "Ctrl+P quick switcher · Ctrl+Shift+F search · Ctrl+K commands · Ctrl+E mode · Ctrl+S save", bs)
+    })
+}
+
+fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
+    let ts = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
+    let ms = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let words = amethyst.markdown.count_words(tab.text)
+    v.col("note-pane", ui.Box { h: .Fill, w: .Fill, gap: 8.0 }, |mut v| {
+        v.row("note-toolbar", ui.Box { gap: 8.0, h: .Hug, pad: ui.Insets.xy(8.0, 4.0) }, |mut v| {
+            v.text("title", amethyst.util.stem(tab.path.clone()), ts)
+            v.text("meta", "${words} words · ${tab.path}", ms)
+            v.spacer("g", .Fill, .Fixed(1.0))
+            v.button("m-prev", "Preview", .SetMode(.Preview))
+            v.button("m-src", "Source", .SetMode(.Source))
+            v.button("m-split", "Split", .SetMode(.Split))
+            v.button("save", "Save", .Save)
+        })
+        if s.mode is .Source {
+            draw_editor(s, tab.clone(), mut v, width)
+        } else if s.mode is .Split {
+            v.row("split", ui.Box { h: .Fill, w: .Fill, gap: 10.0 }, |mut v| {
+                v.col("split-prev", ui.Box { h: .Fill, w: .Fill }, |mut v| draw_preview(s, tab.clone(), mut v, width * 0.5))
+                v.col("split-src", ui.Box { h: .Fill, w: .Fill }, |mut v| draw_editor(s, tab.clone(), mut v, width * 0.5))
+            })
+        } else {
+            draw_preview(s, tab.clone(), mut v, width)
+        }
+    })
+}
+
+fn overlay_card_style(mut v: ui.View<Msg>, p: amethyst.theme.Palette) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(p.surface), radius: 12.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(20.0) })
+}
+
+fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
+    let card = overlay_card_style(mut v, p)
+    let title_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(22.0, ui.FACE_BOLD) })
+    let hint_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let item_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(8.0, 5.0), radius: 5.0, hover_bg: .Some(p.code_bg) })
+    let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    if s.overlay is .Welcome {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("welcome-card", ui.Box { style: card, w: .Fixed(560.0), gap: 12.0 }, |mut v| {
+                v.text("w-title", "❖ Amethyst", title_st)
+                v.text("w-sub", "A fast, offline, local-first Markdown studio written in Blood.", hint_st)
+                v.text("w-hint", "Open an existing vault or create a new one:", hint_st)
+                v.field("vault-path", "Vault folder path", s.vault_input, ui.FieldSpec {}, |move x| .SetVaultInput(x))
+                v.row("w-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    v.button("open", "Open vault", .WelcomeOpen)
+                    v.button("create", "Create & open", .WelcomeCreate)
+                    v.button("import", "Import Obsidian vault", .WelcomeImport)
+                })
+                v.text("w-foot", "Fully offline · zero telemetry · vaults stay on your disk as plain .md files.", hint_st)
+            })
+        })
+        return
+    }
+    if s.overlay is .Import {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("import-card", ui.Box { style: card, w: .Fixed(560.0), gap: 10.0 }, |mut v| {
+                v.text("i-title", "Import a vault", title_st)
+                v.text("i-hint", "Copies Markdown, canvases and attachments from an Obsidian vault or a Markdown folder. Plugins are skipped.", hint_st)
+                v.field("i-src", "Source folder", s.import_src, ui.FieldSpec {}, |move x| .SetImportSrc(x))
+                v.field("i-dst", "Destination folder", s.import_dst, ui.FieldSpec {}, |move x| .SetImportDst(x))
+                v.row("i-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    v.button("i-go", "Import", .ImportSubmit)
+                    v.button("i-cancel", "Cancel", .CloseOverlay)
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .NewNote || s.overlay is .NewCanvas {
+        let is_canvas = s.overlay is .NewCanvas
+        let heading = if is_canvas { "New canvas" } else { "New note" }
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("new-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+                v.text("n-title", heading, title_st)
+                v.field("n-name", "Name", s.new_name, ui.FieldSpec {}, |move x| .SetNewName(x))
+                v.field("n-folder", "Folder (optional)", s.new_folder, ui.FieldSpec {}, |move x| .SetNewFolder(x))
+                v.row("n-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    if is_canvas { v.button("n-go", "Create canvas", .CreateCanvasSubmit) } else { v.button("n-go", "Create note", .CreateNoteSubmit) }
+                    v.button("n-cancel", "Cancel", .CloseOverlay)
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .QuickSwitcher || s.overlay is .Search {
+        let is_search = s.overlay is .Search
+        let heading = if is_search { "Search vault" } else { "Quick switcher" }
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("qs-card", ui.Box { style: card, w: .Fixed(if width > 720.0 { 680.0 } else { width - 80.0 }), h: .Fill, gap: 8.0 }, |mut v| {
+                v.row("qs-h", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    v.text("qs-title", heading, title_st)
+                    v.spacer("g", .Fill, .Fixed(1.0))
+                    v.button("qs-close", "Close (Esc)", .CloseOverlay)
+                })
+                v.field("qs-query", if is_search { "Search text" } else { "Type a note name" }, s.query, ui.FieldSpec {}, |move x| .SetQuery(x))
+                v.scroll("qs-results", ui.Box { h: .Fill, w: .Fill, gap: 2.0 }, |mut v| {
+                    if s.results.len() == 0u64 {
+                        v.text("qs-none", if s.query.len() == 0u64 { "Start typing..." } else { "No matches" }, hint_st)
+                    }
+                    for i in 0..s.results.len() {
+                        let r = s.results[i].clone()
+                        let line = if i < s.result_lines.len() { s.result_lines[i] } else { 0u64 }
+                        let snip = if i < s.result_snips.len() { s.result_snips[i].clone() } else { "" }
+                        v.col_ix(i, ui.Box { gap: 1.0, pad: ui.Insets.xy(4.0, 3.0) }, |mut v| {
+                            if is_search {
+                                v.text("qs-r", "${amethyst.util.stem(r.clone())}:${line}", item_st)
+                                v.text("qs-s", snip.clone(), sub_st)
+                            } else {
+                                v.text("qs-r", "${amethyst.util.stem(r.clone())}  ${r}", item_st)
+                            }
+                            v.on_click(.ClickResult(i))
+                        })
+                    }
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .Palette {
+        let cmds = palette_commands()
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("pal-card", ui.Box { style: card, w: .Fixed(460.0), h: .Fill, gap: 8.0 }, |mut v| {
+                v.row("pal-h", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    v.text("pal-t", "Commands", title_st)
+                    v.spacer("g", .Fill, .Fixed(1.0))
+                    v.button("pal-close", "Close (Esc)", .CloseOverlay)
+                })
+                v.scroll("pal-list", ui.Box { h: .Fill, w: .Fill, gap: 2.0 }, |mut v| {
+                    for i in 0..cmds.len() {
+                        v.text("cmd${i}", cmds[i].clone(), item_st)
+                        v.on_click(.PaletteRun(i))
+                    }
+                })
+            })
+        })
+        return
+    }
+}

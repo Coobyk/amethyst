@@ -1,0 +1,388 @@
+namespace amethyst.markdown
+
+@derive(Copy, Eq) pub enum BlockKind {
+    Heading
+    Paragraph
+    Bullet
+    Ordered
+    Task
+    Code
+    Quote
+    Callout
+    MathBlock
+    Rule
+    Table
+}
+
+pub struct Block {
+    pub kind: BlockKind
+    pub level: u64
+    pub text: str
+    pub lang: str
+    pub checked: bool
+    pub rows: Vec<Vec<str>>
+}
+
+pub struct Doc {
+    pub blocks: Vec<Block>
+    pub words: u64
+}
+
+@derive(Copy, Eq) pub enum SpanKind {
+    Plain
+    Bold
+    Italic
+    Code
+    Strike
+    Highlight
+    WikiLink
+    MdLink
+    Math
+    Tag
+}
+
+pub struct Span {
+    pub kind: SpanKind
+    pub text: str
+    pub target: str
+}
+
+pub struct Heading {
+    pub level: u64
+    pub text: str
+}
+
+fn find_or(s: str, needle: str, from: u64, fallback: u64) -> u64 {
+    try { s.find_from(needle, from)? } catch { std.NotFound { .. } => fallback }
+}
+
+fn find_or_from(s: str, needle: str, from: u64) -> u64 {
+    let n = s.len()
+    let f = find_or(s, needle, from, n)
+    if f >= n { 0u64 } else { f }
+}
+
+pub fn count_words(s: str) -> u64 {
+    let n = 0u64
+    for line in s.lines() {
+        for w in line.split(" ") {
+            if w.trim().len() > 0u64 { n += 1u64 }
+        }
+    }
+    n
+}
+
+fn heading_level(line: str) -> u64 {
+    let b: [u8] = line
+    let h = 0u64
+    while h < b.len && b[h] == 35u8 { h += 1u64 }
+    if h >= 1u64 && h <= 6u64 && h < b.len && b[h] == 32u8 { h } else { 0u64 }
+}
+
+fn is_ordered(line: str) -> bool {
+    let b: [u8] = line
+    if b.len < 3u64 { return false }
+    let d = 0u64
+    while d < b.len && b[d] >= 48u8 && b[d] <= 57u8 { d += 1u64 }
+    d > 0u64 && d + 1u64 < b.len && b[d] == 46u8 && b[d + 1u64] == 32u8
+}
+
+fn is_table_sep(line: str) -> bool {
+    let t = line.trim()
+    if t.len() == 0u64 || !t.contains("-") { return false }
+    for c in t.chars() {
+        if c == 124u32 || c == 45u32 || c == 58u32 || c == 32u32 { } else { return false }
+    }
+    true
+}
+
+pub fn split_table_row(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in line.split("|") {
+        let c = part.trim()
+        if c.len() > 0u64 { out.push(c.clone()) }
+    }
+    out
+}
+
+pub fn parse(src: str) -> Doc {
+    let blocks: Vec<Block> = []
+    let lines = src.lines()
+    let n = lines.len()
+    let i = 0u64
+    while i < n {
+        let raw = lines[i]
+        let line = raw.trim()
+        if line.len() == 0u64 { i += 1u64; continue }
+        if line.starts_with("```") {
+            let lang = line[3..].trim().clone()
+            let body = ""
+            i += 1u64
+            while i < n && !lines[i].trim().starts_with("```") {
+                if body.len() > 0u64 { body.push("\n") }
+                body.push(lines[i])
+                i += 1u64
+            }
+            if i < n { i += 1u64 }
+            let kind = if lang == "typst" { BlockKind.MathBlock } else if lang == "math" || lang == "latex" { BlockKind.MathBlock } else { BlockKind.Code }
+            blocks.push(Block { kind, level: 0u64, text: body, lang, checked: false, rows: [] })
+            continue
+        }
+        if line.starts_with("$$") {
+            let body = ""
+            let first = line[2..].trim().clone()
+            if first.len() > 0u64 && first.ends_with("$$") {
+                let inner = first[..first.len() - 2u64].trim().clone()
+                blocks.push(Block { kind: .MathBlock, level: 0u64, text: inner, lang: "math", checked: false, rows: [] })
+                i += 1u64
+                continue
+            }
+            if first.len() > 0u64 { body.push(first) }
+            i += 1u64
+            while i < n && !lines[i].trim().ends_with("$$") {
+                if body.len() > 0u64 { body.push("\n") }
+                body.push(lines[i])
+                i += 1u64
+            }
+            if i < n {
+                let l = lines[i].trim()
+                let inner = l[..l.len() - 2u64].trim()
+                if inner.len() > 0u64 {
+                    if body.len() > 0u64 { body.push("\n") }
+                    body.push(inner)
+                }
+                i += 1u64
+            }
+            blocks.push(Block { kind: .MathBlock, level: 0u64, text: body, lang: "math", checked: false, rows: [] })
+            continue
+        }
+        let hl = heading_level(line)
+        if hl > 0u64 {
+            let body = if line.len() > hl + 1u64 { line[hl + 1u64..].trim().clone() } else { "" }
+            blocks.push(Block { kind: .Heading, level: hl, text: body, lang: "", checked: false, rows: [] })
+            i += 1u64
+            continue
+        }
+        if line == "---" || line == "***" || line == "___" {
+            blocks.push(Block { kind: .Rule, level: 0u64, text: "", lang: "", checked: false, rows: [] })
+            i += 1u64
+            continue
+        }
+        if line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ ") {
+            let rest = line[2..].trim()
+            if rest.starts_with("[ ] ") || rest.starts_with("[x] ") || rest.starts_with("[X] ") {
+                let checked = rest.starts_with("[x] ") || rest.starts_with("[X] ")
+                let body = rest[4..].trim().clone()
+                blocks.push(Block { kind: .Task, level: 0u64, text: body, lang: "", checked, rows: [] })
+            } else {
+                blocks.push(Block { kind: .Bullet, level: 0u64, text: rest.clone(), lang: "", checked: false, rows: [] })
+            }
+            i += 1u64
+            continue
+        }
+        if is_ordered(line) {
+            let b: [u8] = line
+            let d = 0u64
+            while d < b.len && b[d] >= 48u8 && b[d] <= 57u8 { d += 1u64 }
+            let body = if d + 2u64 <= line.len() { line[d + 2u64..].trim().clone() } else { "" }
+            blocks.push(Block { kind: .Ordered, level: 0u64, text: body, lang: "", checked: false, rows: [] })
+            i += 1u64
+            continue
+        }
+        if line.starts_with("> ") || line == ">" {
+            let rest = if line.len() > 2u64 { line[2..].trim().clone() } else { "" }
+            if rest.starts_with("[!") {
+                let close = find_or(rest, "]", 2u64, rest.len())
+                if close > 2u64 && close < rest.len() {
+                    let kind = rest[2..close].trim().clone()
+                    let title = if close + 1u64 < rest.len() { rest[close + 1u64..].trim().clone() } else { "" }
+                    blocks.push(Block { kind: .Callout, level: 0u64, text: title, lang: kind, checked: false, rows: [] })
+                    i += 1u64
+                    continue
+                }
+            }
+            blocks.push(Block { kind: .Quote, level: 0u64, text: rest, lang: "", checked: false, rows: [] })
+            i += 1u64
+            continue
+        }
+        if line.contains("|") && i + 1u64 < n && is_table_sep(lines[i + 1u64]) {
+            let rows: Vec<Vec<str>> = []
+            rows.push(split_table_row(line))
+            i += 2u64
+            while i < n && lines[i].trim().contains("|") && lines[i].trim().len() > 0u64 {
+                rows.push(split_table_row(lines[i]))
+                i += 1u64
+            }
+            blocks.push(Block { kind: .Table, level: 0u64, text: "", lang: "", checked: false, rows })
+            continue
+        }
+        let para = line.clone()
+        i += 1u64
+        while i < n {
+            let nxt = lines[i]
+            let t = nxt.trim()
+            if t.len() == 0u64 { break }
+            if t.starts_with("```") || t.starts_with("$$") || t.starts_with("#") || t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") || t.starts_with("> ") || t == "---" || is_ordered(t) { break }
+            para.push(" ")
+            para.push(t)
+            i += 1u64
+        }
+        blocks.push(Block { kind: .Paragraph, level: 0u64, text: para, lang: "", checked: false, rows: [] })
+    }
+    Doc { blocks, words: count_words(src) }
+}
+
+fn push_plain(mut out: Vec<Span>, text: str) {
+    if text.len() == 0u64 { return }
+    if out.len() > 0u64 {
+        let last = out.len() - 1u64
+        if out[last].kind is .Plain {
+            out[last].text.push(text)
+            return
+        }
+    }
+    out.push(Span { kind: .Plain, text: text.clone(), target: "" })
+}
+
+fn push_span(mut out: Vec<Span>, kind: SpanKind, text: str, target: str) {
+    out.push(Span { kind, text: text.clone(), target: target.clone() })
+}
+
+pub fn parse_inline(s: str) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let n = s.len()
+    let i = 0u64
+    let plain = ""
+    while i < n {
+        let rest = s[i..]
+        if rest.starts_with("![[") {
+            let close = find_or(rest, "]]", 3u64, 0u64)
+            if close > 0u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                let target = rest[3..close].trim().clone()
+                push_span(mut out, .WikiLink, target.clone(), target)
+                i += close + 2u64
+                continue
+            }
+        }
+        if rest.starts_with("[[") {
+            let close = find_or(rest, "]]", 2u64, 0u64)
+            if close > 0u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                let inner = rest[2..close].trim()
+                let bar = find_or(inner, "|", 0u64, 0u64)
+                let target = if bar > 0u64 { inner[..bar].trim().clone() } else { inner.clone() }
+                let label = if bar > 0u64 { inner[bar + 1u64..].trim().clone() } else { inner.clone() }
+                push_span(mut out, .WikiLink, label, target)
+                i += close + 2u64
+                continue
+            }
+        }
+        if rest.starts_with("**") || rest.starts_with("__") {
+            let mk = rest[..2].clone()
+            let close = find_or(rest, mk, 2u64, 0u64)
+            if close > 2u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                push_span(mut out, .Bold, rest[2..close].clone(), "")
+                i += close + 2u64
+                continue
+            }
+        }
+        if rest.starts_with("~~") || rest.starts_with("==") {
+            let mk = rest[..2].clone()
+            let close = find_or(rest, mk, 2u64, 0u64)
+            if close > 2u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                let k = if mk == "==" { SpanKind.Highlight } else { SpanKind.Strike }
+                push_span(mut out, k, rest[2..close].clone(), "")
+                i += close + 2u64
+                continue
+            }
+        }
+        if rest.starts_with("`") {
+            let close = find_or(rest, "`", 1u64, 0u64)
+            if close > 0u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                push_span(mut out, .Code, rest[1..close].clone(), "")
+                i += close + 1u64
+                continue
+            }
+        }
+        if rest.starts_with("$") {
+            let close = find_or(rest, "$", 1u64, 0u64)
+            if close > 0u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                push_span(mut out, .Math, rest[1..close].clone(), "")
+                i += close + 1u64
+                continue
+            }
+        }
+        if rest.starts_with("[") {
+            let rb = find_or(rest, "]", 1u64, 0u64)
+            if rb > 0u64 && rb + 1u64 < rest.len() && rest[rb + 1u64..].starts_with("(") {
+                let rp = find_or(rest, ")", rb + 2u64, 0u64)
+                if rp > 0u64 {
+                    push_plain(mut out, plain)
+                    plain = ""
+                    push_span(mut out, .MdLink, rest[1..rb].clone(), rest[rb + 2u64..rp].clone())
+                    i += rp + 1u64
+                    continue
+                }
+            }
+        }
+        if rest.starts_with("#") && (i == 0u64 || s.byte(i - 1u64) == 32u8 || s.byte(i - 1u64) == 10u8) {
+            let j = i + 1u64
+            while j < n {
+                let b = s.byte(j)
+                if (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8 || b == 45u8 || b == 47u8 {
+                    j += 1u64
+                } else { break }
+            }
+            if j > i + 1u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                push_span(mut out, .Tag, s[i..j].clone(), s[i + 1u64..j].clone())
+                i = j
+                continue
+            }
+        }
+        if rest.starts_with("*") || rest.starts_with("_") {
+            let close = find_or(rest, rest[..1].clone(), 1u64, 0u64)
+            if close > 1u64 {
+                push_plain(mut out, plain)
+                plain = ""
+                push_span(mut out, .Italic, rest[1..close].clone(), "")
+                i += close + 1u64
+                continue
+            }
+        }
+        let d = std.text.decode_char(s, i)
+        plain.push(s[i..i + d.len])
+        i += d.len
+    }
+    push_plain(mut out, plain)
+    out
+}
+
+pub fn plain_text(s: str) -> str {
+    let out = ""
+    for sp in parse_inline(s) { out.push(sp.text) }
+    out
+}
+
+pub fn heading_texts(src: str) -> Vec<Heading> {
+    let out: Vec<Heading> = []
+    let doc = parse(src)
+    for b in doc.blocks {
+        if b.kind is .Heading {
+            out.push(Heading { level: b.level, text: plain_text(b.text) })
+        }
+    }
+    out
+}

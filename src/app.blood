@@ -1,0 +1,267 @@
+namespace amethyst
+
+@derive(Copy, Eq) pub enum EditMode { Preview, Source, Split }
+@derive(Copy, Eq) pub enum ViewKind { Note, Graph, Canvas }
+@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome }
+
+pub struct Tab {
+    pub path: str
+    pub text: str
+    pub cursor: u64
+    pub dirty: bool
+    pub view: ViewKind
+    pub canvas: amethyst.canvas.Canvas
+}
+
+pub enum Msg {
+    Noop
+    OpenPath(str)
+    OpenWiki(str)
+    CloseTab(u64)
+    SwitchTab(u64)
+    QuickSwitcher
+    SearchOpen
+    PaletteOpen
+    NewNoteOpen
+    NewCanvasOpen
+    ImportOpen
+    CloseOverlay
+    SetQuery(str)
+    SetVaultInput(str)
+    SetNewName(str)
+    SetNewFolder(str)
+    SetImportSrc(str)
+    SetImportDst(str)
+    Submit
+    ClickResult(u64)
+    PaletteRun(u64)
+    ToggleSidebar
+    ToggleRight
+    ToggleTheme
+    SetMode(EditMode)
+    SetView(ViewKind)
+    ToggleFolder(str)
+    CreateNoteSubmit
+    CreateCanvasSubmit
+    ImportSubmit
+    WelcomeOpen
+    WelcomeCreate
+    WelcomeImport
+    BacklinkClick(str)
+    TagClick(str)
+    GraphClick(str)
+    EditorText(str)
+    EditorKey(ui.KeyIn)
+    EditorClick(u64)
+    AddCard
+    SetCardInput(str)
+    Save
+    Quit
+    CycleMode
+    ToggleTask(str)
+}
+
+pub struct App {
+    pub vault: str
+    pub ready: bool
+    pub files: Vec<str>
+    pub contents: Map<str, str>
+    pub index: amethyst.index.Index
+    pub index_dirty: bool
+    pub tabs: Vec<Tab>
+    pub active: u64
+    pub mode: EditMode
+    pub view: ViewKind
+    pub dark: bool
+    pub sidebar: bool
+    pub right: bool
+    pub overlay: OverlayKind
+    pub query: str
+    pub results: Vec<str>
+    pub result_lines: Vec<u64>
+    pub result_snips: Vec<str>
+    pub selected: u64
+    pub collapsed: Map<str, bool>
+    pub status: str
+    pub vault_input: str
+    pub new_name: str
+    pub new_folder: str
+    pub import_src: str
+    pub import_dst: str
+    pub card_input: str
+    pub status_ok: bool
+}
+
+pub fn fresh_app() -> App {
+    App {
+        vault: ""
+        ready: false
+        files: []
+        contents: Map.new()
+        index: amethyst.index.build([], Map.new<str, str>())
+        index_dirty: false
+        tabs: []
+        active: 0u64
+        mode: EditMode.Preview
+        view: ViewKind.Note
+        dark: true
+        sidebar: true
+        right: true
+        overlay: OverlayKind.None
+        query: ""
+        results: []
+        result_lines: []
+        result_snips: []
+        selected: 0u64
+        collapsed: Map.new()
+        status: ""
+        vault_input: ""
+        new_name: ""
+        new_folder: ""
+        import_src: ""
+        import_dst: ""
+        card_input: ""
+        status_ok: true
+    }
+}
+
+pub fn boot() -> App needs { std.sys.Env, std.sys.Fs } {
+    let cfg = amethyst.vault.load_config()
+    let app = fresh_app()
+    app.mode = if cfg.mode == 1u8 { EditMode.Source } else if cfg.mode == 2u8 { EditMode.Split } else { EditMode.Preview }
+    app.dark = cfg.theme_dark
+    app.sidebar = cfg.sidebar
+    app.vault = cfg.vault.clone()
+    app.vault_input = cfg.vault.clone()
+    let home = amethyst.vault.home_dir()
+    if app.vault.len() == 0u64 {
+        app.vault_input = "${home}/AmethystVault"
+        app.import_dst = "${home}/AmethystVault"
+        app.overlay = .Welcome
+        return app
+    }
+    if !amethyst.vault.exists(app.vault) {
+        app.overlay = .Welcome
+        app.status = "Vault not found: ${app.vault}"
+        app.status_ok = false
+        return app
+    }
+    let root = app.vault.clone()
+    load_vault(mut app, cfg.last_note, root)
+    app
+}
+
+pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Fs } {
+    s.vault = root.trim()
+    s.files = amethyst.vault.scan(s.vault)
+    s.contents = Map.new()
+    for p in s.files {
+        let text = amethyst.vault.read(s.vault, p)
+        s.contents.insert(p.clone(), text)
+    }
+    s.index = amethyst.index.build(s.files, s.contents)
+    s.index_dirty = false
+    s.tabs = []
+    s.active = 0u64
+    s.ready = true
+    s.view = .Note
+    if last_note.len() > 0u64 {
+        let found = false
+        for p in s.files { if p == last_note { found = true; break } }
+        if found { open_note(mut s, last_note) }
+    }
+    if s.tabs.len() == 0u64 && s.files.len() > 0u64 {
+        open_note(mut s, s.files[0u64])
+    }
+}
+
+pub fn rebuild_index(mut s: App) {
+    s.index = amethyst.index.build(s.files, s.contents)
+    s.index_dirty = false
+}
+
+pub fn active_tab_index(s: App) -> Option<u64> {
+    if s.tabs.len() == 0u64 { return .None }
+    if s.active >= s.tabs.len() { return .Some(s.tabs.len() - 1u64) }
+    .Some(s.active)
+}
+
+pub fn current_tab(s: App) -> Option<str> {
+    if s.tabs.len() == 0u64 { return .None }
+    let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
+    .Some(s.tabs[i].path.clone())
+}
+
+pub fn save_tab(mut s: App, index: u64) needs { std.sys.Fs } {
+    if index >= s.tabs.len() { return }
+    let tp = s.tabs[index].path.clone()
+    let tt = s.tabs[index].text.clone()
+    let dirty = s.tabs[index].dirty
+    let root = s.vault.clone()
+    if dirty {
+        let ok = amethyst.vault.write(root, tp, tt.clone())
+        s.tabs[index].dirty = false
+        s.contents.insert(tp.clone(), tt)
+        s.index_dirty = true
+        if ok { s.status = "Saved ${tp}"; s.status_ok = true } else { s.status = "Could not save ${tp}"; s.status_ok = false }
+    }
+}
+
+pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
+    let p = path.trim()
+    for i in 0..s.tabs.len() {
+        if s.tabs[i].path == p {
+            s.active = i
+            s.view = s.tabs[i].view
+            return
+        }
+    }
+    let text = s.contents.lookup(p) ?? amethyst.vault.read(s.vault, p)
+    let is_canvas = p.ends_with(".canvas")
+    let cv = if is_canvas { amethyst.canvas.parse(text) } else { amethyst.canvas.empty() }
+    let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }
+    s.tabs.push(Tab { path: p.clone(), text, cursor: 0u64, dirty: false, view: vw, canvas: cv })
+    s.active = s.tabs.len() - 1u64
+    s.view = vw
+    let existing = s.contents.lookup(p) ?? ""
+    s.contents.insert(p.clone(), existing)
+    s.overlay = .None
+    if s.index_dirty { rebuild_index(mut s) }
+}
+
+pub fn close_tab(mut s: App, index: u64) needs { std.sys.Fs } {
+    if index >= s.tabs.len() { return }
+    save_tab(mut s, index)
+    let removed = s.tabs[index].path.clone()
+    let nt: Vec<Tab> = []
+    for i in 0..s.tabs.len() {
+        if i != index { nt.push(s.tabs[i].clone()) }
+    }
+    s.tabs = nt
+    if s.active > index { s.active -= 1u64 }
+    if s.active >= s.tabs.len() && s.tabs.len() > 0u64 { s.active = s.tabs.len() - 1u64 }
+    if s.tabs.len() == 0u64 { s.active = 0u64 }
+    s.status = "Closed ${removed}"
+}
+
+pub fn active_tab_mut(mut s: App) -> Option<u64> {
+    if s.tabs.len() == 0u64 { return .None }
+    if s.active >= s.tabs.len() { return .Some(s.tabs.len() - 1u64) }
+    .Some(s.active)
+}
+
+pub fn cycle_mode(mut s: App) needs { std.sys.Env, std.sys.Fs } {
+    s.mode = match s.mode {
+        .Preview => .Source
+        .Source => .Split
+        .Split => .Preview
+    }
+    save_ui_state(s)
+}
+
+pub fn save_ui_state(s: App) needs { std.sys.Env, std.sys.Fs } {
+    let last = if s.tabs.len() > 0u64 && s.active < s.tabs.len() { s.tabs[s.active].path.clone() } else { "" }
+    let m: u8 = match s.mode { .Preview => 0u8, .Source => 1u8, .Split => 2u8 }
+    let cfg = amethyst.vault.Config { vault: s.vault.clone(), theme_dark: s.dark, last_note: last, mode: m, sidebar: s.sidebar }
+    let _ = amethyst.vault.save_config(cfg)
+}

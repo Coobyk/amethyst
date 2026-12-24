@@ -1,0 +1,36 @@
+namespace amethyst.editor_tests
+
+test "editor insert and delete" {
+    let r = amethyst.editor.insert("hello", 5u64, " world")
+    assert r.text == "hello world" && r.cursor == 11u64
+    let b = amethyst.editor.backspace(r.text, r.cursor)
+    assert b.text == "hello worl" && b.cursor == 10u64
+    let d = amethyst.editor.delete("abc", 1u64)
+    assert d.text == "ac" && d.cursor == 1u64
+}
+
+test "editor navigation across lines" {
+    let t = "one\ntwo\nthree"
+    assert amethyst.editor.left(t, 4u64) == 3u64
+    assert amethyst.editor.right(t, 3u64) == 4u64
+    assert amethyst.editor.up(t, 5u64) == 1u64
+    assert amethyst.editor.down(t, 1u64) == 5u64
+    assert amethyst.editor.line_start(t, 9u64) == 8u64
+    assert amethyst.editor.line_end(t, 9u64) == 13u64
+}
+
+test "visual lines wrap long lines" {
+    let lines = amethyst.editor.visual_lines("abcdefghij\nxy", 4u64)
+    assert lines.len() == 4u64
+    assert lines[0u64].start == 0u64 && lines[0u64].end == 4u64
+    assert lines[2u64].end == 10u64
+    assert lines[3u64].start == 11u64 && lines[3u64].end == 13u64
+}
+
+test "editor click mapping" {
+    let lines = amethyst.editor.visual_lines("abcdefghij", 5u64)
+    let off = amethyst.editor.cursor_for_click(lines, 16.0, 0.0, 20.0, 8.0, "abcdefghij")
+    assert off == 2u64
+    let off2 = amethyst.editor.cursor_for_click(lines, 0.0, 30.0, 20.0, 8.0, "abcdefghij")
+    assert off2 == 5u64
+}

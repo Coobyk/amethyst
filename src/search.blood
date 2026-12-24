@@ -1,0 +1,82 @@
+namespace amethyst.search
+
+pub struct Hit {
+    pub path: str
+    pub line: u64
+    pub snippet: str
+    pub score: u64
+}
+
+pub struct FuzzyHit {
+    pub path: str
+    pub score: u64
+}
+
+pub fn search(query: str, paths: Vec<str>, contents: Map<str, str>) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    let q = query.trim()
+    if q.len() == 0u64 { return out }
+    for p in paths {
+        let content = contents.lookup(p) ?? ""
+        if content.len() == 0u64 { continue }
+        let ln = 0u64
+        let title = amethyst.util.stem(p)
+        let title_hit = false
+        if amethyst.util.contains_ci(title, q) { title_hit = true }
+        for line in content.lines() {
+            ln += 1u64
+            if amethyst.util.contains_ci(line, q) {
+                let t = line.trim()
+                let snippet = if t.len() > 120u64 { t[..120u64].clone() } else { t.clone() }
+                let score = 10u64 + (if title_hit { 5u64 } else { 0u64 })
+                out.push(Hit { path: p.clone(), line: ln, snippet, score })
+                break
+            }
+        }
+    }
+    out.sort_by { a, b => std.Ord.cmp(b.score, a.score) }
+    out
+}
+
+pub fn fuzzy_score(query: str, text: str) -> u64 {
+    let q: [u8] = query
+    let t: [u8] = text
+    if q.len == 0u64 { return 1u64 }
+    if q.len > t.len { return 0u64 }
+    let qi = 0u64
+    let ti = 0u64
+    let score = 0u64
+    let last = 0u64
+    let run = 0u64
+    let first = true
+    while qi < q.len && ti < t.len {
+        if amethyst.util.ascii_lower(q[qi]) == amethyst.util.ascii_lower(t[ti]) {
+            score += 10u64
+            if first && ti == 0u64 { score += 60u64 }
+            if !first && ti == last + 1u64 { run += 1u64; score += 15u64 * run } else { run = 0u64 }
+            if ti > 0u64 && (t[ti - 1u64] == 47u8 || t[ti - 1u64] == 32u8 || t[ti - 1u64] == 95u8 || t[ti - 1u64] == 45u8) { score += 30u64 }
+            first = false
+            last = ti
+            qi += 1u64
+        }
+        ti += 1u64
+    }
+    if qi < q.len { return 0u64 }
+    let penalty = if t.len > 64u64 { t.len - 64u64 } else { 0u64 }
+    if score > penalty { score - penalty } else { 1u64 }
+}
+
+pub fn fuzzy(query: str, paths: Vec<str>) -> Vec<FuzzyHit> {
+    let out: Vec<FuzzyHit> = []
+    let q = query.trim()
+    if q.len() == 0u64 {
+        for p in paths { out.push(FuzzyHit { path: p.clone(), score: 0u64 }) }
+        return out
+    }
+    for p in paths {
+        let s = fuzzy_score(q, p)
+        if s > 0u64 { out.push(FuzzyHit { path: p.clone(), score: s }) }
+    }
+    out.sort_by { a, b => std.Ord.cmp(b.score, a.score) }
+    out
+}

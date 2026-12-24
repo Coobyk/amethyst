@@ -1,0 +1,144 @@
+namespace amethyst.links
+
+pub struct Link {
+    pub target: str
+    pub display: str
+    pub embed: bool
+}
+
+fn find_or(s: str, needle: str, from: u64, fallback: u64) -> u64 {
+    try { s.find_from(needle, from)? } catch { std.NotFound { .. } => fallback }
+}
+
+fn clean_target(raw: str) -> str {
+    let t = raw.trim()
+    let bar = find_or(t, "|", 0u64, t.len())
+    t = if bar < t.len() { t[..bar].trim().clone() } else { t.clone() }
+    let hash = find_or(t, "#", 0u64, t.len())
+    if hash < t.len() { t[..hash].trim().clone() } else { t }
+}
+
+pub fn extract(src: str) -> Vec<Link> {
+    let out: Vec<Link> = []
+    let n = src.len()
+    let i = 0u64
+    while i < n {
+        let rest = src[i..]
+        let embed = rest.starts_with("![[")
+        if embed || rest.starts_with("[[") {
+            let start = if embed { i + 3u64 } else { i + 2u64 }
+            let tail = src[start..]
+            let close = find_or(tail, "]]", 0u64, tail.len())
+            if close < tail.len() {
+                let inner = tail[..close].trim()
+                let bar = find_or(inner, "|", 0u64, inner.len())
+                let raw_target = if bar < inner.len() { inner[..bar].trim() } else { inner }
+                let target = clean_target(raw_target)
+                let label = if bar < inner.len() { inner[bar + 1u64..].trim().clone() } else { raw_target.clone() }
+                if target.len() > 0u64 {
+                    out.push(Link { target, display: label, embed })
+                }
+                i = start + close + 2u64
+                continue
+            }
+        }
+        if rest.starts_with("[") && !rest.starts_with("[^") {
+            let rb = find_or(rest, "]", 1u64, rest.len())
+            if rb < rest.len() && rb + 1u64 < rest.len() && rest.byte(rb + 1u64) == 40u8 {
+                let tail = rest[rb + 2u64..]
+                let rp = find_or(tail, ")", 0u64, tail.len())
+                if rp < tail.len() {
+                    let label = rest[1..rb].trim().clone()
+                    let url = tail[..rp].trim().clone()
+                    if url.len() > 0u64 && !url.contains("://") {
+                        let target = clean_target(url)
+                        out.push(Link { target, display: label, embed: false })
+                    }
+                    i += rb + 2u64 + rp + 1u64
+                    continue
+                }
+            }
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn extract_tags(src: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let lines = src.lines()
+    let in_code = false
+    for line in lines {
+        let t = line.trim()
+        if t.starts_with("```") { in_code = !in_code; continue }
+        if in_code { continue }
+        let b: [u8] = line
+        let i = 0u64
+        while i < b.len {
+            if b[i] == 35u8 {
+                let prev_ok = i == 0u64 || b[i - 1u64] == 32u8 || b[i - 1u64] == 9u8 || b[i - 1u64] == 40u8
+                if prev_ok {
+                    let j = i + 1u64
+                    while j < b.len {
+                        let c = b[j]
+                        if (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8 || c == 45u8 || c == 47u8 { j += 1u64 } else { break }
+                    }
+                    if j > i + 1u64 {
+                        let tag = line[i + 1u64..j].clone()
+                        let seen = false
+                        for e in out { if e == tag { seen = true; break } }
+                        if !seen { out.push(tag) }
+                        i = j
+                        continue
+                    }
+                }
+            }
+            i += 1u64
+        }
+    }
+    out
+}
+
+pub fn resolve_path(target: str, paths: Vec<str>) -> Option<str> {
+    let want = clean_target(target)
+    if want.len() == 0u64 { return .None }
+    let want_md = if want.ends_with(".md") || want.ends_with(".canvas") { want.clone() } else { "${want}.md" }
+    for p in paths {
+        if amethyst.util.eq_ci(p, want_md) { return .Some(p.clone()) }
+    }
+    for p in paths {
+        if amethyst.util.ends_with_ci(p, "/${want_md}") { return .Some(p.clone()) }
+    }
+    for p in paths {
+        let st = amethyst.util.stem(p)
+        if amethyst.util.eq_ci(st, want) { return .Some(p.clone()) }
+    }
+    .None
+}
+
+pub fn backlink_sources(target_path: str, contents: Map<str, str>, paths: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let target_title = amethyst.util.stem(target_path)
+    for p in paths {
+        if p == target_path { continue }
+        let content = contents.lookup(p) ?? ""
+        if content.len() == 0u64 { continue }
+        let hits = extract(content)
+        let found = false
+        for l in hits {
+            if amethyst.util.eq_ci(l.target, target_title) || amethyst.util.ends_with_ci(l.target, "/${target_title}") || amethyst.util.eq_ci(l.target, target_path) || amethyst.util.eq_ci(l.target, target_title) {
+                found = true
+                break
+            }
+        }
+        if !found {
+            let out_links = extract(content)
+            for l in out_links {
+                let r = resolve_path(l.target, paths)
+                if r is .Some(rp) && rp == target_path { found = true; break }
+            }
+        }
+        if found { out.push(p.clone()) }
+    }
+    out
+}
