@@ -50,6 +50,8 @@ pub enum Msg {
     BacklinkClick(str)
     TagClick(str)
     GraphClick(str)
+    GraphHover(u64)
+    GraphZoom(f32)
     EditorText(str)
     PreviewText(str)
     EditorKey(ui.KeyIn)
@@ -91,6 +93,9 @@ pub struct App {
     pub import_dst: str
     pub card_input: str
     pub status_ok: bool
+    pub graph: amethyst.graph.Layout
+    pub graph_hover: u64
+    pub graph_zoom: f32
 }
 
 pub fn fresh_app() -> App {
@@ -123,6 +128,9 @@ pub fn fresh_app() -> App {
         import_dst: ""
         card_input: ""
         status_ok: true
+        graph: amethyst.graph.empty()
+        graph_hover: u64.MAX
+        graph_zoom: 1.0
     }
 }
 
@@ -162,6 +170,8 @@ pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Fs } {
     }
     s.index = amethyst.index.build(s.files, s.contents)
     s.index_dirty = false
+    s.graph = amethyst.graph.build(s.files, s.index.edges, 1000.0, 620.0)
+    s.graph_hover = u64.MAX
     s.tabs = []
     s.active = 0u64
     s.ready = true
@@ -178,6 +188,7 @@ pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Fs } {
 
 pub fn rebuild_index(mut s: App) {
     s.index = amethyst.index.build(s.files, s.contents)
+    s.graph = amethyst.graph.build(s.files, s.index.edges, 1000.0, 620.0)
     s.index_dirty = false
 }
 

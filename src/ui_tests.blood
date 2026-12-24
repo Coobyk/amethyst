@@ -115,3 +115,48 @@ test "typing in reading view switches to editing" {
         assert app.tabs[0u64].text == "Hello!"
     }
 }
+
+test "graph view renders and zooms" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-graph")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "[[B]] and [[C]]\n")
+        let _ = amethyst.vault.write(root, "B.md", "[[C]]\n")
+        let _ = amethyst.vault.write(root, "C.md", "nothing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        assert app.graph.nodes.len() == 3u64
+        assert app.graph.edges.len() == 3u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetView(.Graph), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("graph")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("graph").child("graph-area")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphZoom(1.5), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_zoom > 1.0
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphHover(1u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.graph_hover == 1u64
+    }
+}
+
+test "mode chips switch editor mode" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-chips")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "Hello")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let chip_id = ui.key("root").child("body").child("center").child("note-pane").child("note-toolbar").child("m-src")
+        assert w.slab.shown.find(chip_id) is .Some(_)
+        w.input_with(mut app, .Activate { id: chip_id }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.mode is .Source
+    }
+}

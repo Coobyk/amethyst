@@ -308,7 +308,15 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .GraphClick(p) => {
             open_note(mut s, p)
             s.overlay = .None
+            s.graph_hover = u64.MAX
             cmds.focus(focus_id(s))
+        },
+        .GraphHover(ix) => {
+            if s.graph_hover != ix { s.graph_hover = ix }
+        },
+        .GraphZoom(z) => {
+            let next = s.graph_zoom * z
+            s.graph_zoom = if next < 0.6 { 0.6 } else if next > 1.9 { 1.9 } else { next }
         },
         .PreviewText(t) => {
             if s.tabs.len() > 0u64 {
@@ -424,6 +432,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     let rib_w = if s.ready { 44.0 } else { 0.0 }
     let right_w = if s.right && s.ready && s.overlay == .None { 280.0 } else { 0.0 }
     let center_w = if width - side_w - rib_w - right_w > 320.0 { width - side_w - rib_w - right_w } else { 320.0 }
+    let center_st = v.style(ui.Style { animate: true })
     v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .PaletteOpen)
@@ -438,7 +447,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
             if s.ready { draw_ribbon(s, mut v, p) }
             if s.sidebar && s.ready { draw_sidebar(s, mut v, p) }
-            v.col("center", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+            v.col("center", ui.Box { h: .Fill, w: .Fill, gap: 0.0, style: center_st }, |mut v| {
                 if s.overlay != .None {
                     draw_overlay(s, mut v, p, center_w)
                 } else if !s.ready {

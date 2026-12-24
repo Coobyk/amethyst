@@ -1,0 +1,52 @@
+namespace amethyst.graph_tests
+
+test "graph layout normalizes positions and keeps degrees" {
+    let paths: Vec<str> = []
+    paths.push("a.md".clone())
+    paths.push("b.md".clone())
+    paths.push("c.md".clone())
+    paths.push("d.md".clone())
+    let edges: Vec<amethyst.index.GraphEdge> = []
+    edges.push(amethyst.index.GraphEdge { from: "a.md".clone(), to: "b.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "b.md".clone(), to: "c.md".clone() })
+    let l = amethyst.graph.build(paths, edges, 1000.0, 620.0)
+    assert l.nodes.len() == 4u64
+    assert l.edges.len() == 2u64
+    assert l.max_degree == 2u64
+    for n in l.nodes {
+        assert n.x >= 0.0 && n.x <= 1.0
+        assert n.y >= 0.0 && n.y <= 1.0
+        assert n.r >= 4.5 && n.r <= 10.0
+    }
+    assert l.nodes[0u64].degree == 1u64
+    assert l.nodes[1u64].degree == 2u64
+    assert l.nodes[3u64].degree == 0u64
+}
+
+test "graph layout is deterministic" {
+    let paths: Vec<str> = []
+    paths.push("a.md".clone())
+    paths.push("b.md".clone())
+    paths.push("c.md".clone())
+    let edges: Vec<amethyst.index.GraphEdge> = []
+    edges.push(amethyst.index.GraphEdge { from: "a.md".clone(), to: "b.md".clone() })
+    let a = amethyst.graph.build(paths.clone(), edges.clone(), 800.0, 500.0)
+    let b = amethyst.graph.build(paths, edges, 800.0, 500.0)
+    assert a.nodes[0u64].x == b.nodes[0u64].x
+    assert a.nodes[2u64].y == b.nodes[2u64].y
+}
+
+test "graph projection scales around the center" {
+    let paths: Vec<str> = []
+    paths.push("a.md".clone())
+    paths.push("b.md".clone())
+    let edges: Vec<amethyst.index.GraphEdge> = []
+    edges.push(amethyst.index.GraphEdge { from: "a.md".clone(), to: "b.md".clone() })
+    let l = amethyst.graph.build(paths, edges, 1000.0, 620.0)
+    let p1 = amethyst.graph.project(l.clone(), 800.0, 600.0, 40.0, 1.0)
+    let p2 = amethyst.graph.project(l, 800.0, 600.0, 40.0, 1.5)
+    assert p1.len() == 2u64
+    let d1 = (p1[0u64].0 - 400.0) * (p1[0u64].0 - 400.0) + (p1[0u64].1 - 300.0) * (p1[0u64].1 - 300.0)
+    let d2 = (p2[0u64].0 - 400.0) * (p2[0u64].0 - 400.0) + (p2[0u64].1 - 300.0) * (p2[0u64].1 - 300.0)
+    assert d2 > d1
+}

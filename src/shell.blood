@@ -8,46 +8,75 @@ fn mode_label(m: EditMode) -> str {
     }
 }
 
+fn mode_icon(m: EditMode) -> str {
+    match m {
+        .Preview => "eye"
+        .Source => "pencil"
+        .Split => "columns"
+    }
+}
+
 pub fn palette_commands() -> Vec<str> {
     let c: Vec<str> = []
-    c.push("New note")
-    c.push("New canvas")
-    c.push("Quick switcher")
-    c.push("Search vault")
-    c.push("Graph view")
-    c.push("Toggle theme")
-    c.push("Toggle sidebar")
-    c.push("Toggle right panel")
-    c.push("Cycle editor mode")
-    c.push("Save note")
-    c.push("Import vault")
+    c.push("New note".clone())
+    c.push("New canvas".clone())
+    c.push("Quick switcher".clone())
+    c.push("Search vault".clone())
+    c.push("Graph view".clone())
+    c.push("Toggle theme".clone())
+    c.push("Toggle sidebar".clone())
+    c.push("Toggle right panel".clone())
+    c.push("Cycle editor mode".clone())
+    c.push("Save note".clone())
+    c.push("Import vault".clone())
+    c.push("Command palette".clone())
     c
 }
 
-fn icon_style(mut v: ui.View<Msg>, p: amethyst.theme.Palette, size: f32) -> ui.StyleId {
-    v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, ui.FACE_REGULAR), pad: ui.Insets.xy(7.0, 4.0), radius: 5.0 })
+fn icon_button(mut v: ui.View<Msg>, key: str, name: str, p: amethyst.theme.Palette, active: bool, box: f32, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }), hover_bg: .Some(p.accent_soft), radius: 6.0, animate: true })
+    let ink = if active { p.accent } else { p.muted }
+    let pad = (box - 18.0) * 0.5
+    v.canvas_static_styled(key, ui.Size { w: box, h: box }, st, |mut c: ui.canvas.Ctx| {
+        amethyst.icons.draw_icon(mut c, name, pad, pad, 18.0, ink)
+    })
+    v.on_click(move msg)
 }
 
-fn icon_text(mut v: ui.View<Msg>, key: str, glyph: str, p: amethyst.theme.Palette, size: f32, move msg: Msg) {
-    v.text(key, glyph, icon_style(mut v, p, size))
-    v.on_click(move msg)
+fn tiny_icon(mut v: ui.View<Msg>, key: str, name: str, color: ui.Color, size: f32) {
+    v.canvas_static(key, ui.Size { w: size, h: size }, |mut c: ui.canvas.Ctx| {
+        amethyst.icons.draw_icon(mut c, name, 0.0, 0.0, size, color)
+    })
+}
+
+fn chip(mut v: ui.View<Msg>, key: str, icon: str, label: str, p: amethyst.theme.Palette, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }), hover_bg: .Some(if active { p.accent_soft } else { p.code_bg }), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), animate: true })
+    let ink = if active { p.accent } else { p.muted }
+    v.row(key, ui.Box { gap: 5.0, h: .Fixed(26.0), style: st, align: .Center }, |mut v| {
+        v.on_click(move msg)
+        if icon.len() > 0u64 {
+            tiny_icon(mut v, "ic", icon, ink, 14.0)
+        }
+        let tx = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(12.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
+        v.text("t", label, tx)
+    })
 }
 
 fn draw_topbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, vault_name: str) {
     let bg = v.style(ui.Style { bg: .Some(p.titlebar), pad: ui.Insets { top: 6.0, bottom: 0.0, left: 8.0, right: 8.0, specified: true } })
-    let vault_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(8.0, 4.0), radius: 5.0, hover_bg: .Some(p.panel) })
+    let vault_st = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.panel), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(8.0, 4.0), radius: 5.0, animate: true })
     v.row("topbar", ui.Box { gap: 2.0, style: bg, h: .Fixed(40.0) }, |mut v| {
-        icon_text(mut v, "side-toggle", "◧", p, 15.0, .ToggleSidebar)
-        v.text("vault", if vault_name.len() > 0u64 { vault_name.clone() } else { "amethyst" }, vault_st)
+        icon_button(mut v, "side-toggle", "panel-left", p, s.sidebar, 30.0, .ToggleSidebar)
+        v.text("vault", if vault_name.len() > 0u64 { vault_name.clone() } else { "amethyst".clone() }, vault_st)
         v.on_click(.ToggleSidebar)
         v.row("tab-strip", ui.Box { gap: 2.0, h: .Fixed(34.0), align: .End }, |mut v| {
             for i in 0..s.tabs.len() {
                 let t = s.tabs[i].clone()
                 let selected = i == s.active
                 let bgc = if selected { p.tab_active } else { p.tab_inactive }
-                let st = v.style(ui.Style { bg: .Some(bgc), hover_bg: .Some(p.panel), radius: 6.0, pad: ui.Insets.xy(10.0, 5.0) })
+                let st = v.style(ui.Style { bg: .Some(bgc), hover_bg: .Some(p.panel), radius: 6.0, pad: ui.Insets.xy(10.0, 5.0), animate: true })
                 let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(12.5, ui.FACE_MEDIUM) })
-                let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.border), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: 4.0 })
+                let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.border), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: 4.0, animate: true })
                 v.row_ix(i, ui.Box { gap: 6.0, style: st, h: .Fixed(32.0) }, |mut v| {
                     v.text("t", "${amethyst.util.stem(t.path)}${if t.dirty { " •" } else { "" }}", ts)
                     v.on_click(.SwitchTab(i))
@@ -55,37 +84,28 @@ fn draw_topbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, vault_nam
                     v.on_click(.CloseTab(i))
                 })
             }
-            icon_text(mut v, "new-tab", "+", p, 16.0, .NewNoteOpen)
+            icon_button(mut v, "new-tab", "plus", p, false, 30.0, .NewNoteOpen)
         })
         v.spacer("grow", .Fill, .Fixed(1.0))
-        icon_text(mut v, "search", "⌕", p, 16.0, .SearchOpen)
-        icon_text(mut v, "graph", "❖", p, 14.0, .SetView(.Graph))
-        icon_text(mut v, "palette", "⌘", p, 14.0, .PaletteOpen)
-        icon_text(mut v, "theme", if s.dark { "◐" } else { "◑" }, p, 15.0, .ToggleTheme)
-        icon_text(mut v, "import", "⇩", p, 15.0, .ImportOpen)
-        icon_text(mut v, "right-toggle", "◨", p, 15.0, .ToggleRight)
+        icon_button(mut v, "search", "search", p, false, 30.0, .SearchOpen)
+        icon_button(mut v, "graph", "graph", p, s.view is .Graph, 30.0, .SetView(.Graph))
+        icon_button(mut v, "palette", "command", p, false, 30.0, .PaletteOpen)
+        icon_button(mut v, "theme", if s.dark { "moon" } else { "sun" }, p, false, 30.0, .ToggleTheme)
+        icon_button(mut v, "import", "download", p, false, 30.0, .ImportOpen)
+        icon_button(mut v, "right-toggle", "panel-right", p, s.right, 30.0, .ToggleRight)
     })
 }
 
 fn draw_ribbon(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(4.0, 8.0) })
-    let st = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(17.0, ui.FACE_REGULAR), pad: ui.Insets.xy(8.0, 6.0), radius: 6.0 })
-    let st_act = v.style(ui.Style { color: .Some(p.accent), bg: .Some(p.accent_soft), font: ui.Font.sized(17.0, ui.FACE_REGULAR), pad: ui.Insets.xy(8.0, 6.0), radius: 6.0 })
-    v.col("ribbon", ui.Box { w: .Fixed(44.0), h: .Fill, style: bg, gap: 4.0, align: .Center }, |mut v| {
-        v.text("files", "▤", if s.sidebar { st_act } else { st })
-        v.on_click(.ToggleSidebar)
-        v.text("search", "⌕", st)
-        v.on_click(.SearchOpen)
-        v.text("quick", "⇄", st)
-        v.on_click(.QuickSwitcher)
-        v.text("graph", "❖", st)
-        v.on_click(.SetView(.Graph))
-        v.text("canvas", "▦", st)
-        v.on_click(.NewCanvasOpen)
-        v.text("new", "✎", st)
-        v.on_click(.NewNoteOpen)
-        v.text("commands", "⌘", st)
-        v.on_click(.PaletteOpen)
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(0.0, 8.0) })
+    v.col("ribbon", ui.Box { w: .Fixed(44.0), h: .Fill, style: bg, gap: 2.0, align: .Center }, |mut v| {
+        icon_button(mut v, "r-files", "files", p, s.sidebar, 34.0, .ToggleSidebar)
+        icon_button(mut v, "r-search", "search", p, false, 34.0, .SearchOpen)
+        icon_button(mut v, "r-quick", "refresh", p, false, 34.0, .QuickSwitcher)
+        icon_button(mut v, "r-graph", "graph", p, s.view is .Graph, 34.0, .SetView(.Graph))
+        icon_button(mut v, "r-canvas", "canvas", p, false, 34.0, .NewCanvasOpen)
+        icon_button(mut v, "r-new", "new-note", p, false, 34.0, .NewNoteOpen)
+        icon_button(mut v, "r-command", "command", p, false, 34.0, .PaletteOpen)
     })
 }
 
@@ -95,38 +115,42 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let hdr_muted = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR), pad: ui.Insets.xy(4.0, 3.0) })
     let cur_path = current_tab(s) ?? ""
     v.col("sidebar", ui.Box { w: .Fixed(264.0), h: .Fill, style: bg, gap: 2.0 }, |mut v| {
-        v.row("shead", ui.Box { gap: 4.0, h: .Fixed(32.0), align: .Center }, |mut v| {
-            v.text("files", "▾  Files", hdr)
+        v.row("shead", ui.Box { gap: 2.0, h: .Fixed(32.0), align: .Center }, |mut v| {
+            tiny_icon(mut v, "chev", "chevron-down", p.muted, 12.0)
+            v.text("files", "Files", hdr)
             v.spacer("g", .Fill, .Fixed(1.0))
-            icon_text(mut v, "s-new", "✎", p, 14.0, .NewNoteOpen)
-            icon_text(mut v, "s-canvas", "▦", p, 14.0, .NewCanvasOpen)
-            icon_text(mut v, "s-sort", "⇅", p, 13.0, .Noop)
+            icon_button(mut v, "s-new", "new-note", p, false, 26.0, .NewNoteOpen)
+            icon_button(mut v, "s-canvas", "canvas", p, false, 26.0, .NewCanvasOpen)
         })
         v.rect("sep", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.border) }) })
         v.scroll("file-scroll", ui.Box { h: .Fill, w: .Fill, gap: 1.0, pad: ui.Insets { top: 4.0, bottom: 4.0, specified: true } }, |mut v| {
             let rows = tree_rows(s.files.clone(), s.collapsed)
             if rows.len() == 0u64 {
-                v.text("none", "No notes here yet.\nClick ✎ to create one.", hdr_muted)
+                v.text("none", "No notes here yet.\nClick the new-note icon to create one.", hdr_muted)
             }
             for i in 0..rows.len() {
                 let r = rows[i].clone()
                 let selected = if r.dir { false } else { cur_path == r.path }
                 let row_bg = if selected { p.accent_soft } else { p.panel }
-                let st = v.style(ui.Style { bg: .Some(row_bg), hover_bg: .Some(if selected { p.accent_soft } else { p.code_bg }), radius: 4.0, pad: ui.Insets { left: 6.0, right: 6.0, top: 3.0, bottom: 3.0, specified: true } })
-                let glyph_st = v.style(ui.Style { color: .Some(if r.dir { p.muted } else if r.path.ends_with(".canvas") { p.accent } else { p.muted }), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
-                let name_st = v.style(ui.Style { color: .Some(if selected { p.text } else { p.text }), font: ui.Font.sized(13.5, if selected { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
+                let st = v.style(ui.Style { bg: .Some(row_bg), hover_bg: .Some(if selected { p.accent_soft } else { p.code_bg }), radius: 4.0, pad: ui.Insets { left: 6.0, right: 6.0, top: 3.0, bottom: 3.0, specified: true }, animate: true })
+                let name_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.5, if selected { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
                 v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(25.0), align: .Center }, |mut v| {
+                    v.on_click(if r.dir { .ToggleFolder(r.path.clone()) } else { .OpenPath(r.path.clone()) })
                     if r.depth > 0u64 { v.spacer("ind", .Fixed((14u64 * r.depth).to_f32()), .Fixed(1.0)) }
-                    let glyph = if r.dir { if r.collapsed { "▸" } else { "▾" } } else if r.path.ends_with(".canvas") { "▦" } else { "◦" }
-                    v.text("g", glyph, glyph_st)
+                    if r.dir {
+                        tiny_icon(mut v, "chev", if r.collapsed { "chevron-right" } else { "chevron-down" }, p.muted, 11.0)
+                    } else if r.path.ends_with(".canvas") {
+                        tiny_icon(mut v, "fic", "canvas", p.accent, 13.0)
+                    } else {
+                        tiny_icon(mut v, "fic", "file", p.muted, 13.0)
+                    }
                     v.text("name", r.name.clone(), name_st)
-                    if r.dir { v.on_click(.ToggleFolder(r.path.clone())) } else { v.on_click(.OpenPath(r.path.clone())) }
                 })
             }
         })
         v.rect("sep2", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.border) }) })
         v.row("sfoot", ui.Box { gap: 6.0, h: .Fixed(30.0), align: .Center }, |mut v| {
-            v.text("vault-ico", "⌂", hdr_muted)
+            tiny_icon(mut v, "house", "house", p.muted, 13.0)
             v.text("vault-name", amethyst.util.basename(s.vault.clone()), hdr_muted)
             v.spacer("g", .Fill, .Fixed(1.0))
             v.text("count", "${s.files.len()}", hdr_muted)
@@ -135,23 +159,26 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
 }
 
 fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(12.0, 8.0) })
+    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(12.0, 8.0), animate: true })
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, ui.FACE_SEMIBOLD), pad: ui.Insets { top: 8.0, bottom: 3.0, left: 2.0, right: 2.0, specified: true } })
-    let body = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(6.0, 4.0), radius: 4.0, hover_bg: .Some(p.code_bg) })
+    let body = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(6.0, 4.0), radius: 4.0, animate: true })
     let path = current_tab(s) ?? ""
     v.col("right", ui.Box { w: .Fixed(280.0), h: .Fill, style: bg, gap: 2.0 }, |mut v| {
         v.row("rhead", ui.Box { gap: 4.0, h: .Fixed(30.0), align: .Center }, |mut v| {
             v.text("rtitle", "Backlinks & Outline", hdr)
             v.spacer("g", .Fill, .Fixed(1.0))
-            icon_text(mut v, "r-close", "◨", p, 14.0, .ToggleRight)
+            icon_button(mut v, "r-close", "panel-right", p, s.right, 26.0, .ToggleRight)
         })
         v.scroll("right-scroll", ui.Box { h: .Fill, w: .Fill, gap: 2.0 }, |mut v| {
-            v.text("bl-h", "LINKED MENTIONS", hdr)
+            v.row("bl-h-row", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
+                tiny_icon(mut v, "bi", "link", p.muted, 11.0)
+                v.text("bl-h", "LINKED MENTIONS", hdr)
+            })
             let backs: Vec<str> = s.index.backlinks.lookup(path) ?? []
             if backs.len() == 0u64 { v.text("bl-none", "No backlinks", body) }
             for i in 0..backs.len() {
                 let bp = backs[i].clone()
-                let st = v.style(ui.Style { bg: .Some(p.surface), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.code_bg), border_w: 1.0, border: .Some(p.border) })
+                let st = v.style(ui.Style { bg: .Some(p.surface), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.code_bg), border_w: 1.0, border: .Some(p.border), animate: true })
                 v.col_ix(i, ui.Box { gap: 1.0, style: st }, |mut v| {
                     v.on_click(.BacklinkClick(bp.clone()))
                     v.text("bl-n", amethyst.util.stem(bp.clone()), body)
@@ -159,7 +186,10 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 })
             }
             v.space()
-            v.text("tag-h", "TAGS", hdr)
+            v.row("tag-h-row", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
+                tiny_icon(mut v, "ti", "tag", p.muted, 11.0)
+                v.text("tag-h", "TAGS", hdr)
+            })
             let tc = amethyst.index.tag_counts(s.index)
             if tc.len() == 0u64 { v.text("tag-none", "No tags in this vault", body) }
             let lim = if tc.len() > 30u64 { 30u64 } else { tc.len() }
@@ -169,7 +199,10 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 v.on_click(.TagClick(tag))
             }
             v.space()
-            v.text("ol-h", "OUTLINE", hdr)
+            v.row("ol-h-row", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
+                tiny_icon(mut v, "li", "list", p.muted, 11.0)
+                v.text("ol-h", "OUTLINE", hdr)
+            })
             let headings = amethyst.markdown.heading_texts(active_text(s))
             if headings.len() == 0u64 { v.text("ol-none", "No headings", body) }
             for i in 0..headings.len() {
@@ -185,70 +218,114 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
 }
 
 pub fn active_text(s: App) -> str {
-    if s.tabs.len() == 0u64 { return "" }
+    if s.tabs.len() == 0u64 { return "".clone() }
     let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
     s.tabs[i].text.clone()
 }
 
+fn graph_nearest(positions: Vec<(f32, f32)>, nodes: Vec<amethyst.graph.Node>, x: f32, y: f32, slack: f32) -> u64 {
+    let best = u64.MAX
+    let best_d = 1.0e30
+    for i in 0..positions.len() {
+        let dx = x - positions[i].0
+        let dy = y - positions[i].1
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        let limit = nodes[i].r + slack
+        if d <= limit && d < best_d {
+            best_d = d
+            best = i
+        }
+    }
+    best
+}
+
+fn graph_event(e: ui.InputEvent, positions: Vec<(f32, f32)>, nodes: Vec<amethyst.graph.Node>) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { .. } => {
+            let ix = graph_nearest(positions.clone(), nodes.clone(), e.x, e.y, 6.0)
+            if ix != u64.MAX { .Send(.GraphClick(nodes[ix].path.clone())) } else { .Pass }
+        },
+        .Move => {
+            let ix = graph_nearest(positions.clone(), nodes.clone(), e.x, e.y, 10.0)
+            .Send(.GraphHover(ix))
+        },
+        .Leave => .Send(.GraphHover(u64.MAX)),
+        .Wheel { dy, .. } => .Send(.GraphZoom(if dy < 0.0 { 1.12 } else { 0.9 })),
+        _ => .Pass
+    }
+}
+
 fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
-    let files = s.files.clone()
-    let n = files.len()
-    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
-    let head = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD) })
-    if n == 0u64 {
+    let layout = s.graph
+    let vp = v.vp()
+    let gw = if width > 360.0 { width - 32.0 } else { 320.0 }
+    let gh = if vp.h > 500.0 { vp.h - 150.0 } else if vp.h > 280.0 { vp.h - 116.0 } else { 220.0 }
+    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let head = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) })
+    if layout.nodes.len() == 0u64 {
         v.col("g-empty", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center }, |mut v| {
             v.text("g-empty-t", "Create notes and link them with [[wikilinks]] to see the graph.", hdr)
         })
         return
     }
-    let w = if width > 200.0 { width - 64.0 } else { 200.0 }
-    let h = 340.0
-    let cx = w / 2.0
-    let cy = h / 2.0
-    let radius = if w < h { w * 0.38 } else { h * 0.38 }
-    let positions: Vec<(f32, f32)> = []
-    for i in 0..n {
-        let ang = 6.2831853 * (i.to_f64() / n.to_f64())
-        let x = cx + radius * std.f32.cos(ang.to_f32())
-        let y = cy + radius * std.f32.sin(ang.to_f32())
-        positions.push((x, y))
-    }
-    let index_of = Map.new<str, u64>()
-    for i in 0..n { index_of.insert(files[i].clone(), i) }
-    let edge_pairs: Vec<(u64, u64)> = []
-    for e in s.index.edges {
-        let from_i = index_of.lookup(e.from)
-        let to_i = index_of.lookup(e.to)
-        if from_i is .Some(a) && to_i is .Some(b) { edge_pairs.push((a, b)) }
-    }
-    let line_col = p.accent.scale_alpha(0.45)
-    let node_col = p.accent
-    let edge_bg = p.code_bg
-    v.col("graph", ui.Box { h: .Fill, w: .Fill, gap: 12.0, pad: ui.Insets.all(16.0) }, |mut v| {
-        v.row("gh", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+    let positions = amethyst.graph.project(layout, gw, gh, 46.0, s.graph_zoom)
+    let cur_path = current_tab(s) ?? ""
+    let n = layout.nodes.len()
+    let muted_line = ui.Color.with_alpha(p.muted, 0.32)
+    let accent_ink = p.accent
+    v.col("graph", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets.all(14.0) }, |mut v| {
+        v.row("gh", ui.Box { gap: 8.0, h: .Fixed(30.0), align: .Center }, |mut v| {
+            tiny_icon(mut v, "gi", "graph", p.accent, 18.0)
             v.text("gt", "Graph view", head)
+            v.text("gst", "${layout.nodes.len()} notes · ${layout.edges.len()} links", hdr)
             v.spacer("g", .Fill, .Fixed(1.0))
-            v.button("back", "Back to note", .SetView(.Note))
+            icon_button(mut v, "gzo", "zoom-out", p, false, 26.0, .GraphZoom(0.88))
+            icon_button(mut v, "gzi", "zoom-in", p, false, 26.0, .GraphZoom(1.12))
+            chip(mut v, "gback", "arrow-left", "Back", p, false, .SetView(.Note))
         })
-        let gs = v.style(ui.Style { bg: .Some(edge_bg), radius: 8.0, border_w: 1.0, border: .Some(p.border) })
-        v.canvas_static_styled("gnodes", ui.Size { w, h }, gs, |mut c: ui.canvas.Ctx| {
-            for pr in edge_pairs {
-                let a = positions[pr.0]
-                let b = positions[pr.1]
-                c.line(ui.canvas.Pt.new(a.0, a.1), ui.canvas.Pt.new(b.0, b.1), ui.canvas.StrokeStyle.plain(line_col))
-            }
-            for i in 0..positions.len() {
-                let pt = positions[i]
-                c.arc(ui.canvas.Pt.new(pt.0, pt.1), 5.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 2.0, ink: node_col })
-            }
-        })
-        v.scroll("glist", ui.Box { h: .Fill, w: .Fill, gap: 2.0 }, |mut v| {
+        v.stack("graph-area", ui.Box { w: .Fill, h: .Fill }, |mut v| {
             for i in 0..n {
-                let f = files[i].clone()
-                let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(8.0, 4.0), radius: 4.0, hover_bg: .Some(p.code_bg) })
-                v.text("gl${i}", amethyst.util.stem(f.clone()), st)
-                v.on_click(.GraphClick(f))
+                let nd = layout.nodes[i].clone()
+                let pt = positions[i]
+                let label = amethyst.util.stem(nd.path.clone())
+                let is_cur = cur_path == nd.path
+                let is_hov = s.graph_hover == i
+                let color = if is_cur { p.accent } else if is_hov { p.text } else { p.muted }
+                let font = ui.Font.sized(if is_hov || is_cur { 12.5 } else { 11.5 }, if is_cur || is_hov { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+                let tw = v.measure_text(label.clone(), font)
+                let lx = pt.0 - tw * 0.5
+                let x0 = if lx < 4.0 { 4.0 } else if lx + tw > gw - 4.0 { gw - 4.0 - tw } else { lx }
+                let y0 = pt.1 + nd.r + 4.0
+                let _ = v.paint_text("lbl${i}", ui.PaintText { at: ui.Rect.new(x0, y0, tw + 8.0, 16.0), color, font })
             }
+            v.canvas_static("gc", ui.Size { w: gw, h: gh }, |mut c: ui.canvas.Ctx| {
+                for pr in layout.edges {
+                    let a = positions[pr.0]
+                    let b = positions[pr.1]
+                    c.line(ui.canvas.Pt.new(a.0, a.1), ui.canvas.Pt.new(b.0, b.1), ui.canvas.StrokeStyle { width: 1.0, ink: muted_line })
+                }
+                for i in 0..n {
+                    let nd = layout.nodes[i].clone()
+                    let pt = positions[i]
+                    let is_cur = cur_path == nd.path
+                    let is_hov = s.graph_hover == i
+                    let center = ui.canvas.Pt.new(pt.0, pt.1)
+                    if is_cur || is_hov {
+                        c.arc(center, nd.r + 6.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 5.0, ink: ui.Color.with_alpha(p.accent, 0.16) })
+                    }
+                    let ring_alpha = if is_cur || is_hov { 0.95 } else { 0.42 }
+                    c.arc(center, nd.r + 1.4, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.with_alpha(p.accent, ring_alpha) })
+                    let fill = if is_cur || is_hov { p.accent } else { ui.Color.with_alpha(p.accent, 0.8) }
+                    let inner = nd.r - 0.2
+                    c.arc(center, inner, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: inner * 2.0, ink: fill })
+                }
+            })
+        })
+        v.on_input { move e => graph_event(e, positions.clone(), layout.nodes.clone()) }
+        v.row("gfoot", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+            v.spacer("g", .Fill, .Fixed(1.0))
+            v.text("ghint", "Click a node to open it · scroll to zoom", hdr)
+            v.spacer("g2", .Fill, .Fixed(1.0))
         })
     })
 }
@@ -256,12 +333,13 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
 fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let cv = tab.canvas
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
-    let head = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD) })
+    let head = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) })
     v.col("canvas-view", ui.Box { h: .Fill, w: .Fill, gap: 10.0, pad: ui.Insets.all(16.0) }, |mut v| {
-        v.row("ch", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+        v.row("ch", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+            tiny_icon(mut v, "ci", "canvas", p.accent, 18.0)
             v.text("ct", "Canvas", head)
             v.spacer("g", .Fill, .Fixed(1.0))
-            v.button("back", "Back to note", .SetView(.Note))
+            chip(mut v, "cback", "arrow-left", "Back", p, false, .SetView(.Note))
         })
         v.row("cadd", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
             v.field("card-input", "Card text", s.card_input, ui.FieldSpec {}, |move x| .SetCardInput(x))
@@ -271,11 +349,11 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette)
             if cv.nodes.len() == 0u64 { v.text("none", "No cards yet. Add one above.", hdr) }
             for i in 0..cv.nodes.len() {
                 let nd = cv.nodes[i].clone()
-                let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(12.0) })
+                let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(12.0), animate: true })
                 let ts = v.style(ui.Style { color: .Some(if nd.kind == "file" { p.link } else { p.text }), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
                 v.col_ix(i, ui.Box { style: st, gap: 4.0 }, |mut v| {
                     if nd.kind == "file" && nd.file.len() > 0u64 {
-                        v.text("ft", "▦ ${nd.file}", ts)
+                        v.text("ft", nd.file.clone(), ts)
                         v.on_click(.OpenPath(nd.file.clone()))
                     } else {
                         v.text("tx", if nd.text.len() == 0u64 { "(empty card)" } else { nd.text.clone() }, ts)
@@ -302,7 +380,10 @@ fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let words = amethyst.markdown.count_words(active_text(s))
     let chars = active_text(s).len()
     v.row("status", ui.Box { gap: 12.0, style: bg, h: .Fixed(23.0), align: .Center }, |mut v| {
-        v.text("offline", "◉ Offline", stats)
+        v.row("offline", ui.Box { gap: 5.0, h: .Hug, align: .Center }, |mut v| {
+            tiny_icon(mut v, "dot", "circle", p.muted, 8.0)
+            v.text("offline-t", "Offline", stats)
+        })
         if path.len() > 0u64 { v.text("path", path.clone(), stats) }
         v.spacer("g", .Fill, .Fixed(1.0))
         v.text("msg", s.status.clone(), st)
@@ -316,7 +397,9 @@ fn draw_empty_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let ts = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(26.0, ui.FACE_SEMIBOLD) })
     let bs = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
     v.col("empty", ui.Box { h: .Fill, w: .Fill, gap: 10.0, align: .Center, justify: .Center }, |mut v| {
-        v.text("logo", "❖", v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(44.0, ui.FACE_REGULAR) }))
+        v.canvas_static("logo", ui.Size { w: 44.0, h: 44.0 }, |mut c: ui.canvas.Ctx| {
+            amethyst.icons.draw_icon(mut c, "gem", 4.0, 4.0, 36.0, p.accent)
+        })
         v.text("t1", "Amethyst", ts)
         v.text("t2", "Open a note from the sidebar, or create a new one.", bs)
         v.row("actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
@@ -332,21 +415,15 @@ fn draw_empty_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
 fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
     let ms = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let words = amethyst.markdown.count_words(tab.text)
-    let mbtn_active = v.style(ui.Style { color: .Some(p.accent), bg: .Some(p.accent_soft), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(10.0, 4.0), radius: 5.0 })
-    let mbtn = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.code_bg), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets.xy(10.0, 4.0), radius: 5.0 })
     v.col("note-pane", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.row("note-toolbar", ui.Box { gap: 6.0, h: .Fixed(34.0), pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 2.0, specified: true }, align: .Center }, |mut v| {
             v.text("title", tab.path.clone(), ms)
             v.text("meta", "·  ${words} words", ms)
             v.spacer("g", .Fill, .Fixed(1.0))
-            v.text("m-prev", "Reading", if s.mode is .Preview { mbtn_active } else { mbtn })
-            v.on_click(.SetMode(.Preview))
-            v.text("m-src", "Editing", if s.mode is .Source { mbtn_active } else { mbtn })
-            v.on_click(.SetMode(.Source))
-            v.text("m-split", "Split", if s.mode is .Split { mbtn_active } else { mbtn })
-            v.on_click(.SetMode(.Split))
-            v.text("save", "Save", mbtn)
-            v.on_click(.Save)
+            chip(mut v, "m-prev", mode_icon(.Preview), "Reading", p, s.mode is .Preview, .SetMode(.Preview))
+            chip(mut v, "m-src", mode_icon(.Source), "Editing", p, s.mode is .Source, .SetMode(.Source))
+            chip(mut v, "m-split", mode_icon(.Split), "Split", p, s.mode is .Split, .SetMode(.Split))
+            chip(mut v, "save", "save", "Save", p, false, .Save)
         })
         if s.mode is .Source {
             let _ = draw_source(s, tab.clone(), mut v, width)
@@ -362,14 +439,14 @@ fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
 }
 
 fn overlay_card_style(mut v: ui.View<Msg>, p: amethyst.theme.Palette) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(p.surface), radius: 10.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(20.0) })
+    v.style(ui.Style { bg: .Some(p.surface), radius: 10.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(20.0), fade_enter: true, animate: true })
 }
 
 fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
     let card = overlay_card_style(mut v, p)
     let title_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(21.0, ui.FACE_SEMIBOLD) })
     let hint_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
-    let item_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(10.0, 6.0), radius: 5.0, hover_bg: .Some(p.accent_soft) })
+    let item_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(10.0, 6.0), radius: 5.0, hover_bg: .Some(p.accent_soft), animate: true })
     let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, ui.FACE_REGULAR) })
     let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st }
@@ -377,7 +454,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("welcome-card", ui.Box { style: card, w: .Fixed(560.0), gap: 12.0 }, |mut v| {
                 v.row("w-head", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
-                    v.text("w-gem", "❖", v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(34.0, ui.FACE_REGULAR) }))
+                    tiny_icon(mut v, "w-gem", "gem", p.accent, 32.0)
                     v.text("w-title", "Amethyst", title_st)
                 })
                 v.text("w-sub", "A fast, local-first Markdown studio for your vault. Plain .md files, fully offline.", hint_st)
@@ -396,7 +473,10 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     if s.overlay is .Import {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("import-card", ui.Box { style: card, w: .Fixed(560.0), gap: 10.0 }, |mut v| {
-                v.text("i-title", "Import vault", title_st)
+                v.row("i-head", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "i-ic", "download", p.accent, 18.0)
+                    v.text("i-title", "Import vault", title_st)
+                })
                 v.text("i-hint", "Copies Markdown, canvases and attachments from an Obsidian vault or a Markdown folder. Plugins and themes are skipped.", hint_st)
                 v.field("i-src", "Source folder", s.import_src, fspec, |move x| .SetImportSrc(x))
                 v.field("i-dst", "Destination folder", s.import_dst, fspec, |move x| .SetImportDst(x))
@@ -433,7 +513,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         let card_w = if width > 760.0 { 680.0 } else if width > 200.0 { width - 80.0 } else { 200.0 }
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("qs-card", ui.Box { style: card, w: .Fixed(card_w), gap: 8.0 }, |mut v| {
-                v.row("qs-h", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                v.row("qs-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     v.text("qs-title", heading, title_st)
                     v.spacer("g", .Fill, .Fixed(1.0))
                     v.text("qs-close", "Esc", hint_st)
@@ -447,15 +527,15 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     for i in 0..s.results.len() {
                         let r = s.results[i].clone()
                         let line = if i < s.result_lines.len() { s.result_lines[i] } else { 0u64 }
-                        let snip = if i < s.result_snips.len() { s.result_snips[i].clone() } else { "" }
+                        let snip = if i < s.result_snips.len() { s.result_snips[i].clone() } else { "".clone() }
                         v.col_ix(i, ui.Box { gap: 1.0, pad: ui.Insets.xy(8.0, 5.0) }, |mut v| {
+                            v.on_click(.ClickResult(i))
                             if is_search {
                                 v.text("qs-r", "${amethyst.util.stem(r.clone())}:${line}", item_st)
                                 v.text("qs-s", snip.clone(), sub_st)
                             } else {
                                 v.text("qs-r", "${amethyst.util.stem(r.clone())}   ${r.clone()}", item_st)
                             }
-                            v.on_click(.ClickResult(i))
                         })
                     }
                 })
@@ -473,7 +553,8 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         }
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("pal-card", ui.Box { style: card, w: .Fixed(500.0), gap: 8.0 }, |mut v| {
-                v.row("pal-h", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                v.row("pal-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "pal-ic", "command", p.accent, 17.0)
                     v.text("pal-t", "Command palette", title_st)
                     v.spacer("g", .Fill, .Fixed(1.0))
                     v.text("pal-close", "Esc", hint_st)
@@ -487,8 +568,8 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     for k in 0..filtered.len() {
                         let item = filtered[k].clone()
                         v.col_ix(k, ui.Box { gap: 0.0 }, |mut v| {
-                            v.text("cmd${k}", item.1.clone(), item_st)
                             v.on_click(.PaletteRun(item.0))
+                            v.text("cmd${k}", item.1.clone(), item_st)
                         })
                     }
                 })

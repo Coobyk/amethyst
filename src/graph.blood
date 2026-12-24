@@ -1,0 +1,169 @@
+namespace amethyst.graph
+
+pub struct Node {
+    pub path: str
+    pub x: f32
+    pub y: f32
+    pub r: f32
+    pub degree: u64
+}
+
+pub struct Layout {
+    pub nodes: Vec<Node>
+    pub edges: Vec<(u64, u64)>
+    pub max_degree: u64
+}
+
+pub fn empty() -> Layout {
+    Layout { nodes: [], edges: [], max_degree: 0u64 }
+}
+
+@overflow(wrap)
+fn hash_str(s: str) -> u64 {
+    let h = 1469598103934665603u64
+    let bs: [u8] = s
+    for b in bs {
+        h = (h ^ b.to_u64()) * 1099511628211u64
+    }
+    h
+}
+
+fn unit(seed: u64) -> f32 {
+    let x = (seed >> 11u64) & 16777215u64
+    (x.to_f32() / 16777216.0)
+}
+
+pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f32) -> Layout {
+    let n = paths.len()
+    if n == 0u64 { return empty() }
+    let index_of = Map.new<str, u64>()
+    for i in 0..n { index_of.insert(paths[i].clone(), i) }
+    let edges: Vec<(u64, u64)> = []
+    let degree: Vec<u64> = []
+    for _ in 0..n { degree.push(0u64) }
+    for e in links {
+        let a = index_of.lookup(e.from)
+        let b = index_of.lookup(e.to)
+        if a is .Some(aa) && b is .Some(bb) && aa != bb {
+            let dup = false
+            for pr in edges {
+                if (pr.0 == aa && pr.1 == bb) || (pr.0 == bb && pr.1 == aa) { dup = true; break }
+            }
+            if !dup {
+                edges.push((aa, bb))
+                degree[aa] += 1u64
+                degree[bb] += 1u64
+            }
+        }
+    }
+    let maxd = 0u64
+    for d in degree { if d > maxd { maxd = d } }
+
+    let xs: Vec<f32> = []
+    let ys: Vec<f32> = []
+    for i in 0..n {
+        let h1 = hash_str(paths[i])
+        let a = 6.2831853 * unit(h1)
+        let rad = 0.12 + 0.30 * unit(h1 ^ 0x9e3779b97f4a7c15u64)
+        xs.push(w * (0.5 + rad * std.f32.cos(a)))
+        ys.push(h * (0.5 + rad * std.f32.sin(a)))
+    }
+
+    if n > 1u64 {
+        let area = w * h
+        let k = std.f32.sqrt(area / n.to_f32())
+        let iterations = if n > 250u64 { 70u64 } else if n > 100u64 { 110u64 } else { 160u64 }
+        let temp0 = w * 0.09
+        let it = 0u64
+        while it < iterations {
+            let dxs: Vec<f32> = []
+            let dys: Vec<f32> = []
+            for _ in 0..n { dxs.push(0.0); dys.push(0.0) }
+            for i in 0..n {
+                for j in i + 1u64..n {
+                    let dx = xs[i] - xs[j]
+                    let dy = ys[i] - ys[j]
+                    let dist2 = dx * dx + dy * dy
+                    let d2 = if dist2 < 1.0 { 1.0 } else { dist2 }
+                    let dist = std.f32.sqrt(d2)
+                    let force = k * k / d2
+                    let fx = dx * force
+                    let fy = dy * force
+                    dxs[i] += fx
+                    dys[i] += fy
+                    dxs[j] -= fx
+                    dys[j] -= fy
+                }
+            }
+            for pr in edges {
+                let dx = xs[pr.0] - xs[pr.1]
+                let dy = ys[pr.0] - ys[pr.1]
+                let dist2 = dx * dx + dy * dy
+                let d2 = if dist2 < 1.0 { 1.0 } else { dist2 }
+                let dist = std.f32.sqrt(d2)
+                let force = dist2 / k
+                let fx = dx / dist * force * 0.6
+                let fy = dy / dist * force * 0.6
+                dxs[pr.0] -= fx
+                dys[pr.0] -= fy
+                dxs[pr.1] += fx
+                dys[pr.1] += fy
+            }
+            for i in 0..n {
+                dxs[i] += (w * 0.5 - xs[i]) * 0.035
+                dys[i] += (h * 0.5 - ys[i]) * 0.035
+            }
+            let temp = temp0 * (1.0 - it.to_f32() / iterations.to_f32())
+            for i in 0..n {
+                let dx = dxs[i]
+                let dy = dys[i]
+                let len = std.f32.sqrt(dx * dx + dy * dy)
+                if len > 0.0001 {
+                    let step = if len > temp { temp / len } else { 1.0 }
+                    xs[i] += dx * step
+                    ys[i] += dy * step
+                }
+                if xs[i] < 0.0 { xs[i] = 0.0 }
+                if xs[i] > w { xs[i] = w }
+                if ys[i] < 0.0 { ys[i] = 0.0 }
+                if ys[i] > h { ys[i] = h }
+            }
+            it += 1u64
+        }
+    }
+
+    let minx = xs[0]
+    let maxx = xs[0]
+    let miny = ys[0]
+    let maxy = ys[0]
+    for i in 0..n {
+        if xs[i] < minx { minx = xs[i] }
+        if xs[i] > maxx { maxx = xs[i] }
+        if ys[i] < miny { miny = ys[i] }
+        if ys[i] > maxy { maxy = ys[i] }
+    }
+    let spanx = maxx - minx
+    let spany = maxy - miny
+
+    let nodes: Vec<Node> = []
+    for i in 0..n {
+        let nx = if spanx > 0.001 { (xs[i] - minx) / spanx } else { 0.5 }
+        let ny = if spany > 0.001 { (ys[i] - miny) / spany } else { 0.5 }
+        let deg = degree[i]
+        let r = if maxd > 0u64 { 4.5 + 5.5 * (deg.to_f32() / maxd.to_f32()) } else { 4.5 }
+        nodes.push(Node { path: paths[i].clone(), x: nx, y: ny, r, degree: deg })
+    }
+    Layout { nodes, edges, max_degree: maxd }
+}
+
+pub fn project(layout: Layout, w: f32, h: f32, pad: f32, zoom: f32) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let cx = w * 0.5
+    let cy = h * 0.5
+    let rw = (w - pad * 2.0) * zoom * 0.5
+    let rh = (h - pad * 2.0) * zoom * 0.5
+    for nd in layout.nodes {
+        out.push((cx + (nd.x - 0.5) * rw * 2.0, cy + (nd.y - 0.5) * rh * 2.0))
+    }
+    out
+}

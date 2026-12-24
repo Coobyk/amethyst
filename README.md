@@ -12,6 +12,10 @@ telemetry.
 - **Obsidian-style workspace** — a tab strip with vault name in the title bar, a left icon ribbon,
   a collapsible file explorer, a centred reading/editing column, a right sidebar for backlinks,
   tags and outline, and a status bar. Dark and light palettes mirror Obsidian's defaults.
+- **Lucide icons** — every UI icon is a real [Lucide](https://lucide.dev) icon flattened into
+  vector polylines and drawn natively on the GPU canvas (no font-glyph fallbacks).
+- **Smooth interactions** — animated hover/active states, spring FLIP layout when the sidebar
+  toggles, fading dialogs, and a responsive graph with hover highlights.
 - **Vaults as folders** — open or create any directory; every note is a plain `.md` file.
 - **Editor modes** — `Reading` (rendered WYSIWYG view), `Editing` (raw Markdown editor), and
   `Split` (both side by side). Toggle with `Ctrl+E` or the header buttons. Typing while in Reading
@@ -21,7 +25,8 @@ telemetry.
   multi-line callouts (`> [!note] Title`), tables, horizontal rules,
   bold/italic/strikethrough/highlight, inline code, links.
 - **Knowledge graph** — `[[wikilinks]]`, `![[embeds]]`, Markdown links, backlinks, tags with counts,
-  outline, and a graph view of the whole vault.
+  outline, and a force-directed graph view with node labels, degree-sized nodes, hover highlights,
+  scroll/double-button zoom, and click-to-open.
 - **Canvas** — reads and writes Obsidian-compatible `.canvas` JSON (text cards, file cards, edges),
   with an in-app card editor.
 - **LaTeX + Typst math** — `$inline$`, `$$block$$`, ```` ```math ````, ```` ```latex ```` and
@@ -81,6 +86,14 @@ import an existing Obsidian vault. Configuration lives in `~/.config/amethyst/co
 | `Ctrl+G` | Graph view |
 | `Esc` | Close overlay |
 
+## Screenshots
+
+| Dark reading view | Graph view |
+|---|---|
+| ![Dark reading view](screenshots/dark_reading.png) | ![Graph view](screenshots/dark_graph.png) |
+
+More in [`screenshots/`](screenshots): light reading view, source editing view, quick switcher.
+
 ## Project layout
 
 | Path | Purpose |
@@ -95,6 +108,8 @@ import an existing Obsidian vault. Configuration lives in `~/.config/amethyst/co
 | `src/importer.blood` | Obsidian/Markdown vault import |
 | `src/editor.blood` | Text-editing operations, wrapping, cursor math |
 | `src/theme.blood` | Dark and light palettes |
+| `src/icons.blood` | Lucide icons flattened to vector polylines |
+| `src/graph.blood` | Force-directed graph layout and projection |
 | `src/render.blood` | WYSIWYG preview and source editor rendering |
 | `src/shell.blood` | Sidebar, tabs, graph, canvas, overlays, status bar |
 | `src/app.blood` | Application state, vault lifecycle, config |
