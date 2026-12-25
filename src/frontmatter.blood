@@ -1,0 +1,108 @@
+namespace amethyst.frontmatter
+
+pub struct Prop {
+    pub key: str
+    pub value: str
+}
+
+fn find_colon(line: str) -> u64 {
+    try { line.find(":")? } catch { std.NotFound { .. } => 0u64 }
+}
+
+fn closing_fence(lines: Vec<str>) -> u64 {
+    if lines.len() < 2u64 { return 0u64 }
+    if lines[0u64].trim() != "---" { return 0u64 }
+    for i in 1..lines.len() {
+        if lines[i].trim() == "---" { return i }
+    }
+    0u64
+}
+
+pub fn split(text: str) -> (Vec<Prop>, str) {
+    let lines = text.lines()
+    let end = closing_fence(lines.clone())
+    if end == 0u64 { return ([], text.clone()) }
+    let props: Vec<Prop> = []
+    for i in 1..end {
+        let l = lines[i]
+        let c = find_colon(l)
+        if c > 0u64 && c < l.len() {
+            let key = l[..c].trim()
+            let value = l[c + 1u64..].trim()
+            if key.len() > 0u64 { props.push(Prop { key: key.clone(), value: value.clone() }) }
+        }
+    }
+    let body = ""
+    for i in end + 1u64..lines.len() {
+        if body.len() > 0u64 || i > end + 1u64 { body.push("\n") }
+        body.push(lines[i])
+    }
+    (props, body)
+}
+
+pub fn props_of(text: str) -> Vec<Prop> {
+    let (props, _) = split(text)
+    props
+}
+
+pub fn body_of(text: str) -> str {
+    let (_, body) = split(text)
+    body
+}
+
+pub fn encode(props: Vec<Prop>) -> str {
+    if props.len() == 0u64 { return "" }
+    let out = "---\n"
+    for p in props {
+        out.push(p.key)
+        out.push(": ")
+        out.push(p.value)
+        out.push("\n")
+    }
+    out.push("---\n")
+    out
+}
+
+pub fn join_body(props: Vec<Prop>, body: str) -> str {
+    let out = encode(props)
+    if out.len() == 0u64 { return body.clone() }
+    out.push(body)
+    out
+}
+
+pub fn set(text: str, key: str, value: str) -> str {
+    let (props, body) = split(text)
+    let k = key.trim()
+    if k.len() == 0u64 { return text.clone() }
+    let found = false
+    for p in mut props {
+        if amethyst.util.eq_ci(p.key, k) {
+            p.key = k.clone()
+            p.value = value.trim().clone()
+            found = true
+        }
+    }
+    if !found { props.push(Prop { key: k.clone(), value: value.trim().clone() }) }
+    join_body(props, body)
+}
+
+pub fn remove(text: str, key: str) -> str {
+    let (props, body) = split(text)
+    let kept: Vec<Prop> = []
+    for p in props {
+        if !amethyst.util.eq_ci(p.key, key) { kept.push(p.clone()) }
+    }
+    join_body(kept, body)
+}
+
+pub fn get(text: str, key: str) -> Option<str> {
+    for p in props_of(text) {
+        if amethyst.util.eq_ci(p.key, key) { return .Some(p.value.clone()) }
+    }
+    .None
+}
+
+pub fn keys_include(props: Vec<Prop>, key: str) -> bool {
+    for p in props { if amethyst.util.eq_ci(p.key, key) { return true } }
+    false
+}

@@ -9,18 +9,18 @@ test "renders preview and source and edits a note" {
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
         assert app.ready
-        assert app.tabs.len() == 1u64
+        assert app.panes.len() == 1u64 && app.panes[0u64].tabs.len() == 1u64
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert w.slab.shown.find(ui.key("root")) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetMode(.Source), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let ed = ui.key("root").child("body").child("center").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+        let ed = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
         assert w.slab.shown.find(ed) is .Some(_)
-        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorClick(app.tabs[0u64].text.len()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorClick(app.panes[0u64].tabs[0u64].text.len()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("\nMore text"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
-        assert app.tabs[0u64].text.ends_with("More text")
+        assert app.panes[0u64].tabs[0u64].text.ends_with("More text")
         ui.dispatch_with(mut w, mut app, amethyst.Msg.Save, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let saved = amethyst.vault.read(root, "Hello.md")
         assert saved.ends_with("More text")
@@ -59,16 +59,16 @@ test "editor receives focus and typed text" {
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
         app.mode = .Source
-        app.tabs[0u64].cursor = 3u64
+        app.panes[0u64].tabs[0u64].cursor = 3u64
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let ed = ui.key("root").child("body").child("center").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+        let ed = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
         assert w.slab.shown.find(ed) is .Some(_)
         w.input_with(mut app, .Focus { id: ed }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         w.input_with(mut app, .Commit { text: "d" }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
-        assert app.tabs[0u64].text == "abcd"
+        assert app.panes[0u64].tabs[0u64].text == "abcd"
     }
 }
 
@@ -88,8 +88,8 @@ test "renders all markdown block types without panicking" {
         assert w.slab.shown.find(ui.key("root")) is .Some(_)
         assert w.slab.shown.find(ui.key("root").child("body").child("ribbon")) is .Some(_)
         assert w.slab.shown.find(ui.key("root").child("body").child("sidebar")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("note-pane")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("note-pane").child("preview-row")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("note-pane")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row")) is .Some(_)
     }
 }
 
@@ -102,17 +102,17 @@ test "typing in reading view switches to editing" {
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
         assert app.mode is .Preview
-        assert app.tabs[0u64].cursor == 5u64
+        assert app.panes[0u64].tabs[0u64].cursor == 5u64
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let pid = ui.key("root").child("body").child("center").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
         assert w.slab.shown.find(pid) is .Some(_)
         w.input_with(mut app, .Focus { id: pid }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         w.input_with(mut app, .Commit { text: "!" }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Source
-        assert app.tabs[0u64].text == "Hello!"
+        assert app.panes[0u64].tabs[0u64].text == "Hello!"
     }
 }
 
@@ -133,8 +133,8 @@ test "graph view renders and zooms" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetView(.Graph), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("graph")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("graph").child("graph-area")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("graph")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("graph").child("graph-area")) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphZoom(1.5), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.graph_zoom > 1.0
         ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphHover(1u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
@@ -154,7 +154,7 @@ test "mode chips switch editor mode" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let chip_id = ui.key("root").child("body").child("center").child("note-pane").child("note-toolbar").child("m-src")
+        let chip_id = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("note-toolbar").child("m-src")
         assert w.slab.shown.find(chip_id) is .Some(_)
         w.input_with(mut app, .Activate { id: chip_id }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Source
@@ -201,5 +201,69 @@ test "enter accepts the highlighted overlay result" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.OverlayAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay == .None
         assert amethyst.current_tab(app) == .Some("Beta.md")
+    }
+}
+
+test "split panes clone tabs and close" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-panes")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "B.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SplitPane, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes.len() == 2u64
+        assert app.active_pane == 1u64
+        assert app.panes[1u64].tabs.len() == 1u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane-row")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.FocusPane(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.active_pane == 0u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ClosePane(1u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes.len() == 1u64
+    }
+}
+
+test "daily note command creates and opens today's note" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-daily")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Home.md", "# Home\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenDaily, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let cur = amethyst.current_tab(app) ?? ""
+        assert cur.starts_with("Daily/")
+        assert cur.ends_with(".md")
+    }
+}
+
+test "templated insertion appends template content" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tpl")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "")
+        let _ = amethyst.vault.write(root, "Templates/Meeting.md", "# {{title}}\n\nDate: {{date}}\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenTemplates, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OverlayAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let txt = amethyst.active_text(app)
+        assert txt.contains("# Note")
+        assert txt.contains("Date:")
     }
 }

@@ -1,0 +1,80 @@
+namespace amethyst.git
+
+pub struct Commit {
+    pub hash: str
+    pub when: str
+    pub message: str
+}
+
+fn git_cmd(vault: str, args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "-C")
+    std.sys.arg(mut cmd, vault)
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd
+}
+
+fn git_out(vault: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = git_cmd(vault, args)
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { .. } => return "" }
+    out.stdout
+}
+
+fn git_ok(vault: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = git_cmd(vault, args)
+    let ok = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+    ok
+}
+
+pub fn is_repo(vault: str) -> bool needs { std.sys.Process } {
+    git_ok(vault, ["rev-parse".clone(), "--is-inside-work-tree".clone()])
+}
+
+pub fn ensure_repo(vault: str) -> bool needs { std.sys.Process } {
+    if is_repo(vault) { return true }
+    git_ok(vault, ["init".clone()])
+}
+
+fn with_identity(args: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("-c".clone())
+    out.push("user.name=Amethyst".clone())
+    out.push("-c".clone())
+    out.push("user.email=amethyst@local".clone())
+    for a in args { out.push(a.clone()) }
+    out
+}
+
+pub fn commit_all(vault: str, message: str) -> bool needs { std.sys.Process } {
+    let status = git_out(vault, ["status".clone(), "--porcelain".clone()])
+    if status.trim().len() == 0u64 { return true }
+    if !git_ok(vault, ["add".clone(), "-A".clone()]) { return false }
+    let args = with_identity(["commit".clone(), "-m".clone(), message.clone()])
+    git_ok(vault, args)
+}
+
+pub fn log_for(vault: str, rel: str) -> Vec<Commit> needs { std.sys.Process } {
+    let out: Vec<Commit> = []
+    let text = git_out(vault, ["log".clone(), "--format=%h|%ar|%s".clone(), "-n".clone(), "40".clone(), "--".clone(), rel.clone()])
+    for line in text.lines() {
+        let l = line.trim()
+        if l.len() == 0u64 { continue }
+        let p1 = try { l.find("|")? } catch { std.NotFound { .. } => continue }
+        let rest = l[p1 + 1u64..]
+        let p2 = try { rest.find("|")? } catch { std.NotFound { .. } => continue }
+        out.push(Commit {
+            hash: l[..p1].trim().clone()
+            when: rest[..p2].trim().clone()
+            message: rest[p2 + 1u64..].trim().clone()
+        })
+    }
+    out
+}
+
+pub fn show_file(vault: str, hash: str, rel: str) -> str needs { std.sys.Process } {
+    git_out(vault, ["show".clone(), "${hash}:${rel}".clone()])
+}
+
+pub fn recent_log(vault: str) -> Vec<Commit> needs { std.sys.Process } {
+    log_for(vault, ".".clone())
+}

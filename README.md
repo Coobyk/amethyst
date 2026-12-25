@@ -40,6 +40,20 @@ telemetry.
 - **Obsidian interactions** — type in Reading view to jump straight into Editing, click a wiki link
   to open or create a note, toggle tasks inline, dirty indicators in the tab and file tree,
   backlinks / outgoing links / tags / outline in the right sidebar.
+- **Properties** — YAML frontmatter is shown as an Obsidian-style property list in Reading view and
+  the right sidebar, with add / edit / remove dialogs.
+- **Daily notes** — the ribbon calendar button (or command palette) opens or creates
+  `Daily/YYYY-MM-DD.md`, using `Templates/Daily.md` when present.
+- **Templates** — Markdown files in `Templates/`; insert any template with `{{title}}`, `{{date}}`
+  and `{{time}}` substitution.
+- **Bookmarks** — bookmark/unbookmark the current note from the toolbar; bookmarks appear in the
+  right sidebar and persist in `~/.config/amethyst/bookmarks.conf`.
+- **Split panes & workspace layouts** — split the workspace into multiple side-by-side panes with
+  their own tabs; save and restore named layouts (including panes, tabs, mode and sidebars).
+- **Version history (git)** — each save snapshots the vault in git; the history panel lists a note's
+  commits and can restore any version.
+- **Audio / video / image attachments** — `![[clip.mp3]]` and `![](...)` embeds render as media
+  cards with the matching icon and open in the system player via `xdg-open`.
 - **Import** — copy an Obsidian vault or Markdown folder (notes, canvases, attachments) into a new
   vault. Obsidian's `.obsidian/` internals are skipped.
 - **Offline by default** — no HTTP dependency, no analytics, no telemetry, no network code.

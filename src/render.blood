@@ -84,6 +84,7 @@ fn word_style(mut v: ui.View<Msg>, p: amethyst.theme.Palette, kind: amethyst.mar
         .Highlight => v.style(ui.Style { color: .Some(p.text), bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
         .WikiLink => v.style(ui.Style { color: .Some(p.link), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.MEDIUM), pad: ui.Insets.xy(1.0, 0.0), radius: 3.0 })
         .MdLink => v.style(ui.Style { color: .Some(p.link), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
+        .Embed => v.style(ui.Style { color: .Some(p.link), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.MEDIUM), pad: ui.Insets.xy(1.0, 0.0), radius: 3.0 })
         .Math => v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(size, amethyst.fonts.MATH) })
         .Tag => v.style(ui.Style { color: .Some(p.accent), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.REGULAR), pad: ui.Insets.xy(2.0, 0.0), radius: 3.0 })
         .Plain => v.style(ui.Style { color: .Some(base), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
@@ -111,6 +112,8 @@ fn render_inline(mut v: ui.View<Msg>, p: amethyst.theme.Palette, text: str, max_
                     v.on_click(.TagClick(w.target.clone()))
                 } else if w.kind is .MdLink {
                     if !w.target.contains("://") { v.on_click(.OpenWiki(w.target.clone())) }
+                } else if w.kind is .Embed {
+                    v.on_click(.OpenAttachment(w.target.clone()))
                 }
             }
         })
@@ -144,7 +147,8 @@ fn preview_event(e: ui.InputEvent) -> ui.Reply<Msg> {
 
 pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     let p = amethyst.theme.th(s.dark)
-    let doc = amethyst.markdown.parse(tab.text)
+    let (props, body_text) = amethyst.frontmatter.split(tab.text.clone())
+    let doc = amethyst.markdown.parse(body_text)
     let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
     let cols = cols_for(content_w - 56.0, 8.4)
     let muted_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
@@ -154,7 +158,21 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
         v.col("preview-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
             v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 10.0, bottom: 48.0, left: 28.0, right: 28.0, specified: true } }) { mut v =>
                 v.col("preview-input", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
-                if doc.blocks.len() == 0u64 {
+                if props.len() > 0u64 {
+                    let ps = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(8.0) })
+                    v.col("props", ui.Box { gap: 2.0, style: ps }, |mut v| {
+                        for pi in 0..props.len() {
+                            let pr = props[pi].clone()
+                            let row = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(6.0, 3.0), hover_bg: .Some(p.code_bg), animate: true })
+                            v.row("pr${pi}", ui.Box { gap: 8.0, h: .Fixed(24.0), style: row, align: .Center }, |mut v| {
+                                v.on_click(.EditProp(pr.key.clone()))
+                                v.text("k", pr.key.clone(), v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) }))
+                                v.text("v", pr.value.clone(), v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) }))
+                            })
+                        }
+                    })
+                }
+                if doc.blocks.len() == 0u64 && props.len() == 0u64 {
                     v.text("empty", "This note is empty. Start typing to edit.", muted_st)
                 }
                 for bi in 0..doc.blocks.len() {
@@ -238,6 +256,23 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             let rs = v.style(ui.Style { bg: .Some(p.border), radius: 1.0 })
                             v.col("b${bi}", ui.Box { pad: ui.Insets.xy(0.0, 8.0) }, |mut v| {
                                 v.rect("rule", ui.Box { h: .Fixed(1.0), style: rs })
+                            })
+                        },
+                        .Media => {
+                            let kind_icon = if b.lang == "audio" { "music" } else if b.lang == "video" { "video" } else if b.lang == "image" { "image" } else { "file" }
+                            let mname = amethyst.util.basename(b.text.clone())
+                            let ms = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(12.0), animate: true })
+                            v.col("b${bi}", ui.Box { gap: 6.0, style: ms }, |mut v| {
+                                v.on_click(.OpenAttachment(b.text.clone()))
+                                v.row("mrow", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
+                                    v.canvas_static("mico", ui.Size { w: 26.0, h: 26.0 }, |mut c: ui.canvas.Ctx| {
+                                        amethyst.icons.draw_icon(mut c, kind_icon, 0.0, 0.0, 26.0, p.accent)
+                                    })
+                                    v.col("mcol", ui.Box { gap: 1.0 }, |mut v| {
+                                        v.text("mname", mname.clone(), v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.MEDIUM) }))
+                                        v.text("mtype", "${b.lang} attachment · click to open", muted_st)
+                                    })
+                                })
                             })
                         },
                         .Table => {

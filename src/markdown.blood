@@ -12,6 +12,7 @@ namespace amethyst.markdown
     MathBlock
     Rule
     Table
+    Media
 }
 
 pub struct Block {
@@ -41,6 +42,7 @@ pub struct Doc {
     MdLink
     Math
     Tag
+    Embed
 }
 
 pub struct Span {
@@ -111,6 +113,30 @@ pub fn split_table_row(line: str) -> Vec<str> {
     out
 }
 
+fn media_kind(path: str) -> str {
+    let p = path
+    if p.ends_with(".mp3") || p.ends_with(".wav") || p.ends_with(".ogg") || p.ends_with(".flac") || p.ends_with(".m4a") || p.ends_with(".aac") { return "audio" }
+    if p.ends_with(".mp4") || p.ends_with(".webm") || p.ends_with(".mov") || p.ends_with(".mkv") || p.ends_with(".m4v") { return "video" }
+    if p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".gif") || p.ends_with(".svg") || p.ends_with(".webp") { return "image" }
+    "file".clone()
+}
+
+fn media_target(line: str) -> str {
+    if line.starts_with("![[") && line.ends_with("]]") && line.len() > 5u64 {
+        let inner = line[3..line.len() - 2u64].trim()
+        let bar = find_or(inner, "|", 0u64, inner.len())
+        if bar < inner.len() { return inner[..bar].trim().clone() }
+        return inner.clone()
+    }
+    if line.starts_with("![") && line.ends_with(")") {
+        let mid = find_or(line, "](", 2u64, line.len())
+        if mid > 0u64 && mid + 2u64 < line.len() {
+            return line[mid + 2u64..line.len() - 1u64].trim().clone()
+        }
+    }
+    "".clone()
+}
+
 pub fn parse(src: str) -> Doc {
     let blocks: Vec<Block> = []
     let lines = src.lines()
@@ -120,6 +146,15 @@ pub fn parse(src: str) -> Doc {
         let raw = lines[i]
         let line = raw.trim()
         if line.len() == 0u64 { i += 1u64; continue }
+        if (line.starts_with("![[") && line.ends_with("]]")) || (line.starts_with("![") && line.ends_with(")") && line.contains("](")) {
+            let target = media_target(line)
+            if target.len() > 0u64 {
+                let kind = media_kind(target.clone())
+                blocks.push(Block { kind: .Media, level: 0u64, text: target, lang: kind, checked: false, rows: [], depth: 0u64, body: "" })
+                i += 1u64
+                continue
+            }
+        }
         if line.starts_with("```") {
             let lang = line[3..].trim().clone()
             let body = ""
@@ -283,10 +318,29 @@ pub fn parse_inline(s: str) -> Vec<Span> {
             if close > 0u64 {
                 push_plain(mut out, plain)
                 plain = ""
-                let target = rest[3..close].trim().clone()
-                push_span(mut out, .WikiLink, target.clone(), target)
+                let inner = rest[3..close].trim()
+                let bar = find_or(inner, "|", 0u64, inner.len())
+                let target = if bar < inner.len() { inner[..bar].trim().clone() } else { inner.clone() }
+                let label = if bar < inner.len() { inner[bar + 1u64..].trim().clone() } else { inner.clone() }
+                push_span(mut out, .Embed, label, target)
                 i += close + 2u64
                 continue
+            }
+        }
+        if rest.starts_with("![") {
+            let mid = find_or(rest, "](", 2u64, 0u64)
+            if mid > 0u64 {
+                let tail = rest[mid + 2u64..]
+                let close = find_or(tail, ")", 0u64, 0u64)
+                if close > 0u64 {
+                    push_plain(mut out, plain)
+                    plain = ""
+                    let label = rest[2..mid].trim().clone()
+                    let target = tail[..close].trim().clone()
+                    push_span(mut out, .Embed, label, target)
+                    i += mid + 2u64 + close + 1u64
+                    continue
+                }
             }
         }
         if rest.starts_with("[[") {

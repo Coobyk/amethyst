@@ -7,7 +7,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn run_app(move state: App) -> u8 needs { std.sys.Env, std.sys.Fs, ui.WindowHost } {
+fn run_app(move state: App) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, ui.WindowHost } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let fdir = amethyst.fonts.dir()

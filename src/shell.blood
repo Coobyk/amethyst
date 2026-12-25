@@ -29,6 +29,13 @@ pub fn palette_commands() -> Vec<str> {
     c.push("Cycle editor mode".clone())
     c.push("Save note".clone())
     c.push("Import vault".clone())
+    c.push("Open today's daily note".clone())
+    c.push("Insert template".clone())
+    c.push("Toggle bookmark".clone())
+    c.push("Version history".clone())
+    c.push("Save workspace layout".clone())
+    c.push("Open workspace layout".clone())
+    c.push("Split pane".clone())
     c.push("Command palette".clone())
     c
 }
@@ -82,25 +89,28 @@ fn draw_topbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, vault_nam
         v.text("vault", if vault_name.len() > 0u64 { vault_name.clone() } else { "amethyst".clone() }, vault_st)
         v.on_click(.ToggleSidebar)
         v.row("tab-strip", ui.Box { gap: 2.0, h: .Fixed(34.0), align: .End }, |mut v| {
-            for i in 0..s.tabs.len() {
-                let t = s.tabs[i].clone()
-                let selected = i == s.active
+            let api = active_pane(s)
+            let top_tabs: Vec<Tab> = if s.panes.len() > 0u64 { s.panes[api].tabs.clone() } else { [] }
+            let top_act = if s.panes.len() > 0u64 { s.panes[api].active } else { 0u64 }
+            for i in 0..top_tabs.len() {
+                let t = top_tabs[i].clone()
+                let selected = i == top_act
                 let bgc = if selected { p.tab_active } else { p.tab_inactive }
                 let st = v.style(ui.Style { bg: .Some(bgc), hover_bg: .Some(p.panel), radius: 6.0, pad: ui.Insets.xy(10.0, 5.0), animate: true })
                 let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(12.5, amethyst.fonts.MEDIUM) })
                 let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.border), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: 4.0, animate: true })
                 v.row_ix(i, ui.Box { gap: 6.0, style: st, h: .Fixed(32.0) }, |mut v| {
                     v.text("t", "${amethyst.util.stem(t.path)}${if t.dirty { " •" } else { "" }}", ts)
-                    v.on_click(.SwitchTab(i))
+                    v.on_click(.SwitchTab(api, i))
                     v.text("x", "×", xs)
-                    v.on_click(.CloseTab(i))
+                    v.on_click(.CloseTab(api, i))
                 })
             }
             icon_button(mut v, "new-tab", "plus", p, false, 30.0, .NewNoteOpen)
         })
         v.spacer("grow", .Fill, .Fixed(1.0))
         icon_button(mut v, "search", "search", p, false, 30.0, .SearchOpen)
-        icon_button(mut v, "graph", "graph", p, s.view is .Graph, 30.0, .SetView(.Graph))
+        icon_button(mut v, "graph", "graph", p, active_pane_view(s) is .Graph, 30.0, .SetView(.Graph))
         icon_button(mut v, "palette", "command", p, false, 30.0, .PaletteOpen)
         icon_button(mut v, "theme", if s.dark { "moon" } else { "sun" }, p, false, 30.0, .ToggleTheme)
         icon_button(mut v, "import", "download", p, false, 30.0, .ImportOpen)
@@ -114,9 +124,12 @@ fn draw_ribbon(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         icon_button(mut v, "r-files", "files", p, s.sidebar, 34.0, .ToggleSidebar)
         icon_button(mut v, "r-search", "search", p, false, 34.0, .SearchOpen)
         icon_button(mut v, "r-quick", "refresh", p, false, 34.0, .QuickSwitcher)
-        icon_button(mut v, "r-graph", "graph", p, s.view is .Graph, 34.0, .SetView(.Graph))
+        icon_button(mut v, "r-graph", "graph", p, active_pane_view(s) is .Graph, 34.0, .SetView(.Graph))
         icon_button(mut v, "r-canvas", "canvas", p, false, 34.0, .NewCanvasOpen)
         icon_button(mut v, "r-new", "new-note", p, false, 34.0, .NewNoteOpen)
+        icon_button(mut v, "r-daily", "calendar", p, false, 34.0, .OpenDaily)
+        icon_button(mut v, "r-template", "template", p, false, 34.0, .OpenTemplates)
+        icon_button(mut v, "r-history", "history", p, false, 34.0, .OpenHistory)
         icon_button(mut v, "r-command", "command", p, false, 34.0, .PaletteOpen)
     })
 }
@@ -183,6 +196,30 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             icon_button(mut v, "r-close", "panel-right", p, s.right, 26.0, .ToggleRight)
         })
         v.scroll("right-scroll", ui.Box { h: .Fill, w: .Fill, gap: 2.0 }, |mut v| {
+            v.row("bm-h-row", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
+                tiny_icon(mut v, "bmi", "bookmark", p.muted, 11.0)
+                v.text("bm-h", "BOOKMARKS", hdr)
+            })
+            if s.bookmarks.len() == 0u64 { v.text("bm-none", "No bookmarks", body) }
+            for i in 0..s.bookmarks.len() {
+                let bp = s.bookmarks[i].clone()
+                v.text("bm${i}", amethyst.util.stem(bp.clone()), body)
+                v.on_click(.OpenPath(bp))
+            }
+            v.space()
+            v.row("prop-h-row", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
+                tiny_icon(mut v, "pri", "tag", p.muted, 11.0)
+                v.text("prop-h", "PROPERTIES", hdr)
+            })
+            let props = amethyst.frontmatter.props_of(active_text(s))
+            for i in 0..props.len() {
+                let pr = props[i].clone()
+                v.text("prop${i}", "${pr.key}:  ${pr.value}", body)
+                v.on_click(.EditProp(pr.key.clone()))
+            }
+            v.text("prop-add", "+ Add property", body)
+            v.on_click(.EditProp(""))
+            v.space()
             v.row("bl-h-row", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
                 tiny_icon(mut v, "bi", "link", p.muted, 11.0)
                 v.text("bl-h", "LINKED MENTIONS", hdr)
@@ -242,17 +279,27 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     })
 }
 
+fn is_bookmarked(s: App, path: str) -> bool {
+    for b in s.bookmarks { if b == path { return true } }
+    false
+}
+
 fn dirty_path(s: App, path: str) -> bool {
-    for t in s.tabs {
-        if t.path == path && t.dirty { return true }
+    for pn in s.panes {
+        for t in pn.tabs {
+            if t.path == path && t.dirty { return true }
+        }
     }
     false
 }
 
 pub fn active_text(s: App) -> str {
-    if s.tabs.len() == 0u64 { return "".clone() }
-    let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
-    s.tabs[i].text.clone()
+    if s.panes.len() == 0u64 { return "".clone() }
+    let pi = active_pane(s)
+    let p = s.panes[pi]
+    if p.tabs.len() == 0u64 { return "".clone() }
+    let i = if p.active >= p.tabs.len() { p.tabs.len() - 1u64 } else { p.active }
+    p.tabs[i].text.clone()
 }
 
 fn graph_nearest(positions: Vec<(f32, f32)>, nodes: Vec<amethyst.graph.Node>, x: f32, y: f32, slack: f32) -> u64 {
@@ -444,6 +491,54 @@ fn draw_empty_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     })
 }
 
+fn draw_pane_empty(mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let bs = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+    v.col("pane-empty", ui.Box { h: .Fill, w: .Fill, gap: 8.0, align: .Center, justify: .Center }, |mut v| {
+        v.text("pe1", "No note open in this pane", bs)
+        v.text("pe2", "Use the quick switcher or pick a note from the file explorer.", bs)
+    })
+}
+
+fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32, multi: bool) {
+    if pi >= s.panes.len() { return }
+    let pane = s.panes[pi].clone()
+    let is_active = pi == active_pane(s)
+    let border = if multi && is_active { p.accent } else { p.border }
+    let frame = v.style(ui.Style { bg: .Some(p.bg), border_w: 1.0, border: .Some(border), animate: true })
+    v.col("pane", ui.Box { h: .Fill, w: .Fill, style: frame }, |mut v| {
+        if multi {
+            v.row("mini-tabs", ui.Box { h: .Fixed(30.0), gap: 2.0, pad: ui.Insets.xy(6.0, 3.0) }, |mut v| {
+                for ti in 0..pane.tabs.len() {
+                    let t = pane.tabs[ti].clone()
+                    let sel_i = if pane.active >= pane.tabs.len() { pane.tabs.len() - 1u64 } else { pane.active }
+                    let selected = ti == sel_i
+                    let st = v.style(ui.Style { bg: .Some(if selected { p.tab_active } else { p.tab_inactive }), radius: 5.0, pad: ui.Insets.xy(8.0, 3.0), animate: true })
+                    let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) })
+                    v.row_ix(ti, ui.Box { gap: 5.0, style: st, h: .Fixed(24.0), align: .Center }, |mut v| {
+                        v.text("t", "${amethyst.util.stem(t.path)}${if t.dirty { " •" } else { "" }}", ts)
+                        v.on_click(.SwitchTab(pi, ti))
+                    })
+                }
+                v.spacer("g", .Fill, .Fixed(1.0))
+                if s.panes.len() > 1u64 { icon_button(mut v, "close-pane", "x", p, false, 22.0, .ClosePane(pi)) }
+            })
+        }
+        if pane.view is .Graph {
+            draw_graph(s, mut v, p, width)
+        } else if pane.tabs.len() == 0u64 {
+            draw_pane_empty(mut v, p)
+        } else {
+            let ti = if pane.active >= pane.tabs.len() { pane.tabs.len() - 1u64 } else { pane.active }
+            let tab = pane.tabs[ti].clone()
+            if tab.view is .Canvas {
+                draw_canvas(s, tab, mut v, p)
+            } else {
+                draw_note_center(s, tab, mut v, p, width)
+            }
+        }
+    })
+}
+
 fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
     let ms = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
     let words = amethyst.markdown.count_words(tab.text)
@@ -456,6 +551,9 @@ fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
             chip(mut v, "m-src", mode_icon(.Source), "Editing", p, s.mode is .Source, .SetMode(.Source))
             chip(mut v, "m-split", mode_icon(.Split), "Split", p, s.mode is .Split, .SetMode(.Split))
             chip(mut v, "save", "save", "Save", p, false, .Save)
+            icon_button(mut v, "bm", "bookmark", p, is_bookmarked(s, tab.path.clone()), 26.0, .ToggleBookmark)
+            icon_button(mut v, "hist-btn", "history", p, false, 26.0, .OpenHistory)
+            icon_button(mut v, "split-btn", "columns", p, false, 26.0, .SplitPane)
         })
         if s.mode is .Source {
             let _ = draw_source(s, tab.clone(), mut v, width)
@@ -482,6 +580,23 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR) })
     let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
+    if s.overlay is .Property {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("prop-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+                v.text("pr-title", if s.prop_key.len() > 0u64 { "Edit property" } else { "Add property" }, title_st)
+                v.field("pr-key", "Key", s.prop_key, fspec, |move x| .SetPropKey(x))
+                v.field("pr-val", "Value", s.prop_value, fspec, |move x| .SetPropValue(x))
+                v.row("pr-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "pr-save", "Save", p, true, .SaveProp)
+                    if s.prop_key.len() > 0u64 && amethyst.frontmatter.get(active_text(s), s.prop_key.clone()) is .Some(_) {
+                        action_button(mut v, "pr-del", "Remove", p, false, .RemoveProp)
+                    }
+                    action_button(mut v, "pr-cancel", "Cancel", p, false, .CloseOverlay)
+                })
+            })
+        })
+        return
+    }
     if s.overlay is .Welcome {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("welcome-card", ui.Box { style: card, w: .Fixed(560.0), gap: 12.0 }, |mut v| {
@@ -570,6 +685,101 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                             } else {
                                 v.text("qs-r", "${amethyst.util.stem(r.clone())}   ${r.clone()}", item_st)
                             }
+                        })
+                    }
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .Template {
+        let row_sel = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0), animate: true })
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("tpl-card", ui.Box { style: card, w: .Fixed(560.0), gap: 8.0 }, |mut v| {
+                v.row("tpl-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "tpl-ic", "template", p.accent, 17.0)
+                    v.text("tpl-t", "Insert template", title_st)
+                    v.spacer("g", .Fill, .Fixed(1.0))
+                    v.text("tpl-close", "Esc", hint_st)
+                    v.on_click(.CloseOverlay)
+                })
+                v.field("tpl-query", "Type a template name", s.query, fspec, |move x| .SetQuery(x))
+                v.scroll("tpl-list", ui.Box { h: .Fill, w: .Fill, gap: 1.0, max_h: 300.0 }, |mut v| {
+                    if s.results.len() == 0u64 {
+                        v.text("tpl-none", "No templates yet. Add Markdown files under Templates/ in your vault.", hint_st)
+                    }
+                    for i in 0..s.results.len() {
+                        let r = s.results[i].clone()
+                        let row_style = if i == s.selected { row_sel } else { ui.StyleId.none() }
+                        v.col_ix(i, ui.Box { gap: 1.0, pad: ui.Insets.xy(8.0, 5.0), style: row_style }, |mut v| {
+                            v.on_click(.ClickResult(i))
+                            v.text("tpl-r", amethyst.util.stem(r.clone()), item_st)
+                        })
+                    }
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .History {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("hist-card", ui.Box { style: card, w: .Fixed(640.0), gap: 8.0 }, |mut v| {
+                v.row("hist-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "hist-ic", "history", p.accent, 17.0)
+                    v.text("hist-t", "Version history", title_st)
+                    v.spacer("g", .Fill, .Fixed(1.0))
+                    action_button(mut v, "hist-snap", "Snapshot now", p, false, .Snapshot)
+                    action_button(mut v, "hist-close", "Close", p, false, .CloseOverlay)
+                })
+                v.text("hist-sub", current_tab(s) ?? "", hint_st)
+                v.scroll("hist-list", ui.Box { h: .Fill, w: .Fill, gap: 4.0, max_h: 380.0 }, |mut v| {
+                    if s.history.len() == 0u64 {
+                        v.text("hist-none", "No snapshots yet. Save the note or click Snapshot now to create one.", hint_st)
+                    }
+                    for i in 0..s.history.len() {
+                        let c = s.history[i].clone()
+                        let hs = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 6.0, pad: ui.Insets.all(10.0), animate: true })
+                        v.col_ix(i, ui.Box { gap: 2.0, style: hs }, |mut v| {
+                            v.text("hhead", "${c.hash}   ·   ${c.when}", hint_st)
+                            v.text("hmsg", c.message.clone(), item_st)
+                            action_button(mut v, "hrest", "Restore this version", p, false, .RestoreVersion(c.hash.clone()))
+                        })
+                    }
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .Workspace {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("ws-card", ui.Box { style: card, w: .Fixed(560.0), gap: 8.0 }, |mut v| {
+                v.row("ws-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "ws-ic", "workspace", p.accent, 17.0)
+                    v.text("ws-t", "Workspace layouts", title_st)
+                    v.spacer("g", .Fill, .Fixed(1.0))
+                    v.text("ws-close", "Esc", hint_st)
+                    v.on_click(.CloseOverlay)
+                })
+                v.field("ws-name", "Layout name", s.workspace_name, fspec, |move x| .SetWorkspaceName(x))
+                v.row("ws-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "ws-save", "Save current layout", p, true, .SaveWorkspace)
+                })
+                v.scroll("ws-list", ui.Box { h: .Fill, w: .Fill, gap: 2.0, max_h: 300.0 }, |mut v| {
+                    if s.workspaces.len() == 0u64 {
+                        v.text("ws-none", "No saved layouts yet.", hint_st)
+                    }
+                    for i in 0..s.workspaces.len() {
+                        let w = s.workspaces[i].clone()
+                        let total = 0u64
+                        let first = ""
+                        for grp in w.panes.clone() {
+                            total += grp.len()
+                            if first.len() == 0u64 && grp.len() > 0u64 { first = grp[0u64].clone() }
+                        }
+                        v.col_ix(i, ui.Box { gap: 1.0, pad: ui.Insets.xy(8.0, 5.0) }, |mut v| {
+                            v.on_click(.OpenWorkspace(w.name.clone()))
+                            v.text("ws-n", w.name.clone(), item_st)
+                            v.text("ws-c", "${total} tabs · ${w.panes.len()} panes · ${amethyst.util.stem(first)}", sub_st)
                         })
                     }
                 })

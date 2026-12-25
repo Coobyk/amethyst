@@ -163,3 +163,31 @@ test "search snippets truncate safely at char boundaries" {
     assert hits.len() == 1u64
     assert hits[0u64].snippet.len() > 0u64
 }
+
+test "frontmatter parses and round-trips properties" {
+    let src = "---\ntitle: Welcome\ntags: [a, b]\n---\n\n# Body\n"
+    let (props, body) = amethyst.frontmatter.split(src)
+    assert props.len() == 2u64
+    assert props[0u64].key == "title" && props[0u64].value == "Welcome"
+    assert body.trim() == "# Body"
+    let updated = amethyst.frontmatter.set(src, "status", "draft")
+    assert amethyst.frontmatter.get(updated, "status") == .Some("draft")
+    let changed = amethyst.frontmatter.set(updated, "title", "Hello")
+    assert amethyst.frontmatter.get(changed, "title") == .Some("Hello")
+    let removed = amethyst.frontmatter.remove(changed, "status")
+    assert amethyst.frontmatter.get(removed, "status") == .None
+    assert amethyst.frontmatter.get(removed, "title") == .Some("Hello")
+}
+
+test "templates substitute variables" {
+    let out = amethyst.features.apply_template("# {{title}}\n\n{{date}} at {{time}}\n", "Note", "2026-12-25", "09:30")
+    assert out.contains("# Note")
+    assert out.contains("2026-12-25 at 09:30")
+}
+
+test "media embeds parse as media blocks" {
+    let doc = amethyst.markdown.parse("![[clip.mp3]]\n\n![diagram](img/chart.png)\n")
+    assert doc.blocks.len() == 2u64
+    assert doc.blocks[0u64].kind is .Media && doc.blocks[0u64].lang == "audio"
+    assert doc.blocks[1u64].kind is .Media && doc.blocks[1u64].lang == "image"
+}

@@ -2,7 +2,7 @@ namespace amethyst
 
 @derive(Copy, Eq) pub enum EditMode { Preview, Source, Split }
 @derive(Copy, Eq) pub enum ViewKind { Note, Graph, Canvas }
-@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome }
+@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome, Property, Template, History, Workspace }
 
 pub struct Tab {
     pub path: str
@@ -13,12 +13,21 @@ pub struct Tab {
     pub canvas: amethyst.canvas.Canvas
 }
 
+pub struct Pane {
+    pub tabs: Vec<Tab>
+    pub active: u64
+    pub view: ViewKind
+}
+
 pub enum Msg {
     Noop
     OpenPath(str)
     OpenWiki(str)
-    CloseTab(u64)
-    SwitchTab(u64)
+    CloseTab(u64, u64)
+    SwitchTab(u64, u64)
+    FocusPane(u64)
+    SplitPane
+    ClosePane(u64)
     QuickSwitcher
     SearchOpen
     PaletteOpen
@@ -37,6 +46,21 @@ pub enum Msg {
     PaletteRun(str)
     OverlayAccept
     OverlayMove(i64)
+    EditProp(str)
+    SetPropKey(str)
+    SetPropValue(str)
+    SaveProp
+    RemoveProp
+    OpenAttachment(str)
+    ToggleBookmark
+    OpenDaily
+    OpenTemplates
+    OpenHistory
+    Snapshot
+    RestoreVersion(str)
+    OpenWorkspace(str)
+    SaveWorkspace
+    SetWorkspaceName(str)
     ToggleSidebar
     ToggleRight
     ToggleTheme
@@ -73,10 +97,9 @@ pub struct App {
     pub contents: Map<str, str>
     pub index: amethyst.index.Index
     pub index_dirty: bool
-    pub tabs: Vec<Tab>
-    pub active: u64
+    pub panes: Vec<Pane>
+    pub active_pane: u64
     pub mode: EditMode
-    pub view: ViewKind
     pub dark: bool
     pub sidebar: bool
     pub right: bool
@@ -99,6 +122,12 @@ pub struct App {
     pub graph_hover: u64
     pub graph_zoom: f32
     pub recent: Vec<str>
+    pub prop_key: str
+    pub prop_value: str
+    pub bookmarks: Vec<str>
+    pub workspaces: Vec<amethyst.features.Workspace>
+    pub workspace_name: str
+    pub history: Vec<amethyst.git.Commit>
 }
 
 pub fn fresh_app() -> App {
@@ -109,10 +138,9 @@ pub fn fresh_app() -> App {
         contents: Map.new()
         index: amethyst.index.build([], Map.new<str, str>())
         index_dirty: false
-        tabs: []
-        active: 0u64
+        panes: []
+        active_pane: 0u64
         mode: EditMode.Preview
-        view: ViewKind.Note
         dark: true
         sidebar: true
         right: true
@@ -135,6 +163,12 @@ pub fn fresh_app() -> App {
         graph_hover: u64.MAX
         graph_zoom: 1.0
         recent: []
+        prop_key: ""
+        prop_value: ""
+        bookmarks: []
+        workspaces: []
+        workspace_name: ""
+        history: []
     }
 }
 
@@ -164,7 +198,7 @@ pub fn boot() -> App needs { std.sys.Env, std.sys.Fs } {
     app
 }
 
-pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Fs } {
+pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, std.sys.Fs } {
     s.vault = root.trim()
     s.files = amethyst.vault.scan(s.vault)
     s.contents = Map.new()
@@ -176,16 +210,17 @@ pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Fs } {
     s.index_dirty = false
     s.graph = amethyst.graph.build(s.files, s.index.edges, 1000.0, 620.0)
     s.graph_hover = u64.MAX
-    s.tabs = []
-    s.active = 0u64
+    s.bookmarks = amethyst.features.load_bookmarks(s.vault)
+    s.workspaces = amethyst.features.load_workspaces()
+    s.panes = [Pane { tabs: [], active: 0u64, view: .Note }]
+    s.active_pane = 0u64
     s.ready = true
-    s.view = .Note
     if last_note.len() > 0u64 {
         let found = false
         for p in s.files { if p == last_note { found = true; break } }
         if found { open_note(mut s, last_note) }
     }
-    if s.tabs.len() == 0u64 && s.files.len() > 0u64 {
+    if s.panes[0u64].tabs.len() == 0u64 && s.files.len() > 0u64 {
         open_note(mut s, s.files[0u64])
     }
 }
@@ -196,31 +231,73 @@ pub fn rebuild_index(mut s: App) {
     s.index_dirty = false
 }
 
+pub fn active_pane(s: App) -> u64 {
+    if s.panes.len() == 0u64 { return 0u64 }
+    if s.active_pane >= s.panes.len() { s.panes.len() - 1u64 } else { s.active_pane }
+}
+
+pub fn ensure_pane(mut s: App) {
+    if s.panes.len() == 0u64 {
+        s.panes.push(Pane { tabs: [], active: 0u64, view: .Note })
+        s.active_pane = 0u64
+    }
+    if s.active_pane >= s.panes.len() { s.active_pane = s.panes.len() - 1u64 }
+}
+
 pub fn active_tab_index(s: App) -> Option<u64> {
-    if s.tabs.len() == 0u64 { return .None }
-    if s.active >= s.tabs.len() { return .Some(s.tabs.len() - 1u64) }
-    .Some(s.active)
+    if s.panes.len() == 0u64 { return .None }
+    let pi = active_pane(s)
+    let p = s.panes[pi]
+    if p.tabs.len() == 0u64 { return .None }
+    if p.active >= p.tabs.len() { return .Some(p.tabs.len() - 1u64) }
+    .Some(p.active)
 }
 
 pub fn current_tab(s: App) -> Option<str> {
-    if s.tabs.len() == 0u64 { return .None }
-    let i = if s.active >= s.tabs.len() { s.tabs.len() - 1u64 } else { s.active }
-    .Some(s.tabs[i].path.clone())
+    if s.panes.len() == 0u64 { return .None }
+    let pi = active_pane(s)
+    let p = s.panes[pi]
+    if p.tabs.len() == 0u64 { return .None }
+    let i = if p.active >= p.tabs.len() { p.tabs.len() - 1u64 } else { p.active }
+    .Some(p.tabs[i].path.clone())
 }
 
-pub fn save_tab(mut s: App, index: u64) needs { std.sys.Fs } {
-    if index >= s.tabs.len() { return }
-    let tp = s.tabs[index].path.clone()
-    let tt = s.tabs[index].text.clone()
-    let dirty = s.tabs[index].dirty
+pub fn active_pane_view(s: App) -> ViewKind {
+    if s.panes.len() == 0u64 { return .Note }
+    s.panes[active_pane(s)].view
+}
+
+pub fn save_tab(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs, std.sys.Process } {
+    if pi >= s.panes.len() { return }
+    if ti >= s.panes[pi].tabs.len() { return }
+    let tp = s.panes[pi].tabs[ti].path.clone()
+    let tt = s.panes[pi].tabs[ti].text.clone()
+    let dirty = s.panes[pi].tabs[ti].dirty
     let root = s.vault.clone()
     if dirty {
         let ok = amethyst.vault.write(root, tp, tt.clone())
-        s.tabs[index].dirty = false
+        s.panes[pi].tabs[ti].dirty = false
         s.contents.insert(tp.clone(), tt)
         s.index_dirty = true
-        if ok { s.status = "Saved ${tp}"; s.status_ok = true } else { s.status = "Could not save ${tp}"; s.status_ok = false }
+        if ok {
+            let _ = amethyst.git.ensure_repo(s.vault)
+            let _ = amethyst.git.commit_all(s.vault, "Amethyst: update ${tp}")
+            s.status = "Saved ${tp}"
+            s.status_ok = true
+        } else {
+            s.status = "Could not save ${tp}"
+            s.status_ok = false
+        }
     }
+}
+
+pub fn save_active_tab(mut s: App) needs { std.sys.Fs, std.sys.Process } {
+    if s.panes.len() == 0u64 { return }
+    let pi = active_pane(s)
+    if s.panes[pi].tabs.len() == 0u64 { return }
+    let p = s.panes[pi]
+    let ti = if p.active >= p.tabs.len() { p.tabs.len() - 1u64 } else { p.active }
+    save_tab(mut s, pi, ti)
 }
 
 pub fn touch_recent(mut s: App, path: str) {
@@ -235,46 +312,91 @@ pub fn touch_recent(mut s: App, path: str) {
 pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
     let p = path.trim()
     touch_recent(mut s, p.clone())
-    for i in 0..s.tabs.len() {
-        if s.tabs[i].path == p {
-            s.active = i
-            s.view = s.tabs[i].view
-            return
+    for pi in 0..s.panes.len() {
+        for ti in 0..s.panes[pi].tabs.len() {
+            if s.panes[pi].tabs[ti].path == p {
+                s.active_pane = pi
+                s.panes[pi].active = ti
+                s.panes[pi].view = s.panes[pi].tabs[ti].view
+                s.overlay = .None
+                return
+            }
         }
     }
+    ensure_pane(mut s)
     let text = s.contents.lookup(p) ?? amethyst.vault.read(s.vault, p)
     let is_canvas = p.ends_with(".canvas")
     let cv = if is_canvas { amethyst.canvas.parse(text) } else { amethyst.canvas.empty() }
     let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }
     let end_at = text.len()
-    s.tabs.push(Tab { path: p.clone(), text, cursor: end_at, dirty: false, view: vw, canvas: cv })
-    s.active = s.tabs.len() - 1u64
-    s.view = vw
-    let existing = s.contents.lookup(p) ?? ""
-    s.contents.insert(p.clone(), existing)
+    let pi = active_pane(s)
+    s.panes[pi].tabs.push(Tab { path: p.clone(), text, cursor: end_at, dirty: false, view: vw, canvas: cv })
+    s.panes[pi].active = s.panes[pi].tabs.len() - 1u64
+    s.panes[pi].view = vw
     s.overlay = .None
     if s.index_dirty { rebuild_index(mut s) }
 }
 
-pub fn close_tab(mut s: App, index: u64) needs { std.sys.Fs } {
-    if index >= s.tabs.len() { return }
-    save_tab(mut s, index)
-    let removed = s.tabs[index].path.clone()
+pub fn close_tab(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs, std.sys.Process } {
+    if pi >= s.panes.len() || ti >= s.panes[pi].tabs.len() { return }
+    save_tab(mut s, pi, ti)
+    let removed = s.panes[pi].tabs[ti].path.clone()
     let nt: Vec<Tab> = []
-    for i in 0..s.tabs.len() {
-        if i != index { nt.push(s.tabs[i].clone()) }
+    for i in 0..s.panes[pi].tabs.len() {
+        if i != ti { nt.push(s.panes[pi].tabs[i].clone()) }
     }
-    s.tabs = nt
-    if s.active > index { s.active -= 1u64 }
-    if s.active >= s.tabs.len() && s.tabs.len() > 0u64 { s.active = s.tabs.len() - 1u64 }
-    if s.tabs.len() == 0u64 { s.active = 0u64 }
+    s.panes[pi].tabs = nt
+    if s.panes[pi].active > ti { s.panes[pi].active -= 1u64 }
+    if s.panes[pi].active >= s.panes[pi].tabs.len() && s.panes[pi].tabs.len() > 0u64 { s.panes[pi].active = s.panes[pi].tabs.len() - 1u64 }
+    if s.panes[pi].tabs.len() == 0u64 { s.panes[pi].active = 0u64 }
     s.status = "Closed ${removed}"
 }
 
-pub fn active_tab_mut(mut s: App) -> Option<u64> {
-    if s.tabs.len() == 0u64 { return .None }
-    if s.active >= s.tabs.len() { return .Some(s.tabs.len() - 1u64) }
-    .Some(s.active)
+pub fn tab_for(s: App, path: str) -> Option<Tab> needs { std.sys.Fs } {
+    if !s.files.contains(path) { return .None }
+    let text = s.contents.lookup(path) ?? amethyst.vault.read(s.vault, path)
+    let is_canvas = path.ends_with(".canvas")
+    let cv = if is_canvas { amethyst.canvas.parse(text) } else { amethyst.canvas.empty() }
+    let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }
+    let end_at = text.len()
+    .Some(Tab { path: path.clone(), text, cursor: end_at, dirty: false, view: vw, canvas: cv })
+}
+
+pub fn split_pane(mut s: App) needs { std.sys.Fs } {
+    let pi = active_pane(s)
+    let path = current_tab(s) ?? ""
+    let new_index = pi + 1u64
+    s.panes.push(Pane { tabs: [], active: 0u64, view: .Note })
+    let last = s.panes.len() - 1u64
+    let k = last
+    while k > new_index {
+        s.panes[k] = s.panes[k - 1u64].clone()
+        k -= 1u64
+    }
+    s.panes[new_index] = Pane { tabs: [], active: 0u64, view: .Note }
+    s.active_pane = new_index
+    if path.len() > 0u64 {
+        let text = s.contents.lookup(path) ?? amethyst.vault.read(s.vault, path)
+        let is_canvas = path.ends_with(".canvas")
+        let cv = if is_canvas { amethyst.canvas.parse(text) } else { amethyst.canvas.empty() }
+        let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }
+        let end_at = text.len()
+        s.panes[new_index].tabs.push(Tab { path: path.clone(), text, cursor: end_at, dirty: false, view: vw, canvas: cv })
+        s.panes[new_index].active = 0u64
+        s.panes[new_index].view = vw
+    }
+}
+
+pub fn close_pane(mut s: App, pi: u64) needs { std.sys.Fs, std.sys.Process } {
+    if pi >= s.panes.len() || s.panes.len() <= 1u64 { return }
+    for i in 0..s.panes[pi].tabs.len() { save_tab(mut s, pi, i) }
+    let np: Vec<Pane> = []
+    for i in 0..s.panes.len() {
+        if i != pi { np.push(s.panes[i].clone()) }
+    }
+    s.panes = np
+    if s.active_pane > pi { s.active_pane -= 1u64 }
+    if s.active_pane >= s.panes.len() { s.active_pane = s.panes.len() - 1u64 }
 }
 
 pub fn cycle_mode(mut s: App) needs { std.sys.Env, std.sys.Fs } {
@@ -287,7 +409,7 @@ pub fn cycle_mode(mut s: App) needs { std.sys.Env, std.sys.Fs } {
 }
 
 pub fn save_ui_state(s: App) needs { std.sys.Env, std.sys.Fs } {
-    let last = if s.tabs.len() > 0u64 && s.active < s.tabs.len() { s.tabs[s.active].path.clone() } else { "" }
+    let last = current_tab(s) ?? ""
     let m: u8 = match s.mode { .Preview => 0u8, .Source => 1u8, .Split => 2u8 }
     let cfg = amethyst.vault.Config { vault: s.vault.clone(), theme_dark: s.dark, last_note: last, mode: m, sidebar: s.sidebar }
     let _ = amethyst.vault.save_config(cfg)

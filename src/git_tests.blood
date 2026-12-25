@@ -1,0 +1,19 @@
+namespace amethyst.git_tests
+
+test "git history commits and restores" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-git")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "first\n")
+        assert amethyst.git.ensure_repo(root)
+        assert amethyst.git.commit_all(root, "first commit")
+        let _ = amethyst.vault.write(root, "A.md", "second\n")
+        assert amethyst.git.commit_all(root, "second commit")
+        let log = amethyst.git.log_for(root, "A.md")
+        assert log.len() == 2u64
+        assert log[0u64].message == "second commit"
+        let old = amethyst.git.show_file(root, log[1u64].hash.clone(), "A.md")
+        assert old == "first\n"
+    }
+}

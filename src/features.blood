@@ -1,0 +1,156 @@
+namespace amethyst.features
+
+pub struct Workspace {
+    pub name: str
+    pub panes: Vec<Vec<str>>
+    pub active_pane: u64
+    pub active_tab: u64
+    pub mode: u8
+    pub sidebar: bool
+    pub right: bool
+}
+
+pub fn run_text(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { .. } => return "" }
+    out.stdout.trim().clone()
+}
+
+pub fn today() -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("date")
+    std.sys.arg(mut cmd, "+%Y-%m-%d")
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { .. } => return "" }
+    out.stdout.trim().clone()
+}
+
+pub fn now_time() -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("date")
+    std.sys.arg(mut cmd, "+%H:%M")
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError { .. } => return "", std.sys.Nonzero { .. } => return "" }
+    out.stdout.trim().clone()
+}
+
+pub fn daily_path(date: str) -> str {
+    "Daily/${date}.md"
+}
+
+pub fn apply_template(text: str, title: str, date: str, time: str) -> str {
+    let out = text.replace("{{title}}", title)
+    out = out.replace("{{date}}", date)
+    out = out.replace("{{time}}", time)
+    out
+}
+
+fn config_file(name: str) -> str needs { std.sys.Env } {
+    "${amethyst.vault.config_dir()}/${name}"
+}
+
+pub fn load_bookmarks(vault: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<str> = []
+    let text = try { std.sys.Fs.read_text(config_file("bookmarks.conf"))? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
+    for line in text.lines() {
+        let l = line.trim()
+        let sep = try { l.find("|")? } catch { std.NotFound { .. } => continue }
+        if sep > 0u64 && amethyst.util.eq_ci(l[..sep], vault) {
+            let p = l[sep + 1u64..].trim()
+            if p.len() > 0u64 { out.push(p.clone()) }
+        }
+    }
+    out
+}
+
+pub fn save_bookmarks(vault: str, items: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let kept = ""
+    let path = config_file("bookmarks.conf")
+    let text = try { std.sys.Fs.read_text(path.clone())? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    for line in text.lines() {
+        let l = line.trim()
+        let sep = try { l.find("|")? } catch { std.NotFound { .. } => continue }
+        if sep == 0u64 || !amethyst.util.eq_ci(l[..sep], vault) {
+            if l.len() > 0u64 {
+                if kept.len() > 0u64 { kept.push("\n") }
+                kept.push(l)
+            }
+        }
+    }
+    for it in items {
+        if kept.len() > 0u64 { kept.push("\n") }
+        kept.push("${vault}|${it}")
+    }
+    if kept.len() > 0u64 { kept.push("\n") }
+    let _ = amethyst.vault.mkdir(amethyst.vault.config_dir())
+    try { std.sys.write_text(path, kept)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn encode_workspace(w: Workspace) -> str {
+    let out = w.name.clone()
+    out.push("|")
+    for pi in 0..w.panes.len() {
+        if pi > 0u64 { out.push(";") }
+        let grp = w.panes[pi]
+        for ti in 0..grp.len() {
+            if ti > 0u64 { out.push("~") }
+            out.push(grp[ti].clone())
+        }
+    }
+    out.push("|${w.active_pane}|${w.active_tab}|${w.mode}|${if w.sidebar { 1u64 } else { 0u64 }}|${if w.right { 1u64 } else { 0u64 }}")
+    out
+}
+
+fn parse_num(t: str, fallback: u64) -> u64 {
+    try { std.num.parse_u64(t.trim())? } catch { std.Malformed { .. } => fallback, std.Overflow { .. } => fallback }
+}
+
+fn decode_workspace(line: str) -> Option<Workspace> {
+    let parts = line.trim().split("|")
+    if parts.len() < 7u64 { return .None }
+    let name = parts[0u64].trim()
+    if name.len() == 0u64 { return .None }
+    let panes: Vec<Vec<str>> = []
+    for grp in parts[1u64].split(";") {
+        let tabs: Vec<str> = []
+        for t in grp.split("~") {
+            let tt = t.trim()
+            if tt.len() > 0u64 { tabs.push(tt.clone()) }
+        }
+        panes.push(tabs)
+    }
+    .Some(Workspace {
+        name: name.clone(),
+        panes,
+        active_pane: parse_num(parts[2u64], 0u64),
+        active_tab: parse_num(parts[3u64], 0u64),
+        mode: parse_num(parts[4u64], 0u64).to_u8(),
+        sidebar: parse_num(parts[5u64], 1u64) != 0u64,
+        right: parse_num(parts[6u64], 1u64) != 0u64
+    })
+}
+pub fn load_workspaces() -> Vec<Workspace> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<Workspace> = []
+    let text = try { std.sys.Fs.read_text(config_file("workspaces.conf"))? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
+    for line in text.lines() {
+        if line.trim().len() == 0u64 { continue }
+        let w = decode_workspace(line)
+        if w is .Some(v) { out.push(v) }
+    }
+    out
+}
+
+pub fn save_workspace(w: Workspace) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let all = load_workspaces()
+    let merged: Vec<Workspace> = []
+    let replaced = false
+    for x in all {
+        if amethyst.util.eq_ci(x.name, w.name) { merged.push(w.clone()); replaced = true } else { merged.push(x.clone()) }
+    }
+    if !replaced { merged.push(w.clone()) }
+    let text = ""
+    for m in merged {
+        if text.len() > 0u64 { text.push("\n") }
+        text.push(encode_workspace(m))
+    }
+    let path = config_file("workspaces.conf")
+    let _ = amethyst.vault.mkdir(amethyst.vault.config_dir())
+    try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
+}
