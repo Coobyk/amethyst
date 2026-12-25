@@ -536,12 +536,18 @@ fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
     let words = amethyst.markdown.count_words(tab.text)
     v.col("note-pane", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.row("note-toolbar", ui.Box { gap: 6.0, h: .Fixed(34.0), pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 2.0, specified: true }, align: .Center }, |mut v| {
-            v.text("title", tab.path.clone(), ms)
-            v.text("meta", "·  ${words} words", ms)
+            v.text("title", if s.mobile { amethyst.util.stem(tab.path.clone()) } else { tab.path.clone() }, ms)
+            if !s.mobile { v.text("meta", "·  ${words} words", ms) }
             v.spacer("g", .Fill, .Fixed(1.0))
-            chip(mut v, "m-prev", mode_icon(.Preview), "Reading", p, s.mode is .Preview, .SetMode(.Preview))
-            chip(mut v, "m-src", mode_icon(.Source), "Editing", p, s.mode is .Source, .SetMode(.Source))
-            chip(mut v, "m-split", mode_icon(.Split), "Split", p, s.mode is .Split, .SetMode(.Split))
+            if s.mobile {
+                icon_button(mut v, "m-prev", mode_icon(.Preview), p, s.mode is .Preview, 28.0, .SetMode(.Preview))
+                icon_button(mut v, "m-src", mode_icon(.Source), p, s.mode is .Source, 28.0, .SetMode(.Source))
+                icon_button(mut v, "m-split", mode_icon(.Split), p, s.mode is .Split, 28.0, .SetMode(.Split))
+            } else {
+                chip(mut v, "m-prev", mode_icon(.Preview), "Reading", p, s.mode is .Preview, .SetMode(.Preview))
+                chip(mut v, "m-src", mode_icon(.Source), "Editing", p, s.mode is .Source, .SetMode(.Source))
+                chip(mut v, "m-split", mode_icon(.Split), "Split", p, s.mode is .Split, .SetMode(.Split))
+            }
             if !s.mobile {
                 chip(mut v, "save", "save", "Save", p, false, .Save)
                 icon_button(mut v, "split-btn", "columns", p, false, 26.0, .SplitPane)

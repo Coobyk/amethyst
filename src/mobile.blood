@@ -108,5 +108,6 @@ fn draw_mobile(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f3
             }
         })
         draw_mobile_tabs(s, mut v, p)
+        v.rect("m-safe", ui.Box { h: .Fixed(18.0), w: .Fill, style: v.style(ui.Style { bg: .Some(p.titlebar) }) })
     })
 }
