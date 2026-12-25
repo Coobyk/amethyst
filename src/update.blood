@@ -543,14 +543,41 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             refresh_overlay(mut s)
         },
         .NewNoteOpen => {
-            s.overlay = .NewNote
-            s.new_name = ""
-            s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
+            if s.vault.len() > 0u64 {
+                let folder = amethyst.util.dirname(current_tab(s) ?? "")
+                let rel = amethyst.vault.create_note(s.vault, folder, "")
+                s.files = amethyst.vault.scan(s.vault)
+                s.contents.insert(rel.clone(), "")
+                rebuild_index(mut s)
+                open_note(mut s, rel)
+                s.overlay = .None
+                s.status = "Created note"
+                s.status_ok = true
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            } else {
+                s.overlay = .NewNote
+                s.new_name = ""
+                s.new_folder = ""
+            }
         },
         .NewCanvasOpen => {
-            s.overlay = .NewCanvas
-            s.new_name = ""
-            s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
+            if s.vault.len() > 0u64 {
+                let folder = amethyst.util.dirname(current_tab(s) ?? "")
+                let rel = amethyst.vault.create_canvas(s.vault, folder, "")
+                s.files = amethyst.vault.scan(s.vault)
+                s.contents.insert(rel.clone(), "{\n  \"nodes\": [],\n  \"edges\": []\n}\n")
+                rebuild_index(mut s)
+                open_note(mut s, rel)
+                s.overlay = .None
+                s.status = "Created canvas"
+                s.status_ok = true
+                save_ui_state(s)
+            } else {
+                s.overlay = .NewCanvas
+                s.new_name = ""
+                s.new_folder = ""
+            }
         },
         .ImportOpen => {
             s.overlay = .Import
@@ -1015,8 +1042,27 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone() }
         },
         .NewFolderOpen => {
-            s.overlay = .NewFolder
-            s.folder_name = ""
+            if s.vault.len() > 0u64 {
+                let base = amethyst.util.dirname(current_tab(s) ?? "")
+                let n = 0u64
+                while n < 100u64 {
+                    let nm = if n == 0u64 { "New folder".clone() } else { "New folder ${n}" }
+                    let rel = if base.len() == 0u64 { nm.clone() } else { "${base}/${nm}" }
+                    if !amethyst.vault.exists("${s.vault}/${rel}") {
+                        if amethyst.vault.mkdir("${s.vault}/${rel}") {
+                            s.folders = amethyst.vault.scan_dirs(s.vault)
+                            s.status = "Created folder ${rel}"
+                            s.status_ok = true
+                            break
+                        }
+                    }
+                    n += 1u64
+                }
+                s.overlay = .None
+            } else {
+                s.overlay = .NewFolder
+                s.folder_name = ""
+            }
         },
         .SetRenameName(x) => { s.rename_name = x.clone() },
         .SetFolderInput(x) => { s.folder_name = x.clone() },
