@@ -21,6 +21,8 @@ jobs:
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
           sh install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Fetch dependencies
+        run: blood pkg fetch
       - name: Check
         run: blood check
       - name: Test
@@ -36,6 +38,8 @@ jobs:
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
           sh install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Fetch dependencies
+        run: blood pkg fetch
       - name: Install native dependencies
         run: |
           sudo apt-get update
@@ -57,7 +61,7 @@ jobs:
 
   macos:
     name: macOS arm64
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood
@@ -65,6 +69,8 @@ jobs:
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
           sh install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Fetch dependencies
+        run: blood pkg fetch
       - name: Build
         run: BLOOD_CC="$PWD/tools/bloodcc" blood build -o amethyst
       - uses: actions/upload-artifact@v4
@@ -83,6 +89,8 @@ jobs:
           Invoke-WebRequest -Uri https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.ps1 -OutFile install.ps1
           pwsh -File install.ps1 -Version $env:BLOOD_VERSION -NoPathUpdate
           "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Fetch dependencies
+        run: blood pkg fetch
       - name: Ensure LLVM
         shell: pwsh
         run: |
@@ -112,21 +120,25 @@ jobs:
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
           sh install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Fetch dependencies
+        run: blood pkg fetch
       - name: Install NDK, build-tools and platform
         run: |
-          sdkmanager --install "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35" > /dev/null
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" --install "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35" > /dev/null
       - name: Build libapp.so
         run: |
           cd android_app
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" \
+          ANDROID_NDK_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/27.2.12479018" \
             blood build amethyst_android.android_main --emit cdylib --target android-arm64 -o libapp.so
       - name: Package APK
         run: |
           cd android_app
-          ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0" \
-          ANDROID_PLATFORM_JAR="$ANDROID_HOME/platforms/android-35/android.jar" \
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          ANDROID_BUILD_TOOLS="$SDK/build-tools/35.0.0" \
+          ANDROID_PLATFORM_JAR="$SDK/platforms/android-35/android.jar" \
             ./build_apk.sh
       - uses: actions/upload-artifact@v4
         with:
