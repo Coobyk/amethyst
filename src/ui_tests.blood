@@ -1,7 +1,7 @@
 namespace amethyst.ui_tests
 
 test "renders preview and source and edits a note" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-ui")?
         let root = tmp.path()
         let _ = amethyst.vault.write(root, "Hello.md", "# Hello\n\nWorld [[Other]] #tag\n")
@@ -29,7 +29,7 @@ test "renders preview and source and edits a note" {
 }
 
 test "quick switcher and search overlays populate results" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-ui2")?
         let root = tmp.path()
         let _ = amethyst.vault.write(root, "Alpha.md", "the quick brown fox\n")
@@ -51,7 +51,7 @@ test "quick switcher and search overlays populate results" {
 }
 
 test "editor receives focus and typed text" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-type")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -73,7 +73,7 @@ test "editor receives focus and typed text" {
 }
 
 test "renders all markdown block types without panicking" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-blocks")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -94,7 +94,7 @@ test "renders all markdown block types without panicking" {
 }
 
 test "typing in reading view switches to editing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-preview-type")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -117,7 +117,7 @@ test "typing in reading view switches to editing" {
 }
 
 test "graph view renders and zooms" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-graph")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -144,7 +144,7 @@ test "graph view renders and zooms" {
 }
 
 test "mode chips switch editor mode" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-chips")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -162,7 +162,7 @@ test "mode chips switch editor mode" {
 }
 
 test "quick switcher lists recent notes first" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-recent")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -184,7 +184,7 @@ test "quick switcher lists recent notes first" {
 }
 
 test "enter accepts the highlighted overlay result" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-accept")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -205,7 +205,7 @@ test "enter accepts the highlighted overlay result" {
 }
 
 test "split panes clone tabs and close" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-panes")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -230,7 +230,7 @@ test "split panes clone tabs and close" {
 }
 
 test "daily note command creates and opens today's note" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-daily")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -248,7 +248,7 @@ test "daily note command creates and opens today's note" {
 }
 
 test "templated insertion appends template content" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-tpl")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -269,7 +269,7 @@ test "templated insertion appends template content" {
 }
 
 test "split pane down creates a vertical split" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-vsplit")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -288,7 +288,7 @@ test "split pane down creates a vertical split" {
 }
 
 test "undo redo and autosave work in the editor" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-undo")?
         defer tmp.close_quiet()
         let root = tmp.path()
@@ -310,7 +310,7 @@ test "undo redo and autosave work in the editor" {
 }
 
 test "wikilink autocomplete completes and closes the link" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-wiki")?
         defer tmp.close_quiet()
         let root = tmp.path()

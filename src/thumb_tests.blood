@@ -1,7 +1,7 @@
 namespace amethyst.thumb_check
 
 test "decode a png" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let t = amethyst.thumb.load("screenshots/dark_graph.png")
         if t is .Some(th) {
             assert th.w > 0u64 && th.h > 0u64

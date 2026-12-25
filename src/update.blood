@@ -200,6 +200,9 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
     } else if name == "New folder" {
         s.overlay = .NewFolder
         s.folder_name = ""
+    } else if name == "Sync with server" {
+        s.overlay = .Sync
+        s.sync_status = ""
     } else if name == "Command palette" {
         s.overlay = .Palette
         s.query = ""
@@ -476,7 +479,7 @@ fn do_delete(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     s.status_ok = ok
 }
 
-pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
     match move msg {
         .Noop => {},
         .OpenPath(path) => {
@@ -1032,6 +1035,24 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.status_ok = false
             }
         },
+        .SyncOpen => {
+            s.overlay = .Sync
+            s.sync_status = ""
+        },
+        .SetSyncUrl(x) => { s.sync_url = x.clone() },
+        .SyncNow => {
+            let res = amethyst.sync.run_sync(mut s, s.sync_url.clone())
+            if res.ok {
+                s.overlay = .None
+                s.status = "Synced: ${res.pulled} pulled, ${res.pushed} pushed"
+                s.status_ok = true
+                save_ui_state(s)
+            } else {
+                s.sync_status = res.error.clone()
+                s.status = res.error.clone()
+                s.status_ok = false
+            }
+        },
         .ToggleTask(target) => {
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
@@ -1160,7 +1181,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     })
 }
 
-pub fn handle_cmds(mut s: App, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn handle_cmds(mut s: App, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
     handle(mut s, move msg, mut c)
     move c
 }

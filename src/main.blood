@@ -1,13 +1,22 @@
 namespace amethyst
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.App, ui.WindowHost } {
+        let args = std.os.args()
+        if args.len() > 0u64 && args[0u64] == "serve" {
+            let pstr = std.sys.Env.var("AMETHYST_SYNC_PORT") ?? "8737"
+            let port = try { std.num.parse_u64(pstr.clone())? } catch { _ => 8737u64 }
+            let opts = http.ServeOptions { addr: http.ANY_ADDR }
+            let _ = std.sys.Stdio.eprintln("Amethyst sync server listening on 0.0.0.0:${port}")
+            let ok = try { http.serve_with(port.to_u16(), opts, { _ => .Continue })?; true } catch { _ => false }
+            return if ok { 0u8 } else { 1u8 }
+        }
         let app = boot()
         run_app(move app)
     }
 }
 
-fn run_app(move state: App) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, ui.WindowHost } {
+fn run_app(move state: App) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, ui.WindowHost, http.Client } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let fdir = amethyst.fonts.dir()

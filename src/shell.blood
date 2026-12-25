@@ -40,6 +40,7 @@ pub fn palette_commands() -> Vec<str> {
     c.push("Rename note".clone())
     c.push("Delete note".clone())
     c.push("New folder".clone())
+    c.push("Sync with server".clone())
     c.push("Command palette".clone())
     c
 }
@@ -134,6 +135,7 @@ fn draw_ribbon(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         icon_button(mut v, "r-daily", "calendar", p, false, 34.0, .OpenDaily)
         icon_button(mut v, "r-template", "template", p, false, 34.0, .OpenTemplates)
         icon_button(mut v, "r-history", "history", p, false, 34.0, .OpenHistory)
+        icon_button(mut v, "r-sync", "refresh", p, false, 34.0, .SyncOpen)
         icon_button(mut v, "r-command", "command", p, false, 34.0, .PaletteOpen)
     })
 }
@@ -613,6 +615,26 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR) })
     let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
+    if s.overlay is .Sync {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("sync-card", ui.Box { style: card, w: .Fixed(560.0), gap: 10.0 }, |mut v| {
+                v.row("sy-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "sy-ic", "refresh", p.accent, 18.0)
+                    v.text("sy-title", "Sync vault", title_st)
+                })
+                v.text("sy-hint", "Two-way sync with an Amethyst server over your tailnet, e.g. http://100.64.0.1:8737. Newest file wins.", hint_st)
+                v.field("sy-url", "Server URL", s.sync_url, fspec, |move x| .SetSyncUrl(x))
+                v.row("sy-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "sy-go", "Sync now", p, true, .SyncNow)
+                    action_button(mut v, "sy-cancel", "Close", p, false, .CloseOverlay)
+                })
+                if s.sync_status.len() > 0u64 {
+                    v.text("sy-err", s.sync_status.clone(), v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
+                }
+            })
+        })
+        return
+    }
     if s.overlay is .Rename {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("ren-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {

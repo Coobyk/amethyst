@@ -1,7 +1,7 @@
 namespace amethyst.importer_tests
 
 test "imports markdown, canvas and attachments while skipping obsidian internals" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let src = std.r#test.TempDir.with_prefix("amethyst-import-src")?
         defer src.close_quiet()
         let dst = std.r#test.TempDir.with_prefix("amethyst-import-dst")?
