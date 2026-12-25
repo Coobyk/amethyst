@@ -46,7 +46,7 @@ pub fn palette_commands() -> Vec<str> {
 }
 
 fn icon_button(mut v: ui.View<Msg>, key: str, name: str, p: amethyst.theme.Palette, active: bool, box: f32, move msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }), hover_bg: .Some(p.accent_soft), radius: 6.0, animate: true })
+    let st = v.style(ui.Style { bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }), hover_bg: .Some(p.accent_soft), pressed_bg: .Some(p.border), radius: 6.0, animate: true })
     let ink = if active { p.accent } else { p.muted }
     let pad = (box - 18.0) * 0.5
     v.canvas_static_styled(key, ui.Size { w: box, h: box }, st, |mut c: ui.canvas.Ctx| {
@@ -62,7 +62,7 @@ fn tiny_icon(mut v: ui.View<Msg>, key: str, name: str, color: ui.Color, size: f3
 }
 
 fn chip(mut v: ui.View<Msg>, key: str, icon: str, label: str, p: amethyst.theme.Palette, active: bool, move msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }), hover_bg: .Some(if active { p.accent_soft } else { p.code_bg }), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), animate: true })
+    let st = v.style(ui.Style { bg: .Some(if active { p.accent_soft } else { ui.Color.clear() }), hover_bg: .Some(if active { p.accent_soft } else { p.code_bg }), pressed_bg: .Some(p.border), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), animate: true })
     let ink = if active { p.accent } else { p.muted }
     v.row(key, ui.Box { gap: 5.0, h: .Fixed(26.0), style: st, align: .Center }, |mut v| {
         v.on_click(move msg)
@@ -79,7 +79,7 @@ fn action_button(mut v: ui.View<Msg>, key: str, label: str, p: amethyst.theme.Pa
     let ink = if primary { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) } else { p.text }
     let border = if primary { p.accent } else { p.border }
     let hover = if primary { ui.Color.mix_srgb(p.accent, ui.Color.srgb(255u8, 255u8, 255u8, 1.0), 0.12) } else { p.code_bg }
-    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(hover), radius: 6.0, pad: ui.Insets.xy(12.0, 6.0), border_w: 1.0, border: .Some(border), animate: true })
+    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(hover), pressed_bg: .Some(if primary { p.accent_soft } else { p.border }), radius: 6.0, pad: ui.Insets.xy(12.0, 6.0), border_w: 1.0, border: .Some(border), animate: true })
     v.row(key, ui.Box { style: st, h: .Fixed(30.0), align: .Center }, |mut v| {
         v.on_click(move msg)
         v.text("t", label, v.style(ui.Style { color: .Some(ink), font: amethyst.fonts.medium(13.0) }))

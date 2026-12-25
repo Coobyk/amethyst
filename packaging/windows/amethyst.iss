@@ -27,6 +27,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\..\amethyst.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\fonts\*"; DestDir: "{app}\assets\fonts"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

@@ -150,14 +150,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
       - name: Package release assets
         run: |
-          mkdir -p release
-          tar -C dist/amethyst-linux-x86_64 -czf release/amethyst-linux-x86_64.tar.gz amethyst
-          (cd dist/amethyst-windows-x86_64 && zip -q -r ../../release/amethyst-windows-x86_64.zip amethyst.exe)
+          mkdir -p release stage/linux/assets stage/win/assets
+          cp dist/amethyst-linux-x86_64/amethyst stage/linux/amethyst
+          cp -r assets/fonts stage/linux/assets/fonts
+          tar -C stage/linux -czf release/amethyst-linux-x86_64.tar.gz amethyst assets
+          cp dist/amethyst-windows-x86_64/amethyst.exe stage/win/amethyst.exe
+          cp -r assets/fonts stage/win/assets/fonts
+          (cd stage/win && zip -q -r ../../release/amethyst-windows-x86_64.zip amethyst.exe assets)
           cp dist/amethyst-windows-x86_64/amethyst-windows-x86_64-setup.exe release/amethyst-windows-x86_64-setup.exe
           cp dist/amethyst-android-arm64/amethyst.apk release/amethyst-android-arm64.apk
           ls -la release
