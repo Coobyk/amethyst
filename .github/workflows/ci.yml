@@ -60,50 +60,6 @@ jobs:
           name: amethyst-linux-x86_64
           path: amethyst
 
-  macos:
-    name: macOS arm64
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Blood
-        run: |
-          curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o install.sh https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
-          sh install.sh --version "$BLOOD_VERSION"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Fetch dependencies
-        run: blood pkg fetch
-      - name: Build
-        run: BLOOD_CC="$PWD/tools/bloodcc" blood build -o amethyst
-      - name: Bundle app and create dmg
-        run: |
-          mkdir -p dist/Amethyst.app/Contents/MacOS
-          cp amethyst dist/Amethyst.app/Contents/MacOS/amethyst
-          chmod +x dist/Amethyst.app/Contents/MacOS/amethyst
-          cat > dist/Amethyst.app/Contents/Info.plist <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>Amethyst</string>
-            <key>CFBundleDisplayName</key><string>Amethyst</string>
-            <key>CFBundleIdentifier</key><string>org.amethyst.app</string>
-            <key>CFBundleExecutable</key><string>amethyst</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.1.0</string>
-            <key>CFBundleVersion</key><string>0.1.0</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict>
-          </plist>
-          PLIST
-          hdiutil create -volname "Amethyst" -srcfolder dist -ov -format UDZO amethyst-macos-arm64.dmg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: amethyst-macos-arm64
-          path: |
-            amethyst
-            amethyst-macos-arm64.dmg
-
   windows:
     name: Windows x86_64
     runs-on: windows-latest
@@ -189,7 +145,7 @@ jobs:
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, linux, macos, windows, android]
+    needs: [test, linux, windows, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -201,8 +157,6 @@ jobs:
         run: |
           mkdir -p release
           tar -C dist/amethyst-linux-x86_64 -czf release/amethyst-linux-x86_64.tar.gz amethyst
-          tar -C dist/amethyst-macos-arm64 -czf release/amethyst-macos-arm64.tar.gz amethyst
-          cp dist/amethyst-macos-arm64/amethyst-macos-arm64.dmg release/amethyst-macos-arm64.dmg
           (cd dist/amethyst-windows-x86_64 && zip -q -r ../../release/amethyst-windows-x86_64.zip amethyst.exe)
           cp dist/amethyst-windows-x86_64/amethyst-windows-x86_64-setup.exe release/amethyst-windows-x86_64-setup.exe
           cp dist/amethyst-android-arm64/amethyst.apk release/amethyst-android-arm64.apk
