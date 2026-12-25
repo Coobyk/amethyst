@@ -193,6 +193,13 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
     } else if name == "Split pane down" {
         if s.panes.len() <= 1u64 { s.pane_axis = 1u8 }
         split_pane(mut s)
+    } else if name == "Rename note" {
+        if current_tab(s) is .Some(p) { s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
+    } else if name == "Delete note" {
+        if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone() }
+    } else if name == "New folder" {
+        s.overlay = .NewFolder
+        s.folder_name = ""
     } else if name == "Command palette" {
         s.overlay = .Palette
         s.query = ""
@@ -203,7 +210,26 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
 fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if s.results.len() == 0u64 || i >= s.results.len() { return }
     let name = s.results[i].clone()
-    if s.overlay is .Template {
+    if s.overlay is .LinkSuggest {
+        let target = amethyst.util.stem(name.clone())
+        if active_tab_index(s) is .Some(ti) {
+            let pi = active_pane(s)
+            let text = s.panes[pi].tabs[ti].text.clone()
+            let cur = s.panes[pi].tabs[ti].cursor
+            let start = if s.link_start <= cur { s.link_start } else { cur }
+            let after = text[cur..].clone()
+            let closing = if after.starts_with("]]") { "" } else { "]]" }
+            let insert = "${target}${closing}"
+            let next = "${text[..start]}[[${insert}${text[cur..]}"
+            let ncursor = start + 2u64 + insert.len()
+            record_undo(mut s, s.panes[pi].tabs[ti].path.clone(), text)
+            s.panes[pi].tabs[ti].text = next
+            s.panes[pi].tabs[ti].cursor = ncursor
+            s.panes[pi].tabs[ti].dirty = true
+            auto_write(mut s, pi, ti)
+        }
+        s.overlay = .None
+    } else if s.overlay is .Template {
         let content = amethyst.vault.read(s.vault, name.clone())
         let title = amethyst.util.stem(current_tab(s) ?? "Untitled")
         let date = amethyst.features.today()
@@ -229,6 +255,104 @@ fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         if ov is .Search { save_ui_state(s) }
         s.overlay = .None
     }
+}
+
+fn record_undo(mut s: App, path: str, prev: str) {
+    let st: Vec<str> = s.undo_stacks.lookup(path.clone()) ?? []
+    st.push(prev.clone())
+    if st.len() > 80u64 {
+        let trimmed: Vec<str> = []
+        for i in 1u64..st.len() { trimmed.push(st[i].clone()) }
+        st = trimmed
+    }
+    s.undo_stacks.insert(path.clone(), move st)
+    s.redo_stacks.insert(path.clone(), [])
+}
+
+fn auto_write(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs } {
+    let path = s.panes[pi].tabs[ti].path.clone()
+    let text = s.panes[pi].tabs[ti].text.clone()
+    s.contents.insert(path.clone(), text.clone())
+    s.index_dirty = true
+    if amethyst.vault.write(s.vault, path.clone(), text) {
+        s.panes[pi].tabs[ti].dirty = false
+        s.git_dirty = true
+        s.status = "Saved"
+        s.status_ok = true
+    }
+}
+
+fn commit_text(mut s: App, pi: u64, ti: u64, prev: str, next: str, cursor: u64, check_links: bool) needs { std.sys.Fs } {
+    record_undo(mut s, s.panes[pi].tabs[ti].path.clone(), prev)
+    s.panes[pi].tabs[ti].text = next.clone()
+    s.panes[pi].tabs[ti].cursor = cursor
+    s.panes[pi].tabs[ti].dirty = true
+    auto_write(mut s, pi, ti)
+    if check_links { check_link_suggest(mut s) }
+}
+
+fn wikilink_before(text: str, cursor: u64) -> Option<(u64, str)> {
+    let pre = text[..cursor]
+    let n = pre.len()
+    let last_open = -1i64
+    let last_close = -1i64
+    let i = 0u64
+    while i + 1u64 < n {
+        let b = pre.byte(i)
+        if b == 91u8 && pre.byte(i + 1u64) == 91u8 {
+            last_open = i.to_i64()
+            i += 2u64
+            continue
+        }
+        if b == 93u8 && pre.byte(i + 1u64) == 93u8 {
+            last_close = i.to_i64()
+            i += 2u64
+            continue
+        }
+        i += 1u64
+    }
+    if last_open < 0i64 || last_close > last_open { return .None }
+    let start = last_open.to_u64()
+    .Some((start, pre[start + 2u64..].trim().clone()))
+}
+
+fn refresh_link_suggest(mut s: App) {
+    s.results = []
+    let q = s.link_query.trim()
+    if q.len() == 0u64 {
+        for r in s.recent {
+            if s.files.contains(r.clone()) && s.results.len() < 6u64 { s.results.push(r.clone()) }
+        }
+        for f in s.files {
+            if s.results.len() < 6u64 && !s.results.contains(f.clone()) { s.results.push(f.clone()) }
+        }
+    } else {
+        let hits = amethyst.search.fuzzy(s.link_query, s.files)
+        for h in hits {
+            if s.results.len() < 8u64 { s.results.push(h.path.clone()) }
+        }
+    }
+    s.selected = 0u64
+}
+
+fn check_link_suggest(mut s: App) {
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let text = s.panes[pi].tabs[ti].text.clone()
+        let cur = s.panes[pi].tabs[ti].cursor
+        if wikilink_before(text, cur) is .Some(pr) {
+            s.overlay = .LinkSuggest
+            s.link_start = pr.0
+            s.link_query = pr.1.clone()
+            refresh_link_suggest(mut s)
+        } else if s.overlay is .LinkSuggest {
+            s.overlay = .None
+        }
+    }
+}
+
+fn shell_quote(path: str) -> str {
+    "'${path.replace("'", "'\\''")}'"
 }
 
 fn refresh_files(mut s: App) needs { std.sys.Fs } {
@@ -280,6 +404,76 @@ fn toggle_task(text: str, target: str) -> str {
         first = false
     }
     out
+}
+
+fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let p = current_tab(s) ?? ""
+    let name = s.rename_name.trim().clone()
+    if p.len() == 0u64 || name.len() == 0u64 { s.overlay = .None; return }
+    let dir = amethyst.util.dirname(p.clone())
+    let ext = if p.ends_with(".canvas") { ".canvas" } else { ".md" }
+    let new_rel = if dir.len() == 0u64 { "${name}${ext}" } else { "${dir}/${name}${ext}" }
+    if new_rel == p { s.overlay = .None; return }
+    if amethyst.vault.exists("${s.vault}/${new_rel}") {
+        s.status = "A note named ${name} already exists"
+        s.status_ok = false
+        s.overlay = .None
+        return
+    }
+    if active_tab_index(s) is .Some(ti) { save_tab(mut s, active_pane(s), ti) }
+    let content = s.contents.lookup(p.clone()) ?? amethyst.vault.read(s.vault, p.clone())
+    let _ = amethyst.vault.write(s.vault, new_rel.clone(), content.clone())
+    let rmcmd = std.sys.shell_command("rm -f ${shell_quote("${s.vault}/${p}")}")
+    let _ = try { std.sys.Process.run(rmcmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+    let nf: Vec<str> = []
+    for f in s.files { if f == p { nf.push(new_rel.clone()) } else { nf.push(f.clone()) } }
+    s.files = nf
+    let _ = s.contents.remove(p.clone())
+    s.contents.insert(new_rel.clone(), content)
+    for pi in 0..s.panes.len() {
+        for ti in 0..s.panes[pi].tabs.len() {
+            if s.panes[pi].tabs[ti].path == p { s.panes[pi].tabs[ti].path = new_rel.clone() }
+        }
+    }
+    let old_stem = amethyst.util.stem(p.clone())
+    let new_stem = amethyst.util.stem(new_rel.clone())
+    for f in s.files.clone() {
+        if f != new_rel {
+            let c = s.contents.lookup(f.clone()) ?? ""
+            if c.contains("[[${old_stem}") {
+                let nc = c.replace("[[${old_stem}", "[[${new_stem}")
+                let _ = amethyst.vault.write(s.vault, f.clone(), nc.clone())
+                s.contents.insert(f.clone(), nc)
+            }
+        }
+    }
+    touch_recent(mut s, new_rel.clone())
+    s.folders = amethyst.vault.scan_dirs(s.vault)
+    rebuild_index(mut s)
+    s.overlay = .None
+    s.status = "Renamed to ${name}"
+    s.status_ok = true
+}
+
+fn do_delete(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let p = s.rename_name.trim().clone()
+    if p.len() == 0u64 { s.overlay = .None; return }
+    for pi in 0..s.panes.len() {
+        let keep: Vec<Tab> = []
+        for t in s.panes[pi].tabs { if t.path != p { keep.push(t.clone()) } }
+        s.panes[pi].tabs = keep
+        if s.panes[pi].active >= s.panes[pi].tabs.len() && s.panes[pi].tabs.len() > 0u64 { s.panes[pi].active = s.panes[pi].tabs.len() - 1u64 }
+        if s.panes[pi].tabs.len() == 0u64 { s.panes[pi].active = 0u64 }
+    }
+    let cmd = std.sys.shell_command("rm -f ${shell_quote("${s.vault}/${p}")}")
+    let ok = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+    let _ = s.contents.remove(p.clone())
+    s.files = amethyst.vault.scan(s.vault)
+    s.folders = amethyst.vault.scan_dirs(s.vault)
+    rebuild_index(mut s)
+    s.overlay = .None
+    s.status = if ok { "Deleted ${p}" } else { "Could not delete ${p}" }
+    s.status_ok = ok
 }
 
 pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -714,52 +908,47 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.graph_zoom = if next < 0.6 { 0.6 } else if next > 1.9 { 1.9 } else { next }
         },
         .PreviewText(t) => {
-            if active_tab_index(s) is .Some(i) {
+            if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
                 s.mode = .Source
-                let r = amethyst.editor.insert(s.panes[active_pane(s)].tabs[i].text.clone(), s.panes[active_pane(s)].tabs[i].cursor, t.clone())
-                s.panes[active_pane(s)].tabs[i].text = r.text
-                s.panes[active_pane(s)].tabs[i].cursor = r.cursor
-                s.panes[active_pane(s)].tabs[i].dirty = true
-                let tpath = s.panes[active_pane(s)].tabs[i].path.clone()
-                s.contents.insert(tpath, s.panes[active_pane(s)].tabs[i].text.clone())
-                s.index_dirty = true
+                let prev = s.panes[pi].tabs[ti].text.clone()
+                let r = amethyst.editor.insert(prev.clone(), s.panes[pi].tabs[ti].cursor, t.clone())
+                commit_text(mut s, pi, ti, prev, r.text, r.cursor, true)
                 save_ui_state(s)
                 cmds.focus(focus_id(s))
             }
         },
         .EditorText(t) => {
-            if active_tab_index(s) is .Some(i) {
-                let r = amethyst.editor.insert(s.panes[active_pane(s)].tabs[i].text.clone(), s.panes[active_pane(s)].tabs[i].cursor, t.clone())
-                s.panes[active_pane(s)].tabs[i].text = r.text
-                s.panes[active_pane(s)].tabs[i].cursor = r.cursor
-                s.panes[active_pane(s)].tabs[i].dirty = true
-                s.contents.insert(s.panes[active_pane(s)].tabs[i].path.clone(), s.panes[active_pane(s)].tabs[i].text.clone())
-                s.index_dirty = true
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let prev = s.panes[pi].tabs[ti].text.clone()
+                let r = amethyst.editor.insert(prev.clone(), s.panes[pi].tabs[ti].cursor, t.clone())
+                commit_text(mut s, pi, ti, prev, r.text, r.cursor, true)
             }
         },
         .EditorKey(k) => {
-            if active_tab_index(s) is .Some(i) {
-                let text = s.panes[active_pane(s)].tabs[i].text.clone()
-                let cur = s.panes[active_pane(s)].tabs[i].cursor
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                let cur = s.panes[pi].tabs[ti].cursor
                 let r = match k {
-                    .Backspace => amethyst.editor.backspace(text, cur),
-                    .Delete => amethyst.editor.delete(text, cur),
-                    .Enter => amethyst.editor.insert(text, cur, "\n"),
-                    .Tab => amethyst.editor.insert(text, cur, "  "),
-                    .Left => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.left(text, cur) },
-                    .Right => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.right(text, cur) },
-                    .Up => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.up(text, cur) },
-                    .Down => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.down(text, cur) },
-                    .Home => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.line_start(text, cur) },
-                    .End => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.line_end(text, cur) },
+                    .Backspace => amethyst.editor.backspace(text.clone(), cur),
+                    .Delete => amethyst.editor.delete(text.clone(), cur),
+                    .Enter => amethyst.editor.insert(text.clone(), cur, "\n"),
+                    .Tab => amethyst.editor.insert(text.clone(), cur, "  "),
+                    .Left => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.left(text.clone(), cur) },
+                    .Right => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.right(text.clone(), cur) },
+                    .Up => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.up(text.clone(), cur) },
+                    .Down => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.down(text.clone(), cur) },
+                    .Home => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.line_start(text.clone(), cur) },
+                    .End => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.line_end(text.clone(), cur) },
                     _ => amethyst.editor.EditResult { text: text.clone(), cursor: cur }
                 }
-                s.panes[active_pane(s)].tabs[i].text = r.text
-                s.panes[active_pane(s)].tabs[i].cursor = r.cursor
-                s.panes[active_pane(s)].tabs[i].dirty = true
-                s.contents.insert(s.panes[active_pane(s)].tabs[i].path.clone(), s.panes[active_pane(s)].tabs[i].text.clone())
-                s.index_dirty = true
+                if r.text != text {
+                    commit_text(mut s, pi, ti, text, r.text, r.cursor, true)
+                } else {
+                    s.panes[pi].tabs[ti].cursor = r.cursor
+                }
             }
         },
         .EditorClick(off) => {
@@ -768,18 +957,105 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.panes[active_pane(s)].tabs[i].cursor = if off > len { len } else { off }
             }
         },
+        .Undo => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let path = s.panes[pi].tabs[ti].path.clone()
+                let st: Vec<str> = s.undo_stacks.lookup(path.clone()) ?? []
+                if st.len() > 0u64 {
+                    let cur = s.panes[pi].tabs[ti].text.clone()
+                    let prev = st[st.len() - 1u64].clone()
+                    let newst: Vec<str> = []
+                    for i in 0u64..st.len() - 1u64 { newst.push(st[i].clone()) }
+                    s.undo_stacks.insert(path.clone(), move newst)
+                    let rd: Vec<str> = s.redo_stacks.lookup(path.clone()) ?? []
+                    rd.push(cur)
+                    s.redo_stacks.insert(path.clone(), move rd)
+                    s.panes[pi].tabs[ti].text = prev
+                    let len = s.panes[pi].tabs[ti].text.len()
+                    if s.panes[pi].tabs[ti].cursor > len { s.panes[pi].tabs[ti].cursor = len }
+                    s.panes[pi].tabs[ti].dirty = true
+                    auto_write(mut s, pi, ti)
+                    s.status = "Undo"
+                }
+            }
+        },
+        .Redo => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let path = s.panes[pi].tabs[ti].path.clone()
+                let st: Vec<str> = s.redo_stacks.lookup(path.clone()) ?? []
+                if st.len() > 0u64 {
+                    let cur = s.panes[pi].tabs[ti].text.clone()
+                    let nxt = st[st.len() - 1u64].clone()
+                    let newst: Vec<str> = []
+                    for i in 0u64..st.len() - 1u64 { newst.push(st[i].clone()) }
+                    s.redo_stacks.insert(path.clone(), move newst)
+                    let ud: Vec<str> = s.undo_stacks.lookup(path.clone()) ?? []
+                    ud.push(cur)
+                    s.undo_stacks.insert(path.clone(), move ud)
+                    s.panes[pi].tabs[ti].text = nxt
+                    let len = s.panes[pi].tabs[ti].text.len()
+                    if s.panes[pi].tabs[ti].cursor > len { s.panes[pi].tabs[ti].cursor = len }
+                    s.panes[pi].tabs[ti].dirty = true
+                    auto_write(mut s, pi, ti)
+                    s.status = "Redo"
+                }
+            }
+        },
+        .RenameOpen => {
+            if current_tab(s) is .Some(p) { s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
+        },
+        .DeleteOpen => {
+            if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone() }
+        },
+        .NewFolderOpen => {
+            s.overlay = .NewFolder
+            s.folder_name = ""
+        },
+        .SetRenameName(x) => { s.rename_name = x.clone() },
+        .SetFolderInput(x) => { s.folder_name = x.clone() },
+        .ConfirmRename => { do_rename(mut s) },
+        .ConfirmDelete => { do_delete(mut s) },
+        .CreateFolderSubmit => {
+            let f = s.folder_name.trim().clone()
+            if f.len() == 0u64 {
+                s.status = "Folder name is empty"
+                s.status_ok = false
+            } else if amethyst.vault.mkdir("${s.vault}/${f}") {
+                s.folders = amethyst.vault.scan_dirs(s.vault)
+                s.overlay = .None
+                s.status = "Created folder ${f}"
+                s.status_ok = true
+            } else {
+                s.status = "Could not create folder ${f}"
+                s.status_ok = false
+            }
+        },
+        .ToggleTask(target) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let prev = s.panes[pi].tabs[ti].text.clone()
+                let next = toggle_task(prev.clone(), target)
+                if next != prev {
+                    commit_text(mut s, pi, ti, prev, next, s.panes[pi].tabs[ti].cursor, false)
+                }
+            }
+        },
         .AddCard => {
-            if active_tab_index(s) is .Some(i) {
-                if s.panes[active_pane(s)].tabs[i].path.ends_with(".canvas") {
-                    let txt = if s.card_input.trim().len() == 0u64 { "New card" } else { s.card_input.trim().clone() }
-                    s.panes[active_pane(s)].tabs[i].canvas.push_card(txt)
-                    let enc = amethyst.canvas.encode(s.panes[active_pane(s)].tabs[i].canvas)
-                    let wrote = amethyst.vault.write(s.vault, s.panes[active_pane(s)].tabs[i].path.clone(), enc.clone())
-                    s.panes[active_pane(s)].tabs[i].text = enc.clone()
-                    s.contents.insert(s.panes[active_pane(s)].tabs[i].path.clone(), enc)
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].path.ends_with(".canvas") {
+                    let txt = if s.card_input.trim().len() == 0u64 { "New card".clone() } else { s.card_input.trim().clone() }
+                    let prev = s.panes[pi].tabs[ti].text.clone()
+                    record_undo(mut s, s.panes[pi].tabs[ti].path.clone(), prev)
+                    s.panes[pi].tabs[ti].canvas.push_card(txt)
+                    let enc = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
+                    s.panes[pi].tabs[ti].text = enc.clone()
                     s.card_input = ""
-                    s.status = if wrote { "Card added" } else { "Could not save canvas" }
-                    s.status_ok = wrote
+                    auto_write(mut s, pi, ti)
+                    s.status = "Card added"
+                    s.status_ok = true
                 }
             }
         },
@@ -793,7 +1069,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             let _ = amethyst.audio.stop()
             for pj in 0..s.panes.len() {
                 for tj in 0..s.panes[pj].tabs.len() {
-                    if s.panes[pj].tabs[tj].dirty { save_tab(mut s, pj, tj) }
+                    if s.panes[pj].tabs[tj].dirty || s.git_dirty { save_tab(mut s, pj, tj) }
                 }
             }
             cmds.quit()
@@ -801,15 +1077,6 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .CycleMode => {
             cycle_mode(mut s)
             cmds.focus(focus_id(s))
-        },
-        .ToggleTask(target) => {
-            if active_tab_index(s) is .Some(i) {
-                let next = toggle_task(s.panes[active_pane(s)].tabs[i].text.clone(), target)
-                s.panes[active_pane(s)].tabs[i].text = next
-                s.panes[active_pane(s)].tabs[i].dirty = true
-                s.contents.insert(s.panes[active_pane(s)].tabs[i].path.clone(), s.panes[active_pane(s)].tabs[i].text.clone())
-                s.index_dirty = true
-            }
         }
     }
 }
@@ -826,7 +1093,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     let vault_name = amethyst.util.basename(s.vault)
     let side_w = if s.sidebar && s.ready { 264.0 } else { 0.0 }
     let rib_w = if s.ready { 44.0 } else { 0.0 }
-    let right_w = if s.right && s.ready && s.overlay == .None { 280.0 } else { 0.0 }
+    let right_w = if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { 280.0 } else { 0.0 }
     let center_w = if width - side_w - rib_w - right_w > 320.0 { width - side_w - rib_w - right_w } else { 320.0 }
     let center_st = v.style(ui.Style { animate: true })
     v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
@@ -838,6 +1105,8 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 101u32 }, ui.Mods { cmd: true }, .CycleMode)
         v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, .ToggleSidebar)
         v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, .SetView(.Graph))
+        v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
+        v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
         if s.overlay != .None {
             v.key(ui.KeyIn.Enter, ui.Mods {}, .OverlayAccept)
@@ -849,10 +1118,13 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
             if s.ready { draw_ribbon(s, mut v, p) }
             if s.sidebar && s.ready { draw_sidebar(s, mut v, p) }
             v.col("center", ui.Box { h: .Fill, w: .Fill, gap: 0.0, style: center_st }, |mut v| {
-                if s.overlay != .None {
+                if s.overlay != .None && s.overlay != .LinkSuggest {
                     draw_overlay(s, mut v, p, center_w)
                 } else if !s.ready {
                     draw_empty_center(s, mut v, p)
+                } else if s.overlay is .LinkSuggest {
+                    draw_link_suggest(s, mut v, p, center_w)
+                    if s.panes.len() > 0u64 { draw_pane(s, active_pane(s), mut v, p, center_w, s.panes.len() > 1u64) }
                 } else if s.panes.len() == 0u64 {
                     draw_empty_center(s, mut v, p)
                 } else if s.panes.len() == 1u64 {
@@ -882,7 +1154,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
                     }
                 }
             })
-            if s.right && s.ready && s.overlay == .None { draw_right(s, mut v, p) }
+            if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { draw_right(s, mut v, p) }
         })
         draw_status(s, mut v, p)
     })

@@ -37,6 +37,10 @@ telemetry.
   superscripts/subscripts, Greek letters and common operators).
 - **Quick switcher, search, command palette** — `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+K`. Results are
   ranked by recency and fuzzy match, support `↑`/`↓`/`Enter`, and the palette filters as you type.
+- **Editor comfort** — undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`), auto-save on every edit (git
+  snapshots on `Ctrl+S` or tab switch), and `[[` wikilink autocomplete with keyboard selection.
+- **File management** — rename, delete and new-folder from the explorer and command palette;
+  renaming a note updates `[[wikilinks]]` that point to it, and empty folders appear in the tree.
 - **Obsidian interactions** — type in Reading view to jump straight into Editing, click a wiki link
   to open or create a note, toggle tasks inline, dirty indicators in the tab and file tree,
   backlinks / outgoing links / tags / outline in the right sidebar.

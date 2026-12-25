@@ -8,25 +8,32 @@ pub struct TreeRow {
     pub collapsed: bool
 }
 
-pub fn tree_rows(files: Vec<str>, collapsed: Map<str, bool>) -> Vec<TreeRow> {
+pub fn tree_rows(files: Vec<str>, folders: Vec<str>, collapsed: Map<str, bool>) -> Vec<TreeRow> {
     let out: Vec<TreeRow> = []
     let seen = Map.new<str, bool>()
-    for f in files {
-        let parts = f.split("/")
-        if parts.len() == 0u64 { continue }
+    let is_dir = Map.new<str, bool>()
+    let all: Vec<str> = []
+    for f in folders { is_dir.insert(f.clone(), true); all.push(f.clone()) }
+    for f in files { all.push(f.clone()) }
+    all.sort_by { a, b => std.Ord.cmp(a, b) }
+    for entry in all {
+        let entry_is_dir = is_dir.lookup(entry.clone()) ?? false
+        let parts = entry.split("/")
+        let n = parts.len()
+        if n == 0u64 { continue }
         let prefix = ""
         let skip = false
-        for i in 0..parts.len() - 1u64 {
+        let dir_count = if entry_is_dir { n } else { n - 1u64 }
+        for i in 0..dir_count {
             prefix = if prefix.len() == 0u64 { parts[i].clone() } else { "${prefix}/${parts[i]}" }
+            if collapsed.lookup(prefix) ?? false { skip = true; break }
             if !seen.contains(prefix) {
                 seen.insert(prefix.clone(), true)
-                let is_col = collapsed.lookup(prefix) ?? false
-                out.push(TreeRow { depth: i, name: parts[i].clone(), path: prefix.clone(), dir: true, collapsed: is_col })
+                out.push(TreeRow { depth: i, name: parts[i].clone(), path: prefix.clone(), dir: true, collapsed: false })
             }
-            if collapsed.lookup(prefix) ?? false { skip = true; break }
         }
-        if !skip {
-            out.push(TreeRow { depth: parts.len() - 1u64, name: parts[parts.len() - 1u64].clone(), path: f.clone(), dir: false, collapsed: false })
+        if !skip && !entry_is_dir {
+            out.push(TreeRow { depth: n - 1u64, name: parts[n - 1u64].clone(), path: entry.clone(), dir: false, collapsed: false })
         }
     }
     out

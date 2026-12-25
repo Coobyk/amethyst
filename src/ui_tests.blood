@@ -286,3 +286,51 @@ test "split pane down creates a vertical split" {
         assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane-row").child("pane-0")) is .Some(_)
     }
 }
+
+test "undo redo and autosave work in the editor" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-undo")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "abc")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.mode = .Source
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("d"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].text == "abcd"
+        assert amethyst.vault.read(root, "A.md") == "abcd"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].text == "abc"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Redo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].text == "abcd"
+    }
+}
+
+test "wikilink autocomplete completes and closes the link" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-wiki")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "")
+        let _ = amethyst.vault.write(root, "Beta.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.mode = .Source
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("["), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("["), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("bet"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .LinkSuggest
+        assert app.results.len() > 0u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("link-suggest")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OverlayAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert app.panes[0u64].tabs[0u64].text == "[[Beta]]"
+    }
+}

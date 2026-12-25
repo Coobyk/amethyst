@@ -115,3 +115,25 @@ pub fn save_config(c: Config) -> bool needs { std.sys.Env, std.sys.Fs } {
     let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\n"
     try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
 }
+
+fn walk_dirs(root: str, prefix: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let dir = if prefix.len() == 0u64 { root.clone() } else { "${root}/${prefix}" }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        if e.name == "node_modules" || e.name == "target" { continue }
+        if e.kind is .Dir {
+            let rel = if prefix.len() == 0u64 { e.name.clone() } else { "${prefix}/${e.name}" }
+            out.push(rel.clone())
+            walk_dirs(root, rel, mut out)
+        }
+    }
+}
+
+pub fn scan_dirs(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if root.len() == 0u64 { return out }
+    walk_dirs(root, "", mut out)
+    out.sort_by { a, b => std.Ord.cmp(a, b) }
+    out
+}

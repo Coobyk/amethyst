@@ -37,6 +37,9 @@ pub fn palette_commands() -> Vec<str> {
     c.push("Open workspace layout".clone())
     c.push("Split pane".clone())
     c.push("Split pane down".clone())
+    c.push("Rename note".clone())
+    c.push("Delete note".clone())
+    c.push("New folder".clone())
     c.push("Command palette".clone())
     c
 }
@@ -147,10 +150,11 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             v.spacer("g", .Fill, .Fixed(1.0))
             icon_button(mut v, "s-new", "new-note", p, false, 26.0, .NewNoteOpen)
             icon_button(mut v, "s-canvas", "canvas", p, false, 26.0, .NewCanvasOpen)
+            icon_button(mut v, "s-folder", "folder-plus", p, false, 26.0, .NewFolderOpen)
         })
         v.rect("sep", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.border) }) })
         v.scroll("file-scroll", ui.Box { h: .Fill, w: .Fill, gap: 1.0, pad: ui.Insets { top: 4.0, bottom: 4.0, specified: true } }, |mut v| {
-            let rows = tree_rows(s.files.clone(), s.collapsed)
+            let rows = tree_rows(s.files.clone(), s.folders.clone(), s.collapsed)
             if rows.len() == 0u64 {
                 v.text("none", "No notes here yet.\nClick the new-note icon to create one.", hdr_muted)
             }
@@ -492,6 +496,33 @@ fn draw_empty_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     })
 }
 
+fn draw_link_suggest(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
+    let card = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.accent), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) })
+    let rows = if s.results.len() > 8u64 { 8u64 } else { s.results.len() }
+    v.col("link-suggest", ui.Box { style: card, gap: 1.0, h: .Hug }, |mut v| {
+        v.row("ls-head", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }, |mut v| {
+            tiny_icon(mut v, "ls-ic", "link", p.accent, 12.0)
+            v.text("ls-t", "Link to note", v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(11.5, amethyst.fonts.SEMIBOLD) }))
+            v.text("ls-q", s.link_query.clone(), v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.CODE) }))
+        })
+        if rows == 0u64 {
+            v.text("ls-none", "No matching notes", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
+        }
+        for i in 0..rows {
+            let r = s.results[i].clone()
+            let sel = i == s.selected
+            let st = v.style(ui.Style { bg: .Some(if sel { p.accent_soft } else { p.surface }), radius: 4.0, pad: ui.Insets.xy(8.0, 2.0), animate: true })
+            let ic = if r.ends_with(".canvas") { "canvas" } else { "file" }
+            v.row("lsr${i}", ui.Box { gap: 6.0, style: st, h: .Fixed(22.0), align: .Center }, |mut v| {
+                v.on_click(.ClickResult(i))
+                tiny_icon(mut v, "lsi", ic, if sel { p.accent } else { p.muted }, 12.0)
+                v.text("lsn", amethyst.util.stem(r.clone()), v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.5, amethyst.fonts.REGULAR) }))
+                v.text("lsp", r.clone(), v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.REGULAR) }))
+            })
+        }
+    })
+}
+
 fn draw_pane_empty(mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let bs = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
     v.col("pane-empty", ui.Box { h: .Fill, w: .Fill, gap: 8.0, align: .Center, justify: .Center }, |mut v| {
@@ -582,6 +613,45 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR) })
     let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
+    if s.overlay is .Rename {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("ren-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+                v.text("rn-title", "Rename note", title_st)
+                v.field("rn-name", "New name", s.rename_name, fspec, |move x| .SetRenameName(x))
+                v.row("rn-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "rn-go", "Rename", p, true, .ConfirmRename)
+                    action_button(mut v, "rn-cancel", "Cancel", p, false, .CloseOverlay)
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .Delete {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("del-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+                v.text("del-title", "Delete note", title_st)
+                v.text("del-text", "Delete ${s.rename_name}? This permanently removes the file.", hint_st)
+                v.row("del-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "del-go", "Delete", p, true, .ConfirmDelete)
+                    action_button(mut v, "del-cancel", "Cancel", p, false, .CloseOverlay)
+                })
+            })
+        })
+        return
+    }
+    if s.overlay is .NewFolder {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("nf-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+                v.text("nf-title", "New folder", title_st)
+                v.field("nf-name", "Folder path (e.g. Projects/2026)", s.folder_name, fspec, |move x| .SetFolderInput(x))
+                v.row("nf-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "nf-go", "Create folder", p, true, .CreateFolderSubmit)
+                    action_button(mut v, "nf-cancel", "Cancel", p, false, .CloseOverlay)
+                })
+            })
+        })
+        return
+    }
     if s.overlay is .Property {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("prop-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {

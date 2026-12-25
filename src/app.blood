@@ -2,7 +2,7 @@ namespace amethyst
 
 @derive(Copy, Eq) pub enum EditMode { Preview, Source, Split }
 @derive(Copy, Eq) pub enum ViewKind { Note, Graph, Canvas }
-@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome, Property, Template, History, Workspace }
+@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome, Property, Template, History, Workspace, LinkSuggest, Rename, Delete, NewFolder }
 
 pub struct Tab {
     pub path: str
@@ -91,12 +91,23 @@ pub enum Msg {
     Quit
     CycleMode
     ToggleTask(str)
+    Undo
+    Redo
+    RenameOpen
+    DeleteOpen
+    NewFolderOpen
+    SetRenameName(str)
+    ConfirmRename
+    ConfirmDelete
+    SetFolderInput(str)
+    CreateFolderSubmit
 }
 
 pub struct App {
     pub vault: str
     pub ready: bool
     pub files: Vec<str>
+    pub folders: Vec<str>
     pub contents: Map<str, str>
     pub index: amethyst.index.Index
     pub index_dirty: bool
@@ -134,6 +145,13 @@ pub struct App {
     pub history: Vec<amethyst.git.Commit>
     pub thumbs: Map<str, amethyst.thumb.Thumb>
     pub audio_playing: str
+    pub git_dirty: bool
+    pub undo_stacks: Map<str, Vec<str>>
+    pub redo_stacks: Map<str, Vec<str>>
+    pub link_query: str
+    pub link_start: u64
+    pub rename_name: str
+    pub folder_name: str
 }
 
 pub fn fresh_app() -> App {
@@ -141,6 +159,7 @@ pub fn fresh_app() -> App {
         vault: ""
         ready: false
         files: []
+        folders: []
         contents: Map.new()
         index: amethyst.index.build([], Map.new<str, str>())
         index_dirty: false
@@ -178,6 +197,13 @@ pub fn fresh_app() -> App {
         history: []
         thumbs: Map.new()
         audio_playing: ""
+        git_dirty: false
+        undo_stacks: Map.new()
+        redo_stacks: Map.new()
+        link_query: ""
+        link_start: 0u64
+        rename_name: ""
+        folder_name: ""
     }
 }
 
@@ -246,6 +272,7 @@ pub fn scan_all_thumbs(mut s: App) needs { std.sys.Fs } {
 pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, std.sys.Fs } {
     s.vault = root.trim()
     s.files = amethyst.vault.scan(s.vault)
+    s.folders = amethyst.vault.scan_dirs(s.vault)
     s.contents = Map.new()
     for p in s.files {
         let text = amethyst.vault.read(s.vault, p)
@@ -326,14 +353,21 @@ pub fn save_tab(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs, std.sys.Proces
         s.contents.insert(tp.clone(), tt)
         s.index_dirty = true
         if ok {
-            scan_text_thumbs(mut s, s.panes[pi].tabs[ti].text.clone())
-            let _ = amethyst.git.ensure_repo(s.vault)
-            let _ = amethyst.git.commit_all(s.vault, "Amethyst: update ${tp}")
+            s.git_dirty = true
             s.status = "Saved ${tp}"
             s.status_ok = true
         } else {
             s.status = "Could not save ${tp}"
             s.status_ok = false
+        }
+    }
+    if s.git_dirty {
+        let _ = amethyst.git.ensure_repo(s.vault)
+        let ok = amethyst.git.commit_all(s.vault, "Amethyst: update ${tp}")
+        if ok {
+            s.git_dirty = false
+            s.status = "Saved ${tp}"
+            s.status_ok = true
         }
     }
 }
