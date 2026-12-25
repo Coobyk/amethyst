@@ -290,16 +290,30 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             } else {
                                 let ms = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(12.0), animate: true })
                                 v.col("b${bi}", ui.Box { gap: 6.0, style: ms }, |mut v| {
-                                    v.on_click(.OpenAttachment(b.text.clone()))
+                                    if b.lang != "audio" { v.on_click(.OpenAttachment(b.text.clone())) }
                                     v.row("mrow", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
                                         v.canvas_static("mico", ui.Size { w: 26.0, h: 26.0 }, |mut c: ui.canvas.Ctx| {
                                             amethyst.icons.draw_icon(mut c, kind_icon, 0.0, 0.0, 26.0, p.accent)
                                         })
                                         v.col("mcol", ui.Box { gap: 1.0 }, |mut v| {
                                             v.text("mname", mname.clone(), v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.MEDIUM) }))
-                                            v.text("mtype", "${b.lang} attachment · click to open", muted_st)
+                                            if b.lang == "audio" {
+                                                let t = if s.audio_playing == b.text { "playing" } else { "audio attachment" }
+                                                v.text("mtype", t, muted_st)
+                                            } else {
+                                                v.text("mtype", "${b.lang} attachment · click to open", muted_st)
+                                            }
                                         })
                                     })
+                                    if b.lang == "audio" {
+                                        v.row("audio-actions", ui.Box { gap: 6.0, h: .Hug }, |mut v| {
+                                            if s.audio_playing == b.text {
+                                                action_button(mut v, "audio-stop", "Stop", p, true, .StopAudio)
+                                            } else {
+                                                action_button(mut v, "audio-play", "Play", p, true, .PlayAudio(b.text.clone()))
+                                            }
+                                        })
+                                    }
                                 })
                             }
                         },

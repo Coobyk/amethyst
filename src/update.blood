@@ -415,6 +415,31 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.overlay = .None
             save_ui_state(s)
         },
+        .PlayAudio(rel) => {
+            let abs = resolve_attachment(s, rel.clone())
+            if abs.len() == 0u64 {
+                s.status = "Audio file not found: ${rel}"
+                s.status_ok = false
+            } else {
+                let _ = amethyst.audio.stop()
+                let ok = amethyst.audio.play(abs)
+                if ok {
+                    s.audio_playing = rel.clone()
+                    s.status = "Playing ${amethyst.util.basename(rel.clone())}"
+                    s.status_ok = true
+                } else {
+                    s.audio_playing = ""
+                    s.status = "Could not start audio playback"
+                    s.status_ok = false
+                }
+            }
+        },
+        .StopAudio => {
+            let _ = amethyst.audio.stop()
+            s.audio_playing = ""
+            s.status = "Stopped audio"
+            s.status_ok = true
+        },
         .OpenAttachment(path) => {
             let rel = path.trim().clone()
             if rel.len() > 0u64 {
@@ -765,6 +790,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             save_ui_state(s)
         },
         .Quit => {
+            let _ = amethyst.audio.stop()
             for pj in 0..s.panes.len() {
                 for tj in 0..s.panes[pj].tabs.len() {
                     if s.panes[pj].tabs[tj].dirty { save_tab(mut s, pj, tj) }

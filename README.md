@@ -54,7 +54,8 @@ telemetry.
 - **Version history (git)** — each save snapshots the vault in git; the history panel lists a note's
   commits and can restore any version.
 - **Inline images & media attachments** — image embeds (`![[pic.png]]`, `![alt](path)`) are
-  decoded and rasterized inline on the canvas; audio/video embeds render as media cards that open
+  decoded and rasterized inline on the canvas; audio embeds (`![[clip.mp3]]`) render as media cards
+  with **Play/Stop** controls that play in-app through `ffmpeg`'s ALSA output; video embeds open
   in the system player via `xdg-open`.
 - **Import** — copy an Obsidian vault or Markdown folder (notes, canvases, attachments) into a new
   vault. Obsidian's `.obsidian/` internals are skipped.

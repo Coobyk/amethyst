@@ -53,6 +53,8 @@ pub enum Msg {
     SaveProp
     RemoveProp
     OpenAttachment(str)
+    PlayAudio(str)
+    StopAudio
     ToggleBookmark
     OpenDaily
     OpenTemplates
@@ -131,6 +133,7 @@ pub struct App {
     pub workspace_name: str
     pub history: Vec<amethyst.git.Commit>
     pub thumbs: Map<str, amethyst.thumb.Thumb>
+    pub audio_playing: str
 }
 
 pub fn fresh_app() -> App {
@@ -174,6 +177,7 @@ pub fn fresh_app() -> App {
         workspace_name: ""
         history: []
         thumbs: Map.new()
+        audio_playing: ""
     }
 }
 

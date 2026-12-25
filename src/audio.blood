@@ -1,0 +1,18 @@
+namespace amethyst.audio
+
+fn pid_path() -> str {
+    "/tmp/amethyst-audio.pid"
+}
+
+pub fn play(path: str) -> bool needs { std.sys.Env, std.sys.Process } {
+    let safe = path.replace("\"", "")
+    let script = "ffmpeg -v error -nostdin -i \"${safe}\" -f alsa default >/dev/null 2>&1 & echo $$! > ${pid_path()}"
+    let cmd = std.sys.shell_command(script)
+    try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+}
+
+pub fn stop() -> bool needs { std.sys.Env, std.sys.Process } {
+    let script = "if [ -f ${pid_path()} ]; then kill $$(cat ${pid_path()}) 2>/dev/null; rm -f ${pid_path()}; fi; true"
+    let cmd = std.sys.shell_command(script)
+    try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+}
