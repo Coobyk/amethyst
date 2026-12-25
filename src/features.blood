@@ -3,11 +3,13 @@ namespace amethyst.features
 pub struct Workspace {
     pub name: str
     pub panes: Vec<Vec<str>>
+    pub cursors: Vec<Vec<u64>>
     pub active_pane: u64
     pub active_tab: u64
     pub mode: u8
     pub sidebar: bool
     pub right: bool
+    pub axis: u8
 }
 
 pub fn run_text(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
@@ -91,10 +93,11 @@ fn encode_workspace(w: Workspace) -> str {
         let grp = w.panes[pi]
         for ti in 0..grp.len() {
             if ti > 0u64 { out.push("~") }
-            out.push(grp[ti].clone())
+            let cur = if pi < w.cursors.len() && ti < w.cursors[pi].len() { w.cursors[pi][ti] } else { 0u64 }
+            out.push("${grp[ti]}@${cur}")
         }
     }
-    out.push("|${w.active_pane}|${w.active_tab}|${w.mode}|${if w.sidebar { 1u64 } else { 0u64 }}|${if w.right { 1u64 } else { 0u64 }}")
+    out.push("|${w.active_pane}|${w.active_tab}|${w.mode}|${if w.sidebar { 1u64 } else { 0u64 }}|${if w.right { 1u64 } else { 0u64 }}|${w.axis}")
     out
 }
 
@@ -104,28 +107,42 @@ fn parse_num(t: str, fallback: u64) -> u64 {
 
 fn decode_workspace(line: str) -> Option<Workspace> {
     let parts = line.trim().split("|")
-    if parts.len() < 7u64 { return .None }
+    if parts.len() < 8u64 { return .None }
     let name = parts[0u64].trim()
     if name.len() == 0u64 { return .None }
     let panes: Vec<Vec<str>> = []
+    let cursors: Vec<Vec<u64>> = []
     for grp in parts[1u64].split(";") {
         let tabs: Vec<str> = []
+        let curs: Vec<u64> = []
         for t in grp.split("~") {
-            let tt = t.trim()
-            if tt.len() > 0u64 { tabs.push(tt.clone()) }
+            let tok = t.trim()
+            if tok.len() == 0u64 { continue }
+            let at = try { tok.find("@")? } catch { std.NotFound { .. } => tok.len() }
+            if at < tok.len() {
+                tabs.push(tok[..at].clone())
+                curs.push(parse_num(tok[at + 1u64..], 0u64))
+            } else {
+                tabs.push(tok.clone())
+                curs.push(0u64)
+            }
         }
         panes.push(tabs)
+        cursors.push(curs)
     }
     .Some(Workspace {
         name: name.clone(),
         panes,
+        cursors,
         active_pane: parse_num(parts[2u64], 0u64),
         active_tab: parse_num(parts[3u64], 0u64),
         mode: parse_num(parts[4u64], 0u64).to_u8(),
         sidebar: parse_num(parts[5u64], 1u64) != 0u64,
-        right: parse_num(parts[6u64], 1u64) != 0u64
+        right: parse_num(parts[6u64], 1u64) != 0u64,
+        axis: parse_num(parts[7u64], 0u64).to_u8()
     })
 }
+
 pub fn load_workspaces() -> Vec<Workspace> needs { std.sys.Env, std.sys.Fs } {
     let out: Vec<Workspace> = []
     let text = try { std.sys.Fs.read_text(config_file("workspaces.conf"))? } catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }

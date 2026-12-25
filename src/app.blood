@@ -27,6 +27,7 @@ pub enum Msg {
     SwitchTab(u64, u64)
     FocusPane(u64)
     SplitPane
+    SplitPaneDown
     ClosePane(u64)
     QuickSwitcher
     SearchOpen
@@ -99,6 +100,7 @@ pub struct App {
     pub index_dirty: bool
     pub panes: Vec<Pane>
     pub active_pane: u64
+    pub pane_axis: u8
     pub mode: EditMode
     pub dark: bool
     pub sidebar: bool
@@ -128,6 +130,7 @@ pub struct App {
     pub workspaces: Vec<amethyst.features.Workspace>
     pub workspace_name: str
     pub history: Vec<amethyst.git.Commit>
+    pub thumbs: Map<str, amethyst.thumb.Thumb>
 }
 
 pub fn fresh_app() -> App {
@@ -140,6 +143,7 @@ pub fn fresh_app() -> App {
         index_dirty: false
         panes: []
         active_pane: 0u64
+        pane_axis: 0u8
         mode: EditMode.Preview
         dark: true
         sidebar: true
@@ -169,6 +173,7 @@ pub fn fresh_app() -> App {
         workspaces: []
         workspace_name: ""
         history: []
+        thumbs: Map.new()
     }
 }
 
@@ -198,6 +203,42 @@ pub fn boot() -> App needs { std.sys.Env, std.sys.Fs } {
     app
 }
 
+pub fn resolve_attachment(s: App, rel: str) -> str needs { std.sys.Fs } {
+    let r = rel.trim()
+    if r.len() == 0u64 { return "" }
+    if amethyst.vault.exists(r) { return r.clone() }
+    if amethyst.vault.exists("${s.vault}/${r}") { return "${s.vault}/${r}" }
+    let base = amethyst.util.basename(r.clone())
+    let cands: Vec<str> = []
+    cands.push("attachments/${base}")
+    cands.push("assets/${base}")
+    cands.push("files/${base}")
+    for c in cands {
+        if amethyst.vault.exists("${s.vault}/${c}") { return "${s.vault}/${c}" }
+    }
+    "".clone()
+}
+
+pub fn scan_text_thumbs(mut s: App, text: str) needs { std.sys.Fs } {
+    let doc = amethyst.markdown.parse(text)
+    for b in doc.blocks {
+        if b.kind is .Media && b.lang == "image" && !s.thumbs.contains(b.text.clone()) {
+            let abs = resolve_attachment(s, b.text.clone())
+            if abs.len() > 0u64 {
+                if amethyst.thumb.load(abs) is .Some(t) { s.thumbs.insert(b.text.clone(), t) }
+            }
+        }
+    }
+}
+
+pub fn scan_all_thumbs(mut s: App) needs { std.sys.Fs } {
+    s.thumbs = Map.new()
+    for p in s.files {
+        let text = s.contents.lookup(p) ?? ""
+        scan_text_thumbs(mut s, text)
+    }
+}
+
 pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, std.sys.Fs } {
     s.vault = root.trim()
     s.files = amethyst.vault.scan(s.vault)
@@ -210,6 +251,7 @@ pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, st
     s.index_dirty = false
     s.graph = amethyst.graph.build(s.files, s.index.edges, 1000.0, 620.0)
     s.graph_hover = u64.MAX
+    scan_all_thumbs(mut s)
     s.bookmarks = amethyst.features.load_bookmarks(s.vault)
     s.workspaces = amethyst.features.load_workspaces()
     s.panes = [Pane { tabs: [], active: 0u64, view: .Note }]
@@ -280,6 +322,7 @@ pub fn save_tab(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs, std.sys.Proces
         s.contents.insert(tp.clone(), tt)
         s.index_dirty = true
         if ok {
+            scan_text_thumbs(mut s, s.panes[pi].tabs[ti].text.clone())
             let _ = amethyst.git.ensure_repo(s.vault)
             let _ = amethyst.git.commit_all(s.vault, "Amethyst: update ${tp}")
             s.status = "Saved ${tp}"
@@ -325,6 +368,7 @@ pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
     }
     ensure_pane(mut s)
     let text = s.contents.lookup(p) ?? amethyst.vault.read(s.vault, p)
+    scan_text_thumbs(mut s, text.clone())
     let is_canvas = p.ends_with(".canvas")
     let cv = if is_canvas { amethyst.canvas.parse(text) } else { amethyst.canvas.empty() }
     let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }

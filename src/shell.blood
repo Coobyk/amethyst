@@ -36,6 +36,7 @@ pub fn palette_commands() -> Vec<str> {
     c.push("Save workspace layout".clone())
     c.push("Open workspace layout".clone())
     c.push("Split pane".clone())
+    c.push("Split pane down".clone())
     c.push("Command palette".clone())
     c
 }
@@ -554,6 +555,7 @@ fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
             icon_button(mut v, "bm", "bookmark", p, is_bookmarked(s, tab.path.clone()), 26.0, .ToggleBookmark)
             icon_button(mut v, "hist-btn", "history", p, false, 26.0, .OpenHistory)
             icon_button(mut v, "split-btn", "columns", p, false, 26.0, .SplitPane)
+            icon_button(mut v, "split-down-btn", "rows", p, false, 26.0, .SplitPaneDown)
         })
         if s.mode is .Source {
             let _ = draw_source(s, tab.clone(), mut v, width)

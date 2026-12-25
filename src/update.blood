@@ -188,6 +188,10 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.workspace_name = ""
         s.workspaces = amethyst.features.load_workspaces()
     } else if name == "Split pane" {
+        if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+        split_pane(mut s)
+    } else if name == "Split pane down" {
+        if s.panes.len() <= 1u64 { s.pane_axis = 1u8 }
         split_pane(mut s)
     } else if name == "Command palette" {
         s.overlay = .Palette
@@ -314,6 +318,11 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             cmds.focus(focus_id(s))
         },
         .SplitPane => {
+            if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+            split_pane(mut s)
+        },
+        .SplitPaneDown => {
+            if s.panes.len() <= 1u64 { s.pane_axis = 1u8 }
             split_pane(mut s)
         },
         .ClosePane(pi) => {
@@ -469,14 +478,18 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                         for tj in 0..s.panes[pj].tabs.len() { save_tab(mut s, pj, tj) }
                     }
                     let np: Vec<Pane> = []
-                    for grp in w.panes {
+                    for gi in 0..w.panes.len() {
+                        let grp = w.panes[gi].clone()
                         let tabs: Vec<Tab> = []
-                        for t in grp {
-                            if amethyst.tab_for(s, t.clone()) is .Some(tab) { tabs.push(tab) }
+                        for tj in 0..grp.len() {
+                            if amethyst.tab_for(s, grp[tj].clone()) is .Some(tab) {
+                                let cur = if gi < w.cursors.len() && tj < w.cursors[gi].len() { w.cursors[gi][tj] } else { 0u64 }
+                                tab.cursor = if cur > tab.text.len() { tab.text.len() } else { cur }
+                                tabs.push(tab)
+                            }
                         }
-                        let act = if tabs.len() > 0u64 { 0u64 } else { 0u64 }
                         let vw = if tabs.len() > 0u64 { tabs[0u64].view } else { ViewKind.Note }
-                        np.push(Pane { tabs, active: act, view: vw })
+                        np.push(Pane { tabs, active: 0u64, view: vw })
                     }
                     if np.len() == 0u64 { np.push(Pane { tabs: [], active: 0u64, view: .Note }) }
                     s.panes = np
@@ -491,6 +504,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     s.mode = if w.mode == 1u8 { .Source } else if w.mode == 2u8 { .Split } else { .Preview }
                     s.sidebar = w.sidebar
                     s.right = w.right
+                    s.pane_axis = w.axis
                     s.overlay = .None
                     save_ui_state(s)
                     s.status = "Opened workspace ${w.name}"
@@ -502,15 +516,18 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .SaveWorkspace => {
             let name = if s.workspace_name.trim().len() == 0u64 { "Layout".clone() } else { s.workspace_name.trim().clone() }
             let panes: Vec<Vec<str>> = []
+            let cursors: Vec<Vec<u64>> = []
             for pn in s.panes {
                 let grp: Vec<str> = []
-                for t in pn.tabs { grp.push(t.path.clone()) }
+                let cur: Vec<u64> = []
+                for t in pn.tabs { grp.push(t.path.clone()); cur.push(t.cursor) }
                 panes.push(grp)
+                cursors.push(cur)
             }
             let m: u8 = match s.mode { .Preview => 0u8, .Source => 1u8, .Split => 2u8 }
             let api = active_pane(s)
             let pact = if s.panes.len() > 0u64 { s.panes[api].active } else { 0u64 }
-            let w = amethyst.features.Workspace { name: name.clone(), panes, active_pane: api, active_tab: pact, mode: m, sidebar: s.sidebar, right: s.right }
+            let w = amethyst.features.Workspace { name: name.clone(), panes, cursors, active_pane: api, active_tab: pact, mode: m, sidebar: s.sidebar, right: s.right, axis: s.pane_axis }
             let _ = amethyst.features.save_workspace(w)
             s.workspaces = amethyst.features.load_workspaces()
             s.overlay = .None
@@ -816,14 +833,27 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
                     draw_pane(s, 0u64, mut v, p, center_w, false)
                 } else {
                     let np = s.panes.len()
-                    let pw = center_w / np.to_f32()
-                    v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
-                        for pi in 0..np {
-                            v.col("pane-${pi}", ui.Box { h: .Fill, w: .Fixed(pw) }, |mut v| {
-                                draw_pane(s, pi, mut v, p, pw - 10.0, true)
-                            })
-                        }
-                    })
+                    if s.pane_axis == 1u8 {
+                        let ch0 = vp.h - 63.0
+                        let ch = if ch0 < 200.0 { 200.0 } else { ch0 }
+                        let ph = ch / np.to_f32()
+                        v.col("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
+                            for pi in 0..np {
+                                v.row("pane-${pi}", ui.Box { h: .Fixed(ph), w: .Fill }, |mut v| {
+                                    draw_pane(s, pi, mut v, p, center_w - 10.0, true)
+                                })
+                            }
+                        })
+                    } else {
+                        let pw = center_w / np.to_f32()
+                        v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
+                            for pi in 0..np {
+                                v.col("pane-${pi}", ui.Box { h: .Fill, w: .Fixed(pw) }, |mut v| {
+                                    draw_pane(s, pi, mut v, p, pw - 10.0, true)
+                                })
+                            }
+                        })
+                    }
                 }
             })
             if s.right && s.ready && s.overlay == .None { draw_right(s, mut v, p) }

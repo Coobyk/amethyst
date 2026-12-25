@@ -48,12 +48,14 @@ telemetry.
   and `{{time}}` substitution.
 - **Bookmarks** — bookmark/unbookmark the current note from the toolbar; bookmarks appear in the
   right sidebar and persist in `~/.config/amethyst/bookmarks.conf`.
-- **Split panes & workspace layouts** — split the workspace into multiple side-by-side panes with
-  their own tabs; save and restore named layouts (including panes, tabs, mode and sidebars).
+- **Split panes & workspace layouts** — split the workspace into side-by-side or stacked panes with
+  their own tabs; save and restore named layouts (panes, tabs, active tab, cursor positions, mode
+  and sidebars).
 - **Version history (git)** — each save snapshots the vault in git; the history panel lists a note's
   commits and can restore any version.
-- **Audio / video / image attachments** — `![[clip.mp3]]` and `![](...)` embeds render as media
-  cards with the matching icon and open in the system player via `xdg-open`.
+- **Inline images & media attachments** — image embeds (`![[pic.png]]`, `![alt](path)`) are
+  decoded and rasterized inline on the canvas; audio/video embeds render as media cards that open
+  in the system player via `xdg-open`.
 - **Import** — copy an Obsidian vault or Markdown folder (notes, canvases, attachments) into a new
   vault. Obsidian's `.obsidian/` internals are skipped.
 - **Offline by default** — no HTTP dependency, no analytics, no telemetry, no network code.

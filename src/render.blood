@@ -261,19 +261,47 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                         .Media => {
                             let kind_icon = if b.lang == "audio" { "music" } else if b.lang == "video" { "video" } else if b.lang == "image" { "image" } else { "file" }
                             let mname = amethyst.util.basename(b.text.clone())
-                            let ms = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(12.0), animate: true })
-                            v.col("b${bi}", ui.Box { gap: 6.0, style: ms }, |mut v| {
-                                v.on_click(.OpenAttachment(b.text.clone()))
-                                v.row("mrow", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
-                                    v.canvas_static("mico", ui.Size { w: 26.0, h: 26.0 }, |mut c: ui.canvas.Ctx| {
-                                        amethyst.icons.draw_icon(mut c, kind_icon, 0.0, 0.0, 26.0, p.accent)
+                            if b.lang == "image" && s.thumbs.lookup(b.text.clone()) is .Some(th) {
+                                let max_w = if content_w - 70.0 < 480.0 { content_w - 70.0 } else { 480.0 }
+                                let cw0 = max_w / th.w.to_f32()
+                                let cw = if cw0 * th.h.to_f32() > 440.0 { 440.0 / th.h.to_f32() } else { cw0 }
+                                let disp_w = cw * th.w.to_f32()
+                                let cells = th.cells.clone()
+                                let cols = th.w
+                                let rows = th.h
+                                let cap = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(8.0) })
+                                v.col("b${bi}", ui.Box { gap: 6.0, style: cap }, |mut v| {
+                                    v.col("imgwrap", ui.Box { gap: 0.0, w: .Fixed(disp_w) }, |mut v| {
+                                        for gy in 0..rows {
+                                            v.canvas_static("ir${gy}", ui.Size { w: disp_w, h: cw }, |mut c: ui.canvas.Ctx| {
+                                                for gx in 0..cols {
+                                                    let cell = cells[gy * cols + gx]
+                                                    let col = amethyst.thumb.cell_color(cell)
+                                                    let x0 = gx.to_f32() * cw
+                                                    let x1 = x0 + cw
+                                                    c.tri_solid(ui.canvas.Pt.new(x0, 0.0), ui.canvas.Pt.new(x1, 0.0), ui.canvas.Pt.new(x1, cw), col, 0u32)
+                                                    c.tri_solid(ui.canvas.Pt.new(x0, 0.0), ui.canvas.Pt.new(x1, cw), ui.canvas.Pt.new(x0, cw), col, 0u32)
+                                                }
+                                            })
+                                        }
                                     })
-                                    v.col("mcol", ui.Box { gap: 1.0 }, |mut v| {
-                                        v.text("mname", mname.clone(), v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.MEDIUM) }))
-                                        v.text("mtype", "${b.lang} attachment · click to open", muted_st)
+                                    v.text("icap", "${mname} · ${cols}×${rows}", muted_st)
+                                })
+                            } else {
+                                let ms = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(12.0), animate: true })
+                                v.col("b${bi}", ui.Box { gap: 6.0, style: ms }, |mut v| {
+                                    v.on_click(.OpenAttachment(b.text.clone()))
+                                    v.row("mrow", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
+                                        v.canvas_static("mico", ui.Size { w: 26.0, h: 26.0 }, |mut c: ui.canvas.Ctx| {
+                                            amethyst.icons.draw_icon(mut c, kind_icon, 0.0, 0.0, 26.0, p.accent)
+                                        })
+                                        v.col("mcol", ui.Box { gap: 1.0 }, |mut v| {
+                                            v.text("mname", mname.clone(), v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.MEDIUM) }))
+                                            v.text("mtype", "${b.lang} attachment · click to open", muted_st)
+                                        })
                                     })
                                 })
-                            })
+                            }
                         },
                         .Table => {
                             let ts = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.CODE) })
