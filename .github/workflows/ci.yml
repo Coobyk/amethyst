@@ -139,12 +139,13 @@ jobs:
             if (-not (Test-Path $iscc)) { $iscc = Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe' }
           } else { $iscc = 'iscc' }
           & $iscc packaging\windows\amethyst.iss
+          Copy-Item dist\amethyst-windows-x86_64-setup.exe .\amethyst-windows-x86_64-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: amethyst-windows-x86_64
           path: |
             amethyst.exe
-            dist/amethyst-windows-x86_64-setup.exe
+            amethyst-windows-x86_64-setup.exe
 
   android:
     name: Android arm64 APK
