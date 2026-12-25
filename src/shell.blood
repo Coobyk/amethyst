@@ -622,8 +622,9 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     tiny_icon(mut v, "sy-ic", "refresh", p.accent, 18.0)
                     v.text("sy-title", "Sync vault", title_st)
                 })
-                v.text("sy-hint", "Two-way sync with an Amethyst server over your tailnet, e.g. http://100.64.0.1:8737. Newest file wins.", hint_st)
+                v.text("sy-hint", "Two-way git-versioned sync with an Amethyst server over your tailnet, e.g. http://100.64.0.1:8737. Newest file wins; attachments included.", hint_st)
                 v.field("sy-url", "Server URL", s.sync_url, fspec, |move x| .SetSyncUrl(x))
+                v.field("sy-token", "Shared token (optional)", s.sync_token, fspec, |move x| .SetSyncToken(x))
                 v.row("sy-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
                     action_button(mut v, "sy-go", "Sync now", p, true, .SyncNow)
                     action_button(mut v, "sy-cancel", "Close", p, false, .CloseOverlay)

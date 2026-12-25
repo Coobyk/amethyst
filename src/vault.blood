@@ -6,6 +6,8 @@ pub struct Config {
     pub last_note: str
     pub mode: u8
     pub sidebar: bool
+    pub sync_url: str
+    pub sync_token: str
 }
 
 pub fn home_dir() -> str needs { std.sys.Env } {
@@ -94,7 +96,7 @@ pub fn config_dir() -> str needs { std.sys.Env } {
 }
 
 pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
-    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true }
+    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sync_url: "", sync_token: "" }
     let path = "${config_dir()}/config.conf"
     let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     if text.len() == 0u64 { return c }
@@ -105,6 +107,8 @@ pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
         else if t.starts_with("last_note=") { c.last_note = t[10..].clone() }
         else if t.starts_with("mode=") { c.mode = (try { std.num.parse_u64(t[5..])? } catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }).to_u8() }
         else if t.starts_with("sidebar=") { c.sidebar = t[8..] == "1" }
+        else if t.starts_with("sync_url=") { c.sync_url = t[9..].clone() }
+        else if t.starts_with("sync_token=") { c.sync_token = t[11..].clone() }
     }
     c
 }
@@ -112,7 +116,7 @@ pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
 pub fn save_config(c: Config) -> bool needs { std.sys.Env, std.sys.Fs } {
     let path = "${config_dir()}/config.conf"
     if !mkdir(config_dir()) { return false }
-    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\n"
+    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\nsync_url=${c.sync_url}\nsync_token=${c.sync_token}\n"
     try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
 }
 
@@ -134,6 +138,25 @@ pub fn scan_dirs(root: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
     if root.len() == 0u64 { return out }
     walk_dirs(root, "", mut out)
+    out.sort_by { a, b => std.Ord.cmp(a, b) }
+    out
+}
+
+fn walk_all(root: str, prefix: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let dir = if prefix.len() == 0u64 { root.clone() } else { "${root}/${prefix}" }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        if e.name == "node_modules" || e.name == "target" { continue }
+        let rel = if prefix.len() == 0u64 { e.name.clone() } else { "${prefix}/${e.name}" }
+        if e.kind is .Dir { walk_all(root, rel, mut out) } else if e.kind is .File { out.push(rel) }
+    }
+}
+
+pub fn scan_all(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if root.len() == 0u64 { return out }
+    walk_all(root, "", mut out)
     out.sort_by { a, b => std.Ord.cmp(a, b) }
     out
 }

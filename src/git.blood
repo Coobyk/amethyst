@@ -78,3 +78,17 @@ pub fn show_file(vault: str, hash: str, rel: str) -> str needs { std.sys.Process
 pub fn recent_log(vault: str) -> Vec<Commit> needs { std.sys.Process } {
     log_for(vault, ".".clone())
 }
+
+pub fn has_remote(vault: str) -> bool needs { std.sys.Process } {
+    let out = git_out(vault, ["remote".clone()])
+    out.trim().len() > 0u64
+}
+
+pub fn pull_rebase(vault: str) -> bool needs { std.sys.Process } {
+    let args = with_identity(["pull".clone(), "--rebase".clone(), "--autostash".clone()])
+    git_ok(vault, args)
+}
+
+pub fn push_remote(vault: str) -> bool needs { std.sys.Process } {
+    git_ok(vault, ["push".clone()])
+}

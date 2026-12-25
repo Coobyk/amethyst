@@ -103,6 +103,7 @@ pub enum Msg {
     CreateFolderSubmit
     SyncOpen
     SetSyncUrl(str)
+    SetSyncToken(str)
     SyncNow
 }
 
@@ -156,6 +157,7 @@ pub struct App {
     pub rename_name: str
     pub folder_name: str
     pub sync_url: str
+    pub sync_token: str
     pub sync_status: str
 }
 
@@ -210,6 +212,7 @@ pub fn fresh_app() -> App {
         rename_name: ""
         folder_name: ""
         sync_url: ""
+        sync_token: ""
         sync_status: ""
     }
 }
@@ -220,6 +223,8 @@ pub fn boot() -> App needs { std.sys.Env, std.sys.Fs } {
     app.mode = if cfg.mode == 1u8 { EditMode.Source } else if cfg.mode == 2u8 { EditMode.Split } else { EditMode.Preview }
     app.dark = cfg.theme_dark
     app.sidebar = cfg.sidebar
+    app.sync_url = cfg.sync_url.clone()
+    app.sync_token = cfg.sync_token.clone()
     app.vault = cfg.vault.clone()
     app.vault_input = cfg.vault.clone()
     let home = amethyst.vault.home_dir()
@@ -500,6 +505,6 @@ pub fn cycle_mode(mut s: App) needs { std.sys.Env, std.sys.Fs } {
 pub fn save_ui_state(s: App) needs { std.sys.Env, std.sys.Fs } {
     let last = current_tab(s) ?? ""
     let m: u8 = match s.mode { .Preview => 0u8, .Source => 1u8, .Split => 2u8 }
-    let cfg = amethyst.vault.Config { vault: s.vault.clone(), theme_dark: s.dark, last_note: last, mode: m, sidebar: s.sidebar }
+    let cfg = amethyst.vault.Config { vault: s.vault.clone(), theme_dark: s.dark, last_note: last, mode: m, sidebar: s.sidebar, sync_url: s.sync_url.clone(), sync_token: s.sync_token.clone() }
     let _ = amethyst.vault.save_config(cfg)
 }

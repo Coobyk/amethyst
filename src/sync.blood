@@ -1,6 +1,8 @@
 namespace amethyst.sync
 
-@derive(std.Json) pub struct Empty {}
+@derive(std.Json) pub struct ManifestReq {
+    pub token: str
+}
 
 @derive(std.Json) pub struct FileInfo {
     pub path: str
@@ -13,27 +15,40 @@ namespace amethyst.sync
     pub files: Vec<FileInfo>
 }
 
-@derive(std.Json) pub struct FileRequest {
+@derive(std.Json) pub struct FileReq {
     pub path: str
+    pub token: str
 }
 
 @derive(std.Json) pub struct FilePayload {
     pub path: str
-    pub content: str
+    pub content: Vec<u8>
+    pub token: str
 }
 
 @derive(std.Json) pub struct PutResponse {
     pub ok: bool
 }
 
+pub struct Unauthorized {}
+
+impl http.Status for Unauthorized {
+    fn status(_e: Unauthorized) -> u16 { 401u16 }
+}
+
 @overflow(wrap)
-pub fn hash_text(s: str) -> u64 {
+pub fn hash_bytes(bs: [u8]) -> u64 {
     let h = 1469598103934665603u64
-    let bs: [u8] = s
     for b in bs {
         h = (h ^ b.to_u64()) * 1099511628211u64
     }
     h
+}
+
+@overflow(wrap)
+pub fn hash_text(s: str) -> u64 {
+    let bs: [u8] = s
+    hash_bytes(bs)
 }
 
 pub fn local_mtime(path: str) -> i64 needs { std.sys.Fs } {
@@ -49,47 +64,60 @@ fn safe_rel(p: str) -> bool {
     true
 }
 
+fn token_ok(token: str) -> bool needs { std.sys.Env } {
+    let want = std.sys.Env.var("AMETHYST_SYNC_TOKEN") ?? ""
+    if want.len() == 0u64 { return true }
+    token == want
+}
+
 @derive(http.Api)
 pub service SyncApi {
     @http.post(path: "/manifest")
     @http.body(req)
-    fn manifest(req: Empty) -> SyncManifest
+    fn manifest(req: ManifestReq) -> SyncManifest fails { Unauthorized }
 
     @http.post(path: "/get")
     @http.body(req)
-    fn get(req: FileRequest) -> FilePayload fails { std.NotFound }
+    fn get(req: FileReq) -> FilePayload fails { Unauthorized, std.NotFound }
 
     @http.post(path: "/put")
     @http.body(req)
-    fn put(req: FilePayload) -> PutResponse
+    fn put(req: FilePayload) -> PutResponse fails { Unauthorized }
 }
 
-pub layer SyncVault: SyncApi needs { std.sys.Env, std.sys.Fs } {
-    fn manifest(_req: Empty) -> SyncManifest {
+pub layer SyncVault: SyncApi needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    fn manifest(req: ManifestReq) -> SyncManifest fails { Unauthorized } {
+        if !amethyst.sync.token_ok(req.token) { fail Unauthorized {} }
         let r = std.sys.Env.var("AMETHYST_SYNC_VAULT") ?? "."
         let out: Vec<FileInfo> = []
-        let files = amethyst.vault.scan(r)
-        for p in files {
-            let text = amethyst.vault.read(r, p.clone())
+        for p in amethyst.vault.scan_all(r.clone()) {
             let abs = "${r}/${p}"
-            out.push(FileInfo { path: p.clone(), hash: amethyst.sync.hash_text(text.clone()), len: text.len(), mtime: amethyst.sync.local_mtime(abs) })
+            let bytes = try { std.sys.Fs.read(abs.clone())? } catch { std.sys.IoError { .. } => [] }
+            out.push(FileInfo { path: p.clone(), hash: amethyst.sync.hash_bytes(bytes.clone()), len: bytes.len(), mtime: amethyst.sync.local_mtime(abs) })
         }
         SyncManifest { files: out }
     }
 
-    fn get(req: FileRequest) -> FilePayload fails { std.NotFound } {
+    fn get(req: FileReq) -> FilePayload fails { Unauthorized, std.NotFound } {
+        if !amethyst.sync.token_ok(req.token) { fail Unauthorized {} }
         if !amethyst.sync.safe_rel(req.path.clone()) { fail std.NotFound {} }
         let r = std.sys.Env.var("AMETHYST_SYNC_VAULT") ?? "."
         let abs = "${r}/${req.path}"
-        if !amethyst.vault.exists(abs) { fail std.NotFound {} }
-        let text = amethyst.vault.read(r, req.path.clone())
-        FilePayload { path: req.path.clone(), content: text }
+        if !amethyst.vault.exists(abs.clone()) { fail std.NotFound {} }
+        let bytes = try { std.sys.Fs.read(abs)? } catch { std.sys.IoError { .. } => fail std.NotFound {} }
+        FilePayload { path: req.path.clone(), content: bytes, token: req.token.clone() }
     }
 
-    fn put(req: FilePayload) -> PutResponse {
+    fn put(req: FilePayload) -> PutResponse fails { Unauthorized } {
+        if !amethyst.sync.token_ok(req.token) { fail Unauthorized {} }
         if !amethyst.sync.safe_rel(req.path.clone()) { return PutResponse { ok: false } }
         let r = std.sys.Env.var("AMETHYST_SYNC_VAULT") ?? "."
-        let ok = amethyst.vault.write(r, req.path.clone(), req.content.clone())
+        let abs = "${r}/${req.path}"
+        let ok = try { std.sys.Fs.write(abs.clone(), req.content.clone())?; true } catch { std.sys.IoError { .. } => false }
+        if ok {
+            let _ = amethyst.git.ensure_repo(r)
+            let _ = amethyst.git.commit_all(r, "Sync: received ${req.path}")
+        }
         PutResponse { ok }
     }
 }
@@ -101,85 +129,88 @@ pub struct SyncResult {
     pub error: str
 }
 
-pub fn client_manifest(base: str) -> Option<SyncManifest> needs { http.Client } {
-    let req = http.ClientRequest.post("${base}/manifest").with_json(Empty {}).with_timeout(http.ClientTimeout { total_ms: 15000u64 })
+pub fn client_manifest(base: str, token: str) -> Option<SyncManifest> needs { http.Client } {
+    let req = http.ClientRequest.post("${base}/manifest").with_json(ManifestReq { token: token.clone() }).with_timeout(http.ClientTimeout { total_ms: 15000u64 })
     try { .Some(http.Client.execute(req)?.filter_status_ok()?.json<SyncManifest>()?) } catch { _ => .None }
 }
 
-pub fn client_get(base: str, path: str) -> Option<FilePayload> needs { http.Client } {
-    let req = http.ClientRequest.post("${base}/get").with_json(FileRequest { path: path.clone() }).with_timeout(http.ClientTimeout { total_ms: 15000u64 })
+pub fn client_get(base: str, path: str, token: str) -> Option<FilePayload> needs { http.Client } {
+    let req = http.ClientRequest.post("${base}/get").with_json(FileReq { path: path.clone(), token: token.clone() }).with_timeout(http.ClientTimeout { total_ms: 15000u64 })
     try { .Some(http.Client.execute(req)?.filter_status_ok()?.json<FilePayload>()?) } catch { _ => .None }
 }
 
-pub fn client_put(base: str, path: str, content: str) -> bool needs { http.Client } {
-    let req = http.ClientRequest.post("${base}/put").with_json(FilePayload { path: path.clone(), content: content.clone() }).with_timeout(http.ClientTimeout { total_ms: 15000u64 })
+pub fn client_put(base: str, path: str, bytes: Vec<u8>, token: str) -> bool needs { http.Client } {
+    let req = http.ClientRequest.post("${base}/put").with_json(FilePayload { path: path.clone(), content: bytes.clone(), token: token.clone() }).with_timeout(http.ClientTimeout { total_ms: 20000u64 })
     let ok = try { let _ = http.Client.execute(req)?.filter_status_ok()?; true } catch { _ => false }
     ok
 }
 
-pub fn run_sync(mut s: amethyst.App, base_url: str) -> SyncResult needs { std.sys.Env, std.sys.Fs, http.Client } {
+fn read_or_empty(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+}
+
+pub fn run_sync(mut s: amethyst.App, base_url: str, token: str) -> SyncResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
     let base = base_url.trim().clone()
     while base.ends_with("/") { base = base[..base.len() - 1u64].clone() }
     if base.len() == 0u64 { return SyncResult { ok: false, pulled: 0u64, pushed: 0u64, error: "No sync server URL".clone() } }
-    let remote = match client_manifest(base.clone()) {
+    let remote = match client_manifest(base.clone(), token.clone()) {
         .Some(m) => m
-        .None => return SyncResult { ok: false, pulled: 0u64, pushed: 0u64, error: "Could not reach the sync server".clone() }
+        .None => return SyncResult { ok: false, pulled: 0u64, pushed: 0u64, error: "Could not reach the sync server (or token rejected)".clone() }
     }
+    let _ = amethyst.git.ensure_repo(s.vault)
+    let _ = amethyst.git.commit_all(s.vault, "Sync: pre-sync local snapshot")
     let pulled = 0u64
     let pushed = 0u64
-    let pulled_paths = Map.new<str, bool>()
     let processed = Set.new<str>()
     for f in remote.files {
         let rp = f.path.clone()
         processed.insert(rp.clone())
-        let local_text = s.contents.lookup(rp.clone())
-        if local_text is .None {
-            if client_get(base.clone(), rp.clone()) is .Some(fp) {
-                let _ = amethyst.vault.write(s.vault, rp.clone(), fp.content.clone())
-                s.contents.insert(rp.clone(), fp.content.clone())
-                pulled_paths.insert(rp.clone(), true)
-                pulled += 1u64
+        let abs = "${s.vault}/${rp}"
+        if !amethyst.vault.exists(abs.clone()) {
+            if client_get(base.clone(), rp.clone(), token.clone()) is .Some(fp) {
+                let ok = try { std.sys.Fs.write(abs, fp.content)?; true } catch { std.sys.IoError { .. } => false }
+                if ok { pulled += 1u64 }
             }
         } else {
-            let lt = local_text ?? ""
-            if hash_text(lt.clone()) != f.hash {
-                let lm = local_mtime("${s.vault}/${rp}")
+            let lbytes = read_or_empty(abs.clone())
+            if amethyst.sync.hash_bytes(lbytes.clone()) != f.hash {
+                let lm = amethyst.sync.local_mtime(abs.clone())
                 if f.mtime > lm {
-                    if client_get(base.clone(), rp.clone()) is .Some(fp) {
-                        let _ = amethyst.vault.write(s.vault, rp.clone(), fp.content.clone())
-                        s.contents.insert(rp.clone(), fp.content.clone())
-                        pulled_paths.insert(rp.clone(), true)
-                        pulled += 1u64
+                    if client_get(base.clone(), rp.clone(), token.clone()) is .Some(fp) {
+                        let ok = try { std.sys.Fs.write(abs, fp.content)?; true } catch { std.sys.IoError { .. } => false }
+                        if ok { pulled += 1u64 }
                     }
                 } else {
-                    if client_put(base.clone(), rp.clone(), lt.clone()) { pushed += 1u64 }
+                    if client_put(base.clone(), rp.clone(), lbytes, token.clone()) { pushed += 1u64 }
                 }
             }
         }
     }
-    let local_list = s.files.clone()
-    for p in local_list {
+    for p in amethyst.vault.scan_all(s.vault) {
         if processed.contains(p.clone()) { continue }
-        let text = s.contents.lookup(p.clone()) ?? ""
-        if client_put(base.clone(), p.clone(), text) { pushed += 1u64 }
+        let bytes = read_or_empty("${s.vault}/${p}")
+        if client_put(base.clone(), p.clone(), bytes, token.clone()) { pushed += 1u64 }
     }
-    // apply pulled text to open tabs
-    for pi in 0..s.panes.len() {
-        for ti in 0..s.panes[pi].tabs.len() {
-            let p = s.panes[pi].tabs[ti].path.clone()
-            if pulled_paths.contains(p.clone()) {
-                let nt = s.contents.lookup(p.clone()) ?? ""
+    if pulled > 0u64 {
+        s.files = amethyst.vault.scan(s.vault)
+        s.folders = amethyst.vault.scan_dirs(s.vault)
+        for p in s.files { s.contents.insert(p.clone(), amethyst.vault.read(s.vault, p)) }
+        amethyst.rebuild_index(mut s)
+        amethyst.scan_all_thumbs(mut s)
+        for pi in 0..s.panes.len() {
+            for ti in 0..s.panes[pi].tabs.len() {
+                let p = s.panes[pi].tabs[ti].path.clone()
+                let nt = s.contents.lookup(p.clone()) ?? s.panes[pi].tabs[ti].text.clone()
                 s.panes[pi].tabs[ti].text = nt
                 if s.panes[pi].tabs[ti].cursor > s.panes[pi].tabs[ti].text.len() { s.panes[pi].tabs[ti].cursor = s.panes[pi].tabs[ti].text.len() }
                 s.panes[pi].tabs[ti].dirty = false
             }
         }
     }
-    if pulled > 0u64 || pulled_paths.len() > 0u64 {
-        s.files = amethyst.vault.scan(s.vault)
-        s.folders = amethyst.vault.scan_dirs(s.vault)
-        amethyst.rebuild_index(mut s)
-        amethyst.scan_all_thumbs(mut s)
+    let _ = amethyst.git.commit_all(s.vault, "Sync: pulled ${pulled}, pushed ${pushed}")
+    if amethyst.git.has_remote(s.vault) {
+        let _ = amethyst.git.pull_rebase(s.vault)
+        let _ = amethyst.git.push_remote(s.vault)
     }
     SyncResult { ok: true, pulled, pushed, error: "".clone() }
 }

@@ -57,6 +57,13 @@ telemetry.
   and sidebars).
 - **Version history (git)** — each save snapshots the vault in git; the history panel lists a note's
   commits and can restore any version.
+- **Self-hosted tailnet sync** — run
+  `AMETHYST_SYNC_VAULT=/path/to/vault AMETHYST_SYNC_PORT=8737 AMETHYST_SYNC_TOKEN=secret amethyst serve`
+  on one machine, then open the ribbon refresh icon → **Sync**, enter `http://<tailnet-ip>:8737`
+  and the shared token. Two-way sync covers notes, canvases **and attachments**; newer files win
+  conflicts. Sync is wrapped in git commits (`Sync: pre-sync local snapshot`, `Sync: pulled N, pushed M`,
+  `Sync: received <file>` on the server), and if the vault repo has a git remote it runs
+  `git pull --rebase --autostash` + `git push` afterwards. Plain HTTP — keep it on your tailnet.
 - **Inline images & media attachments** — image embeds (`![[pic.png]]`, `![alt](path)`) are
   decoded and rasterized inline on the canvas; audio embeds (`![[clip.mp3]]`) render as media cards
   with **Play/Stop** controls that play in-app through `ffmpeg`'s ALSA output; video embeds open
