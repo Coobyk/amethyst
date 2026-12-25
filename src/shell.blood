@@ -615,9 +615,10 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR) })
     let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
+    let fit_w = if width > 760.0 { 560.0 } else if width > 200.0 { width - 80.0 } else { 200.0 }
     if s.overlay is .Sync {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("sync-card", ui.Box { style: card, w: .Fixed(560.0), gap: 10.0 }, |mut v| {
+            v.col("sync-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.row("sy-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "sy-ic", "refresh", p.accent, 18.0)
                     v.text("sy-title", "Sync vault", title_st)
@@ -638,7 +639,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Rename {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("ren-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+            v.col("ren-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("rn-title", "Rename note", title_st)
                 v.field("rn-name", "New name", s.rename_name, fspec, |move x| .SetRenameName(x))
                 v.row("rn-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
@@ -651,7 +652,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Delete {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("del-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+            v.col("del-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("del-title", "Delete note", title_st)
                 v.text("del-text", "Delete ${s.rename_name}? This permanently removes the file.", hint_st)
                 v.row("del-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
@@ -664,7 +665,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .NewFolder {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("nf-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+            v.col("nf-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("nf-title", "New folder", title_st)
                 v.field("nf-name", "Folder path (e.g. Projects/2026)", s.folder_name, fspec, |move x| .SetFolderInput(x))
                 v.row("nf-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
@@ -677,7 +678,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Property {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("prop-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+            v.col("prop-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("pr-title", if s.prop_key.len() > 0u64 { "Edit property" } else { "Add property" }, title_st)
                 v.field("pr-key", "Key", s.prop_key, fspec, |move x| .SetPropKey(x))
                 v.field("pr-val", "Value", s.prop_value, fspec, |move x| .SetPropValue(x))
@@ -694,7 +695,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Welcome {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("welcome-card", ui.Box { style: card, w: .Fixed(560.0), gap: 12.0 }, |mut v| {
+            v.col("welcome-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 12.0 }, |mut v| {
                 v.row("w-head", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "w-gem", "gem", p.accent, 32.0)
                     v.text("w-title", "Amethyst", title_st)
@@ -714,7 +715,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Import {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("import-card", ui.Box { style: card, w: .Fixed(560.0), gap: 10.0 }, |mut v| {
+            v.col("import-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.row("i-head", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "i-ic", "download", p.accent, 18.0)
                     v.text("i-title", "Import vault", title_st)
@@ -737,7 +738,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         let is_canvas = s.overlay is .NewCanvas
         let heading = if is_canvas { "New canvas" } else { "New note" }
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("new-card", ui.Box { style: card, w: .Fixed(520.0), gap: 10.0 }, |mut v| {
+            v.col("new-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("n-title", heading, title_st)
                 v.field("n-name", "Name", s.new_name, fspec, |move x| .SetNewName(x))
                 v.field("n-folder", "Folder (optional)", s.new_folder, fspec, |move x| .SetNewFolder(x))
@@ -790,7 +791,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     if s.overlay is .Template {
         let row_sel = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0), animate: true })
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("tpl-card", ui.Box { style: card, w: .Fixed(560.0), gap: 8.0 }, |mut v| {
+            v.col("tpl-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("tpl-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "tpl-ic", "template", p.accent, 17.0)
                     v.text("tpl-t", "Insert template", title_st)
@@ -818,7 +819,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .History {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("hist-card", ui.Box { style: card, w: .Fixed(640.0), gap: 8.0 }, |mut v| {
+            v.col("hist-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("hist-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "hist-ic", "history", p.accent, 17.0)
                     v.text("hist-t", "Version history", title_st)
@@ -847,7 +848,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Workspace {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("ws-card", ui.Box { style: card, w: .Fixed(560.0), gap: 8.0 }, |mut v| {
+            v.col("ws-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("ws-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "ws-ic", "workspace", p.accent, 17.0)
                     v.text("ws-t", "Workspace layouts", title_st)
@@ -885,7 +886,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     if s.overlay is .Palette {
         let row_sel = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 5.0, pad: ui.Insets.xy(10.0, 6.0), animate: true })
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
-            v.col("pal-card", ui.Box { style: card, w: .Fixed(500.0), gap: 8.0 }, |mut v| {
+            v.col("pal-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("pal-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "pal-ic", "command", p.accent, 17.0)
                     v.text("pal-t", "Command palette", title_st)

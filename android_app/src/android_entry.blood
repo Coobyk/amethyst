@@ -1,0 +1,102 @@
+namespace amethyst_android
+
+extern service AndroidHost {
+    fn home() -> std.ffi.CStr = "amethyst_android_home"
+    fn prepare() = "amethyst_android_prepare"
+}
+
+pub struct AndroidState {
+    pub app: amethyst.App
+    pub surface: ui.android.Surface<amethyst.Msg>
+    pub fonts_ready: bool
+}
+
+priv fn draw_app(s: amethyst.App, mut v: ui.View<amethyst.Msg>) {
+    amethyst.root_draw(s, mut v)
+}
+
+priv fn on_app(mut s: amethyst.App, move msg: amethyst.Msg, move cmds: ui.Cmds<amethyst.Msg>) -> ui.Cmds<amethyst.Msg> needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
+    amethyst.handle_cmds(mut s, move msg, move cmds)
+}
+
+priv fn install_fonts(handle: u64) needs { ui.WindowHost } {
+    let _ = ui.android.font(handle, amethyst.fonts.REGULAR, "fonts/Geist-Regular.ttf", 0u16, false)
+    let _ = ui.android.font(handle, amethyst.fonts.MEDIUM, "fonts/Geist-Medium.ttf", 0u16, false)
+    let _ = ui.android.font(handle, amethyst.fonts.SEMIBOLD, "fonts/Geist-SemiBold.ttf", 0u16, false)
+    let _ = ui.android.font(handle, amethyst.fonts.BOLD, "fonts/Geist-Bold.ttf", 0u16, false)
+    let _ = ui.android.font(handle, amethyst.fonts.ITALIC, "fonts/Geist-Italic.ttf", 0u16, false)
+    let _ = ui.android.font(handle, amethyst.fonts.CODE, "fonts/JetBrainsMono-Regular.ttf", 0u16, false)
+    let _ = ui.android.font(handle, amethyst.fonts.CODE_BOLD, "fonts/JetBrainsMono-Bold.ttf", 0u16, false)
+    let _ = ui.android.font(handle, amethyst.fonts.MATH, "fonts/LatinModernMath-Regular.otf", 0u16, false)
+}
+
+priv fn android_home() -> str needs { AndroidHost } {
+    try { AndroidHost.home().to_str()? } catch { std.Malformed { .. } => "/data/local/tmp" }
+}
+
+@export("blood_android_open")
+pub fn blood_android_open(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.App, ui.WindowHost, AndroidHost } {
+        AndroidHost.prepare()
+        let home = android_home()
+        let vault = "${home}/AmethystVault"
+        let app = amethyst.boot()
+        if app.vault.len() == 0u64 || !amethyst.vault.exists(app.vault) {
+            app.vault = vault.clone()
+            app.vault_input = vault.clone()
+            let _ = amethyst.vault.mkdir(vault)
+            app.overlay = .None
+            amethyst.load_vault(mut app, "", vault)
+        }
+        app.right = false
+        app.sidebar = false
+        let theme = if app.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+        let state = AndroidState {
+            app: move app,
+            surface: ui.android.Surface.new<amethyst.Msg>(4096u64, theme),
+            fonts_ready: false,
+        }
+        std.hot.box_new<AndroidState>(move state)
+    }
+}
+
+@export("blood_android_close")
+pub fn blood_android_close(handle: u64) -> bool {
+    provide { std.sys.Host, ui.WindowHost } {
+        std.hot.try_box_drop<AndroidState>(handle)
+    }
+}
+
+@export("blood_android_event")
+pub fn blood_android_event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 {
+    let _ = reduce_motion
+    let _ = text
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.App, ui.WindowHost, AndroidHost } {
+        let state = std.hot.try_box_take<AndroidState>(handle) ?? return 0u32
+        if !state.fonts_ready {
+            install_fonts(handle)
+            state.fonts_ready = true
+        }
+        let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+        ui.android.route_with(mut state.surface.inner.window, mut state.app, ev, draw_app, on_app)
+        if kind == ui.engine.EV_TICK || ui.android.Surface.requests(state.surface, 0u32, false) != 0u32 {
+            state.surface.frame_with(state.app, handle, draw_app)
+        }
+        let req = ui.android.Surface.requests(state.surface, 0u32, false)
+        let leftover = std.hot.try_box_put<AndroidState>(handle, move state)
+        if leftover is .Some(_) { return 0u32 }
+        req
+    }
+}
+
+@export("blood_android_snapshot")
+pub fn blood_android_snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = handle
+    let _ = out
+    0u64
+}
+
+pub fn android_main() -> u8 {
+    0u8
+}

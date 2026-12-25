@@ -1,3 +1,8 @@
 .blood/
 amethyst
 *.o
+
+android_app/.blood/
+android_app/libapp.so
+android_app/*.apk
+android_app/*.idsig

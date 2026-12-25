@@ -162,6 +162,24 @@ backlinks, fuzzy search and full-text search, LaTeX/Typst math rendering, `.canv
 the graph/tag index, editor operations and cursor math, vault import, and headless UI smoke tests
 that render the preview/editor and exercise quick switcher, search and saving.
 
+## Android
+
+The Android port lives in the `android_app` workspace member (`blood` + `ui.android` NativeActivity
+host). It runs the same UI and vault engine as the desktop app in a single `libapp.so`, with fonts
+packaged as APK assets and the vault stored under the app's private `files/AmethystVault` folder.
+
+```sh
+# libapp.so for arm64-v8a (needs ANDROID_NDK_HOME pointing at NDK r27+)
+cd android_app
+blood build amethyst_android.android_main --emit cdylib --target android-arm64 -o libapp.so
+# package + sign a debug APK (needs Android build-tools 35, platform 35 and a JDK)
+./build_apk.sh
+adb install -r amethyst.apk
+```
+
+`build_apk.sh` runs `aapt2 link`, adds `lib/arm64-v8a/libapp.so`, zip-aligns and signs with the
+debug keystore. Only Linux/desktop tooling is used to build the APK.
+
 ## Credits
 
 - [Geist](https://vercel.com/font) by Vercel — SIL Open Font License 1.1

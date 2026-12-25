@@ -8,7 +8,7 @@ fn pane_root(s: App) -> ui.Id {
 }
 
 fn preview_focus_id(s: App) -> ui.Id {
-    pane_root(s).child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+    pane_root(s).child("note-pane").child("preview-row").child("preview-col").child("preview-scroll")
 }
 
 fn focus_id(s: App) -> ui.Id {
@@ -19,9 +19,9 @@ fn focus_id(s: App) -> ui.Id {
 fn editor_focus_id(s: App) -> ui.Id {
     let base = pane_root(s).child("note-pane")
     if s.mode is .Split {
-        return base.child("split").child("split-src").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+        return base.child("split").child("split-src").child("source-row").child("source-col").child("editor-scroll")
     }
-    base.child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+    base.child("source-row").child("source-col").child("editor-scroll")
 }
 
 fn refresh_overlay(mut s: App) {

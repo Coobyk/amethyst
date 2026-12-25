@@ -1,0 +1,1 @@
+Workspace { members: ["." , "android_app"], grants: [Grant { via: ["http", "tls"], caps: [.Fs] }, Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }, Grant { via: ["http", "schedule"], caps: [.Clock] }] }
