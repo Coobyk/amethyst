@@ -156,7 +156,7 @@ pub fn parse(src: str) -> Doc {
             }
         }
         if line.starts_with("```") {
-            let lang = line[3..].trim().clone()
+            let lang = if line.len() > 3u64 { line[3..].trim().clone() } else { "".clone() }
             let body = ""
             i += 1u64
             while i < n && !lines[i].trim().starts_with("```") {
@@ -169,10 +169,10 @@ pub fn parse(src: str) -> Doc {
             blocks.push(Block { kind, level: 0u64, text: body, lang, checked: false, rows: [] })
             continue
         }
-        if line.starts_with("$$") {
+        if line.starts_with("$$$$") {
             let body = ""
-            let first = line[2..].trim().clone()
-            if first.len() > 0u64 && first.ends_with("$$") {
+            let first = if line.len() > 2u64 { line[2..].trim().clone() } else { "".clone() }
+            if first.len() > 0u64 && first.ends_with("$$$$") {
                 let inner = first[..first.len() - 2u64].trim().clone()
                 blocks.push(Block { kind: .MathBlock, level: 0u64, text: inner, lang: "math", checked: false, rows: [] })
                 i += 1u64
@@ -180,7 +180,7 @@ pub fn parse(src: str) -> Doc {
             }
             if first.len() > 0u64 { body.push(first) }
             i += 1u64
-            while i < n && !lines[i].trim().ends_with("$$") {
+            while i < n && !lines[i].trim().ends_with("$$$$") {
                 if body.len() > 0u64 { body.push("\n") }
                 body.push(lines[i])
                 i += 1u64

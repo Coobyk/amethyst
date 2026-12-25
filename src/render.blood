@@ -351,7 +351,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     })
 }
 
-fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: str, line_h: f32, char_w: f32) -> ui.Reply<Msg> {
+fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: str, line_h: f32, char_w: f32, text_x: f32, dragging: bool) -> ui.Reply<Msg> {
     match e.kind {
         .Text { text: t } => .Send(.EditorText(t.clone())),
         .Key { key, .. } => {
@@ -372,9 +372,14 @@ fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: st
             }
         },
         .Down { .. } => {
-            let off = amethyst.editor.cursor_for_click(lines, e.x - 51.6, e.y, line_h, char_w, text)
+            let off = amethyst.editor.cursor_for_click(lines, e.x - text_x, e.y, line_h, char_w, text)
             .Send(.EditorClick(off))
         },
+        .Move => if dragging {
+            let off = amethyst.editor.cursor_for_click(lines, e.x - text_x, e.y, line_h, char_w, text)
+            .Send(.EditorDrag(off))
+        } else { .Pass },
+        .Up { .. } => if dragging { .Send(.EditorDragEnd) } else { .Pass },
         _ => .Pass
     }
 }
@@ -382,15 +387,22 @@ fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: st
 pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
     let p = amethyst.theme.th(s.dark)
     let font = ui.Font.sized(14.5, amethyst.fonts.CODE)
+    let num_font = ui.Font.sized(12.0, amethyst.fonts.CODE)
     let char_w = 8.6
     let line_h = 23.0
     let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
     let cols = cols_for(content_w - 96.0, char_w)
     let lines = amethyst.editor.visual_lines(tab.text, cols)
     let cur_line = amethyst.editor.line_index_for_cursor(lines, tab.cursor)
+    let text_x = v.measure_text("0000", num_font) + v.measure_text("  ", num_font)
+    let anc = if s.sel_anchor <= tab.text.len() { s.sel_anchor } else { tab.cursor }
+    let lo = if anc < tab.cursor { anc } else { tab.cursor }
+    let hi = if anc < tab.cursor { tab.cursor } else { anc }
     let base = v.style(ui.Style { color: .Some(p.text), font })
-    let num_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.CODE), pad: ui.Insets.xy(0.0, 1.0) })
+    let sel_st = v.style(ui.Style { bg: .Some(p.selection), color: .Some(p.text), font })
+    let num_st = v.style(ui.Style { color: .Some(p.muted), font: num_font, pad: ui.Insets.xy(0.0, 1.0) })
     let cur_st = v.style(ui.Style { color: .Some(p.accent), font })
+    let dragging = s.sel_drag
     v.row("source-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("sl", .Fill, .Fixed(1.0))
         v.col("source-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
@@ -399,7 +411,20 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                     for li in 0..lines.len() {
                         let span = lines[li]
                         let row_h = ui.Box { gap: 0.0, h: .Fixed(line_h) }
-                        if li == cur_line {
+                        let hs = if lo > span.start { lo } else { span.start }
+                        let he = if hi < span.end { hi } else { span.end }
+                        if he > hs {
+                            let before = tab.text[span.start..hs].clone()
+                            let mid = tab.text[hs..he].clone()
+                            let after = tab.text[he..span.end].clone()
+                            v.row_ix(li, row_h, |mut v| {
+                                v.text("n", amethyst.util.pad_left("${li + 1u64}", 4u64, " "), num_st)
+                                v.text("sp", "  ", num_st)
+                                if before.len() > 0u64 { v.text("pre", before.clone(), base) }
+                                v.text("sel", mid.clone(), sel_st)
+                                if after.len() > 0u64 { v.text("post", after.clone(), base) }
+                            })
+                        } else if li == cur_line {
                             let before = tab.text[span.start..tab.cursor].clone()
                             let after = tab.text[tab.cursor..span.end].clone()
                             v.row_ix(li, row_h, |mut v| {
@@ -419,7 +444,7 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                         }
                     }
                 })
-                v.on_input { move e => editor_event(e, lines.clone(), tab.text.clone(), line_h, char_w) }
+                v.on_input { move e => editor_event(e, lines.clone(), tab.text.clone(), line_h, char_w, text_x, dragging) }
             }
         })
         v.spacer("sr", .Fill, .Fixed(1.0))

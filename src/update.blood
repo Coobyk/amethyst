@@ -954,8 +954,15 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
                 let prev = s.panes[pi].tabs[ti].text.clone()
-                let r = amethyst.editor.insert(prev.clone(), s.panes[pi].tabs[ti].cursor, t.clone())
-                commit_text(mut s, pi, ti, prev, r.text, r.cursor, true)
+                let cur = s.panes[pi].tabs[ti].cursor
+                let a = if s.sel_anchor < cur { s.sel_anchor } else { cur }
+                let b = if s.sel_anchor < cur { cur } else { s.sel_anchor }
+                let at = prev.floor_char_boundary(a)
+                let bt = prev.floor_char_boundary(b)
+                let next = "${prev[..at]}${t}${prev[bt..]}"
+                let nc = at + t.len()
+                commit_text(mut s, pi, ti, prev, next, nc, true)
+                s.sel_anchor = nc
             }
         },
         .EditorKey(k) => {
@@ -963,6 +970,18 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 let pi = active_pane(s)
                 let text = s.panes[pi].tabs[ti].text.clone()
                 let cur = s.panes[pi].tabs[ti].cursor
+                let a = if s.sel_anchor < cur { s.sel_anchor } else { cur }
+                let b = if s.sel_anchor < cur { cur } else { s.sel_anchor }
+                if b > a && (k is .Backspace || k is .Delete || k is .Enter || k is .Tab) {
+                    let at = text.floor_char_boundary(a)
+                    let bt = text.floor_char_boundary(b)
+                    let ins = if k is .Enter { "\n" } else if k is .Tab { "  " } else { "" }
+                    let next = "${text[..at]}${ins}${text[bt..]}"
+                    let nc = at + ins.len()
+                    commit_text(mut s, pi, ti, text, next, nc, true)
+                    s.sel_anchor = nc
+                    return
+                }
                 let r = match k {
                     .Backspace => amethyst.editor.backspace(text.clone(), cur),
                     .Delete => amethyst.editor.delete(text.clone(), cur),
@@ -981,12 +1000,30 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 } else {
                     s.panes[pi].tabs[ti].cursor = r.cursor
                 }
+                s.sel_anchor = s.panes[pi].tabs[ti].cursor
             }
         },
         .EditorClick(off) => {
             if active_tab_index(s) is .Some(i) {
                 let len = s.panes[active_pane(s)].tabs[i].text.len()
+                let at = if off > len { len } else { off }
+                s.panes[active_pane(s)].tabs[i].cursor = at
+                s.sel_anchor = at
+                s.sel_drag = true
+            }
+        },
+        .EditorDrag(off) => {
+            if active_tab_index(s) is .Some(i) {
+                let len = s.panes[active_pane(s)].tabs[i].text.len()
                 s.panes[active_pane(s)].tabs[i].cursor = if off > len { len } else { off }
+            }
+        },
+        .EditorDragEnd => { s.sel_drag = false },
+        .SelectAll => {
+            if active_tab_index(s) is .Some(i) {
+                let len = s.panes[active_pane(s)].tabs[i].text.len()
+                s.sel_anchor = 0u64
+                s.panes[active_pane(s)].tabs[i].cursor = len
             }
         },
         .Undo => {
@@ -1390,6 +1427,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, .SetView(.Graph))
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
+        v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods { cmd: true }, .SelectAll)
         v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
         if s.overlay != .None {
             v.key(ui.KeyIn.Enter, ui.Mods {}, .OverlayAccept)

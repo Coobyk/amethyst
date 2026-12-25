@@ -85,6 +85,9 @@ pub enum Msg {
     PreviewText(str)
     EditorKey(ui.KeyIn)
     EditorClick(u64)
+    EditorDrag(u64)
+    EditorDragEnd
+    SelectAll
     AddCard
     SetCardInput(str)
     Save
@@ -178,6 +181,8 @@ pub struct App {
     pub canvas_edit_id: str
     pub canvas_edit_text: str
     pub mobile: bool
+    pub sel_anchor: u64
+    pub sel_drag: bool
 }
 
 pub fn fresh_app() -> App {
@@ -241,6 +246,8 @@ pub fn fresh_app() -> App {
         canvas_edit_id: ""
         canvas_edit_text: ""
         mobile: false
+        sel_anchor: 0u64
+        sel_drag: false
     }
 }
 
@@ -439,6 +446,8 @@ pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
                 s.panes[pi].active = ti
                 s.panes[pi].view = s.panes[pi].tabs[ti].view
                 s.overlay = .None
+                s.sel_anchor = s.panes[pi].tabs[ti].cursor
+                s.sel_drag = false
                 return
             }
         }
@@ -455,6 +464,8 @@ pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
     s.panes[pi].active = s.panes[pi].tabs.len() - 1u64
     s.panes[pi].view = vw
     s.overlay = .None
+    if active_tab_index(s) is .Some(ti) { s.sel_anchor = s.panes[active_pane(s)].tabs[ti].cursor }
+    s.sel_drag = false
     if s.index_dirty { rebuild_index(mut s) }
 }
 
