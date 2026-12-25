@@ -49,6 +49,7 @@ pub fn blood_android_open(snapshot: [u8]) -> u64 {
             app.overlay = .None
             amethyst.load_vault(mut app, "", vault)
         }
+        app.mobile = true
         app.right = false
         app.sidebar = false
         let theme = if app.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }

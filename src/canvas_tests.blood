@@ -1,0 +1,82 @@
+namespace amethyst.canvas_tests
+
+test "canvas cards hit test, move, connect, edit and delete" {
+    let c = amethyst.canvas.empty()
+    let id = c.add_card(10.0, 20.0, "hello".clone())
+    assert id == "card-1"
+    assert c.nodes.len() == 1u64
+    assert c.sel == id
+    assert amethyst.canvas.hit(c, 50.0, 40.0) == 0u64
+    assert amethyst.canvas.hit(c, 5.0, 5.0) == u64.MAX
+    assert amethyst.canvas.port_hit(c, 270.0, 70.0, 6.0) == id
+    assert amethyst.canvas.port_hit(c, 10.0, 10.0, 6.0) == ""
+    c.move_card(id.clone(), 100.0, 50.0)
+    assert c.nodes[0u64].x == 110.0 && c.nodes[0u64].y == 70.0
+    let id2 = c.add_card(400.0, 20.0, "two".clone())
+    let ok = c.connect(id.clone(), id2.clone())
+    assert ok
+    assert c.edges.len() == 1u64
+    assert !c.connect(id.clone(), id2.clone())
+    assert !c.connect(id.clone(), id.clone())
+    let ok2 = c.set_text(id.clone(), "changed".clone())
+    assert ok2 && c.nodes[0u64].text == "changed"
+    c.sel = id.clone()
+    let gone = c.remove_node(id.clone())
+    assert gone && c.nodes.len() == 1u64 && c.edges.len() == 0u64 && c.sel == ""
+    let enc = amethyst.canvas.encode(c)
+    assert enc.contains("card-2")
+}
+
+test "canvas view renders and handles drag, zoom and connect" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-canvas")?
+        let root = tmp.path()
+        let board = "{\n  \"nodes\": [\n    {\"id\": \"n1\", \"type\": \"text\", \"text\": \"One\", \"x\": 0, \"y\": 0, \"width\": 260, \"height\": 100},\n    {\"id\": \"n2\", \"type\": \"text\", \"text\": \"Two\", \"x\": 400, \"y\": 100, \"width\": 260, \"height\": 100}\n  ],\n  \"edges\": []\n}\n"
+        let _ = amethyst.vault.write(root, "Board.canvas", board)
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        assert app.panes[0u64].tabs[0u64].view is .Canvas
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("canvas-view")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 1u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.sel == "n1"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasMove(80.0, 70.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].x == 30.0
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].y == 20.0
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(80.0, 70.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasMove(60.0, 40.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(60.0, 40.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.view_x == -10.0
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasWheel(100.0, 100.0, 1.2), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.zoom > 1.0
+
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        tmp.close_quiet()
+    }
+}
+
+test "mobile shell renders top bar and bottom tabs" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-mobile")?
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "Hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.mobile = true
+        app.sidebar = false
+        app.right = false
+        let w = ui.Scene.open<amethyst.Msg>(64, 392.0, 820.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("m-top")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("m-body")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("m-tabs")) is .Some(_)
+        tmp.close_quiet()
+    }
+}

@@ -416,48 +416,6 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
     })
 }
 
-fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let cv = tab.canvas
-    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
-    let head = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(18.0, amethyst.fonts.SEMIBOLD) })
-    v.col("canvas-view", ui.Box { h: .Fill, w: .Fill, gap: 10.0, pad: ui.Insets.all(16.0) }, |mut v| {
-        v.row("ch", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
-            tiny_icon(mut v, "ci", "canvas", p.accent, 18.0)
-            v.text("ct", "Canvas", head)
-            v.spacer("g", .Fill, .Fixed(1.0))
-            chip(mut v, "cback", "arrow-left", "Back", p, false, .SetView(.Note))
-        })
-        v.row("cadd", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
-            v.field("card-input", "Card text", s.card_input, ui.FieldSpec { font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }, |move x| .SetCardInput(x))
-            action_button(mut v, "cc", "Add card", p, false, .AddCard)
-        })
-        v.scroll("cards", ui.Box { h: .Fill, w: .Fill, gap: 8.0 }, |mut v| {
-            if cv.nodes.len() == 0u64 { v.text("none", "No cards yet. Add one above.", hdr) }
-            for i in 0..cv.nodes.len() {
-                let nd = cv.nodes[i].clone()
-                let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(12.0), animate: true })
-                let ts = v.style(ui.Style { color: .Some(if nd.kind == "file" { p.link } else { p.text }), font: ui.Font.sized(14.0, amethyst.fonts.REGULAR) })
-                v.col_ix(i, ui.Box { style: st, gap: 4.0 }, |mut v| {
-                    if nd.kind == "file" && nd.file.len() > 0u64 {
-                        v.text("ft", nd.file.clone(), ts)
-                        v.on_click(.OpenPath(nd.file.clone()))
-                    } else {
-                        v.text("tx", if nd.text.len() == 0u64 { "(empty card)" } else { nd.text.clone() }, ts)
-                        v.text("id", "id: ${nd.id}", hdr)
-                    }
-                })
-            }
-            if cv.edges.len() > 0u64 {
-                v.text("eh", "CONNECTIONS", hdr)
-                for i in 0..cv.edges.len() {
-                    let e = cv.edges[i].clone()
-                    v.text("e${i}", "${e.from}  →  ${e.to}", hdr)
-                }
-            }
-        })
-    })
-}
-
 fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let bg = v.style(ui.Style { bg: .Some(p.titlebar), pad: ui.Insets.xy(10.0, 3.0) })
     let st = v.style(ui.Style { color: .Some(if s.status_ok { p.muted } else { p.danger }), font: ui.Font.sized(11.0, amethyst.fonts.REGULAR) })
@@ -565,7 +523,7 @@ fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, wi
             let ti = if pane.active >= pane.tabs.len() { pane.tabs.len() - 1u64 } else { pane.active }
             let tab = pane.tabs[ti].clone()
             if tab.view is .Canvas {
-                draw_canvas(s, tab, mut v, p)
+                draw_canvas(s, tab, mut v, p, width)
             } else {
                 draw_note_center(s, tab, mut v, p, width)
             }
@@ -584,11 +542,13 @@ fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
             chip(mut v, "m-prev", mode_icon(.Preview), "Reading", p, s.mode is .Preview, .SetMode(.Preview))
             chip(mut v, "m-src", mode_icon(.Source), "Editing", p, s.mode is .Source, .SetMode(.Source))
             chip(mut v, "m-split", mode_icon(.Split), "Split", p, s.mode is .Split, .SetMode(.Split))
-            chip(mut v, "save", "save", "Save", p, false, .Save)
+            if !s.mobile {
+                chip(mut v, "save", "save", "Save", p, false, .Save)
+                icon_button(mut v, "split-btn", "columns", p, false, 26.0, .SplitPane)
+                icon_button(mut v, "split-down-btn", "rows", p, false, 26.0, .SplitPaneDown)
+            }
             icon_button(mut v, "bm", "bookmark", p, is_bookmarked(s, tab.path.clone()), 26.0, .ToggleBookmark)
             icon_button(mut v, "hist-btn", "history", p, false, 26.0, .OpenHistory)
-            icon_button(mut v, "split-btn", "columns", p, false, 26.0, .SplitPane)
-            icon_button(mut v, "split-down-btn", "rows", p, false, 26.0, .SplitPaneDown)
         })
         if s.mode is .Source {
             let _ = draw_source(s, tab.clone(), mut v, width)
@@ -616,6 +576,19 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
     let fit_w = if width > 760.0 { 560.0 } else if width > 200.0 { width - 80.0 } else { 200.0 }
+    if s.overlay is .CanvasText {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("ct-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
+                v.text("ct-title", "Edit card", title_st)
+                v.field("ct-text", "Card text", s.canvas_edit_text, fspec, |move x| .CanvasEditText(x))
+                v.row("ct-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "ct-save", "Save", p, true, .CanvasEditSave)
+                    action_button(mut v, "ct-cancel", "Cancel", p, false, .CloseOverlay)
+                })
+            })
+        })
+        return
+    }
     if s.overlay is .Sync {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("sync-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {

@@ -1,0 +1,182 @@
+namespace amethyst
+
+fn canvas_event(e: ui.InputEvent, cv: amethyst.canvas.Canvas) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { clicks, .. } => {
+            let z = if cv.zoom.to_f32() > 0.01 { cv.zoom.to_f32() } else { 1.0 }
+            let wx = cv.view_x + (e.x / z).to_f64()
+            let wy = cv.view_y + (e.y / z).to_f64()
+            let port = amethyst.canvas.port_hit(cv, wx, wy, (18.0 / z).to_f64())
+            if port.len() > 0u64 { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 2u8)) }
+            if amethyst.canvas.hit(cv, wx, wy) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 1u8)) }
+            .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 0u8))
+        },
+        .Move => .Send(.CanvasMove(e.x, e.y)),
+        .Up { .. } => .Send(.CanvasUp(e.x, e.y)),
+        .Wheel { dy, .. } => .Send(.CanvasWheel(e.x, e.y, if dy < 0.0 { 1.12 } else { 0.9 })),
+        _ => .Pass
+    }
+}
+
+fn canvas_fill(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    c.tri_solid(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + w, y), ui.canvas.Pt.new(x, y + h), ink, 0u32)
+    c.tri_solid(ui.canvas.Pt.new(x + w, y), ui.canvas.Pt.new(x + w, y + h), ui.canvas.Pt.new(x, y + h), ink, 0u32)
+}
+
+fn canvas_frame(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, st: ui.canvas.StrokeStyle) {
+    c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + w, y), st)
+    c.line(ui.canvas.Pt.new(x + w, y), ui.canvas.Pt.new(x + w, y + h), st)
+    c.line(ui.canvas.Pt.new(x + w, y + h), ui.canvas.Pt.new(x, y + h), st)
+    c.line(ui.canvas.Pt.new(x, y + h), ui.canvas.Pt.new(x, y), st)
+}
+
+fn canvas_fit_line(mut v: ui.View<Msg>, raw: str, font: ui.Font, w: f32) -> str {
+    let ln = raw.clone()
+    if v.measure_text(ln.clone(), font) > w {
+        let cut = ln.len()
+        while cut > 1u64 {
+            cut = ln.floor_char_boundary(cut - 1u64)
+            if v.measure_text(ln[0..cut], font) <= w - 10.0 { break }
+        }
+        ln = "${ln[0..cut]}…"
+    }
+    ln
+}
+
+fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p: amethyst.theme.Palette, cw: f32, ch: f32, zoom: f32, vx: f32, vy: f32) {
+    for i in 0..cv.nodes.len() {
+        let nd = cv.nodes[i].clone()
+        let sx = ((nd.x - vx.to_f64()) * zoom.to_f64()).to_f32()
+        let sy = ((nd.y - vy.to_f64()) * zoom.to_f64()).to_f32()
+        let sw = (nd.w * zoom.to_f64()).to_f32()
+        let sh = (nd.h * zoom.to_f64()).to_f32()
+        if sx + sw < 0.0 || sx > cw || sy + sh < 0.0 || sy > ch || sw < 30.0 || sh < 16.0 { continue }
+        let is_sel = cv.sel == nd.id
+        let is_file = nd.kind == "file"
+        let ink = if is_file { p.link } else if is_sel { p.text } else { ui.Color.with_alpha(p.text, 0.92) }
+        let fsize = if 14.0 * zoom < 6.0 { 6.0 } else if 14.0 * zoom > 26.0 { 26.0 } else { 14.0 * zoom }
+        let font = ui.Font.sized(fsize, if is_sel { amethyst.fonts.MEDIUM } else { amethyst.fonts.REGULAR })
+        let lh = fsize * 1.45
+        let body = if is_file && nd.file.len() > 0u64 { nd.file.clone() } else { nd.text.clone() }
+        let li = 0u64
+        for raw in body.lines() {
+            let ty = sy + 8.0 + li.to_f32() * lh
+            if ty + lh > sy + sh - 2.0 { break }
+            let ln = canvas_fit_line(mut v, raw.clone(), font, sw - 20.0)
+            let _ = v.paint_text("cl${i}_${li}", ui.PaintText { at: ui.Rect.new(sx + 10.0, ty, sw - 18.0, lh), color: ink, font })
+            li += 1u64
+        }
+    }
+}
+
+fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
+    let cv = tab.canvas
+    let vp = v.vp()
+    let cw = if width > 360.0 { width - 28.0 } else if width > 120.0 { width - 12.0 } else { 120.0 }
+    let ch = if vp.h > 460.0 { vp.h - 128.0 } else if vp.h > 280.0 { vp.h - 100.0 } else { 180.0 }
+    let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+    let head = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(17.0, amethyst.fonts.SEMIBOLD) })
+    let zr = cv.zoom.to_f32()
+    let zoom = if zr < 0.25 { 0.25 } else if zr > 2.5 { 2.5 } else { zr }
+    let vx = cv.view_x.to_f32()
+    let vy = cv.view_y.to_f32()
+    let dot_ink = ui.Color.with_alpha(p.muted, 0.22)
+    let line_ink = ui.Color.with_alpha(p.muted, 0.55)
+    let accent_ink = p.accent
+    let connecting = s.canvas_connect.clone()
+    let cur_x = s.canvas_px
+    let cur_y = s.canvas_py
+
+    v.col("canvas-view", ui.Box { h: .Fill, w: .Fill, gap: 6.0, pad: ui.Insets.all(12.0) }, |mut v| {
+        v.row("ch", ui.Box { gap: 6.0, h: .Fixed(30.0), align: .Center }, |mut v| {
+            tiny_icon(mut v, "ci", "canvas", p.accent, 18.0)
+            v.text("ct", amethyst.util.stem(tab.path.clone()), head)
+            v.text("cmeta", "${cv.nodes.len()} cards", hdr)
+            v.spacer("g", .Fill, .Fixed(1.0))
+            icon_button(mut v, "c-add", "plus", p, false, 28.0, .CanvasAddCard(cw, ch))
+            if cv.sel.len() > 0u64 {
+                icon_button(mut v, "c-edit", "pencil", p, false, 28.0, .CanvasEditSel)
+                icon_button(mut v, "c-del", "trash", p, false, 28.0, .CanvasDeleteSel)
+            }
+            icon_button(mut v, "c-zo", "zoom-out", p, false, 28.0, .CanvasZoomBtn(0.85))
+            icon_button(mut v, "c-zi", "zoom-in", p, false, 28.0, .CanvasZoomBtn(1.18))
+            icon_button(mut v, "c-reset", "locate", p, false, 28.0, .CanvasReset)
+        })
+        v.stack("canvas-area", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+            if cv.nodes.len() == 0u64 {
+                v.text("c-hint", "Double-click to add a card · drag cards to move them · drag the edge dot to connect", hdr)
+            }
+            canvas_paint_text(s, cv.clone(), mut v, p, cw, ch, zoom, vx, vy)
+            v.canvas_static("cpaint", ui.Size { w: cw, h: ch }, |mut c: ui.canvas.Ctx| {
+                let step = 30.0 * zoom
+                if step >= 12.0 {
+                    let oxp = 0.0 - vx * zoom
+                    let oyp = 0.0 - vy * zoom
+                    let start_x = oxp - std.f32.floor(oxp / step) * step
+                    let start_y = oyp - std.f32.floor(oyp / step) * step
+                    let gx = start_x
+                    while gx < cw {
+                        let gy = start_y
+                        while gy < ch {
+                            c.arc(ui.canvas.Pt.new(gx, gy), 1.1 * zoom, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 2.2 * zoom, ink: dot_ink })
+                            gy += step
+                        }
+                        gx += step
+                    }
+                }
+                for e in cv.edges {
+                    let fi = amethyst.canvas.find(cv, e.from.clone())
+                    let ti = amethyst.canvas.find(cv, e.to.clone())
+                    if fi == u64.MAX || ti == u64.MAX { continue }
+                    let a = cv.nodes[fi]
+                    let b = cv.nodes[ti]
+                    let ax = ((a.x + a.w - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let ay = ((a.y + a.h * 0.5 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let bx = ((b.x - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let by = ((b.y + b.h * 0.5 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let p0 = ui.canvas.Pt.new(ax, ay)
+                    let p1 = ui.canvas.Pt.new(bx, by)
+                    let gap = if p1.x > p0.x { (p1.x - p0.x) * 0.5 } else { 60.0 * zoom + 20.0 }
+                    let c1 = ui.canvas.Pt.new(p0.x + gap, p0.y)
+                    let c2 = ui.canvas.Pt.new(p1.x - gap, p1.y)
+                    c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle { width: 1.8, ink: line_ink })
+                    let ddx = p1.x - c2.x
+                    let ddy = p1.y - c2.y
+                    let len = std.f32.sqrt(ddx * ddx + ddy * ddy)
+                    if len > 0.01 {
+                        let ux = ddx / len
+                        let uy = ddy / len
+                        let tx = p1.x - ux * 9.0
+                        let ty = p1.y - uy * 9.0
+                        c.tri_solid(p1, ui.canvas.Pt.new(tx - uy * 4.5, ty + ux * 4.5), ui.canvas.Pt.new(tx + uy * 4.5, ty - ux * 4.5), line_ink, 0u32)
+                    }
+                }
+                for i in 0..cv.nodes.len() {
+                    let nd = cv.nodes[i]
+                    let sx = ((nd.x - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let sy = ((nd.y - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let sw = (nd.w * zoom.to_f64()).to_f32()
+                    let sh = (nd.h * zoom.to_f64()).to_f32()
+                    if sx + sw < -2.0 || sx > cw + 2.0 || sy + sh < -2.0 || sy > ch + 2.0 { continue }
+                    let is_sel = cv.sel == nd.id
+                    let fill = if is_sel { ui.Color.mix_srgb(p.surface, p.accent, 0.16) } else { p.surface }
+                    canvas_fill(mut c, sx, sy, sw, sh, fill)
+                    let bw = if is_sel { 2.0 } else { 1.0 }
+                    let bink = if is_sel { accent_ink } else { p.border }
+                    canvas_frame(mut c, sx, sy, sw, sh, ui.canvas.StrokeStyle { width: bw, ink: bink })
+                    c.arc(ui.canvas.Pt.new(sx + sw, sy + sh * 0.5), 4.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 8.0, ink: if is_sel { accent_ink } else { ui.Color.with_alpha(p.muted, 0.7) } })
+                }
+                if connecting.len() > 0u64 {
+                    let fi = amethyst.canvas.find(cv, connecting.clone())
+                    if fi != u64.MAX {
+                        let a = cv.nodes[fi]
+                        let ax = ((a.x + a.w - vx.to_f64()) * zoom.to_f64()).to_f32()
+                        let ay = ((a.y + a.h * 0.5 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                        c.line(ui.canvas.Pt.new(ax, ay), ui.canvas.Pt.new(cur_x, cur_y), ui.canvas.StrokeStyle { width: 2.0, ink: accent_ink })
+                    }
+                }
+            })
+        })
+        v.on_input { move e => canvas_event(e, cv.clone()) }
+    })
+}

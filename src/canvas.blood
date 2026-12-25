@@ -20,6 +20,10 @@ pub struct CEdge {
 pub struct Canvas {
     pub nodes: Vec<CNode>
     pub edges: Vec<CEdge>
+    pub view_x: f64 = 0.0
+    pub view_y: f64 = 0.0
+    pub zoom: f64 = 1.0
+    pub sel: str = ""
 }
 
 pub fn empty() -> Canvas {
@@ -109,4 +113,83 @@ pub fn Canvas.push_card(mut c: Canvas, text: str) {
     let id = "card-${c.nodes.len() + 1u64}"
     let body = text.clone()
     c.nodes.push(CNode { id, kind: "text", text: body, file: "", x: 0.0, y: 0.0, w: 250.0, h: 80.0 })
+}
+
+pub fn find(c: Canvas, id: str) -> u64 {
+    for i in 0..c.nodes.len() {
+        if c.nodes[i].id == id { return i }
+    }
+    u64.MAX
+}
+
+/// Topmost node at a canvas-space point, or MAX.
+pub fn hit(c: Canvas, x: f64, y: f64) -> u64 {
+    let i = c.nodes.len()
+    while i > 0u64 {
+        i -= 1u64
+        let nd = c.nodes[i]
+        if x >= nd.x && x <= nd.x + nd.w && y >= nd.y && y <= nd.y + nd.h { return i }
+    }
+    u64.MAX
+}
+
+/// Node whose right-edge connector dot is within `r` of the point, or "".
+pub fn port_hit(c: Canvas, x: f64, y: f64, r: f64) -> str {
+    for i in 0..c.nodes.len() {
+        let nd = c.nodes[i]
+        let px = nd.x + nd.w
+        let py = nd.y + nd.h * 0.5
+        let dx = x - px
+        let dy = y - py
+        if dx * dx + dy * dy <= r * r { return nd.id.clone() }
+    }
+    "".clone()
+}
+
+pub fn Canvas.add_card(mut c: Canvas, x: f64, y: f64, text: str) -> str {
+    let n = c.nodes.len() + 1u64
+    let id = "card-${n}"
+    c.nodes.push(CNode { id: id.clone(), kind: "text", text: text.clone(), file: "", x, y, w: 260.0, h: 100.0 })
+    c.sel = id.clone()
+    id
+}
+
+pub fn Canvas.move_card(mut c: Canvas, id: str, dx: f64, dy: f64) {
+    let i = find(c, id.clone())
+    if i == u64.MAX { return }
+    c.nodes[i].x += dx
+    c.nodes[i].y += dy
+}
+
+pub fn Canvas.connect(mut c: Canvas, from: str, to: str) -> bool {
+    if from.len() == 0u64 || to.len() == 0u64 || from == to { return false }
+    for e in c.edges {
+        if e.from == from && e.to == to { return false }
+    }
+    c.edges.push(CEdge { from: from.clone(), to: to.clone(), label: "" })
+    true
+}
+
+pub fn Canvas.remove_node(mut c: Canvas, id: str) -> bool {
+    let i = find(c, id.clone())
+    if i == u64.MAX { return false }
+    let kn: Vec<CNode> = []
+    for j in 0..c.nodes.len() {
+        if j != i { kn.push(c.nodes[j].clone()) }
+    }
+    c.nodes = kn
+    let ne: Vec<CEdge> = []
+    for e in c.edges {
+        if e.from != id && e.to != id { ne.push(e.clone()) }
+    }
+    c.edges = ne
+    if c.sel == id { c.sel = "" }
+    true
+}
+
+pub fn Canvas.set_text(mut c: Canvas, id: str, text: str) -> bool {
+    let i = find(c, id.clone())
+    if i == u64.MAX { return false }
+    c.nodes[i].text = text.clone()
+    true
 }

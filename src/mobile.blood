@@ -1,0 +1,112 @@
+namespace amethyst
+
+fn mobile_title(s: App) -> str {
+    if current_tab(s) is .Some(t) { return amethyst.util.stem(t) }
+    let v = amethyst.util.basename(s.vault)
+    if v.len() > 0u64 { v } else { "Amethyst".clone() }
+}
+
+fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w: f32) {
+    let vp = v.vp()
+    let center_st = v.style(ui.Style { animate: true })
+    v.col("center", ui.Box { h: .Fill, w: .Fill, gap: 0.0, style: center_st }, |mut v| {
+        if s.overlay != .None && s.overlay != .LinkSuggest {
+            draw_overlay(s, mut v, p, center_w)
+        } else if !s.ready {
+            draw_empty_center(s, mut v, p)
+        } else if s.overlay is .LinkSuggest {
+            draw_link_suggest(s, mut v, p, center_w)
+            if s.panes.len() > 0u64 { draw_pane(s, active_pane(s), mut v, p, center_w, s.panes.len() > 1u64) }
+        } else if s.panes.len() == 0u64 {
+            draw_empty_center(s, mut v, p)
+        } else if s.panes.len() == 1u64 {
+            draw_pane(s, 0u64, mut v, p, center_w, false)
+        } else {
+            let np = s.panes.len()
+            if s.pane_axis == 1u8 {
+                let ch0 = vp.h - 63.0
+                let ch = if ch0 < 200.0 { 200.0 } else { ch0 }
+                let ph = ch / np.to_f32()
+                v.col("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
+                    for pi in 0..np {
+                        v.row("pane-${pi}", ui.Box { h: .Fixed(ph), w: .Fill }, |mut v| {
+                            draw_pane(s, pi, mut v, p, center_w - 10.0, true)
+                        })
+                    }
+                })
+            } else {
+                let pw = center_w / np.to_f32()
+                v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
+                    for pi in 0..np {
+                        v.col("pane-${pi}", ui.Box { h: .Fill, w: .Fixed(pw) }, |mut v| {
+                            draw_pane(s, pi, mut v, p, pw - 10.0, true)
+                        })
+                    }
+                })
+            }
+        }
+    })
+}
+
+fn draw_mobile_tabs(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let bg = v.style(ui.Style { bg: .Some(p.titlebar), pad: ui.Insets { top: 4.0, bottom: 4.0, left: 6.0, right: 6.0, specified: true } })
+    let ts = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) })
+    let tm = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+    let api = active_pane(s)
+    let tabs: Vec<Tab> = if s.panes.len() > 0u64 { s.panes[api].tabs.clone() } else { [] }
+    let act = if s.panes.len() > 0u64 { s.panes[api].active } else { 0u64 }
+    v.row("m-tabs", ui.Box { gap: 4.0, h: .Fixed(44.0), w: .Fill, align: .Center, style: bg }, |mut v| {
+        let shown = 0u64
+        for i in 0..tabs.len() {
+            if shown >= 3u64 { break }
+            let t = tabs[i].clone()
+            let selected = i == act
+            let st = v.style(ui.Style { bg: .Some(if selected { p.tab_active } else { ui.Color.clear() }), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), animate: true })
+            let nm = amethyst.util.stem(t.path.clone())
+            let nm2 = if nm.len() > 9u64 { "${nm[0..nm.floor_char_boundary(9u64)]}…" } else { nm }
+            v.row_ix(i, ui.Box { gap: 4.0, h: .Fixed(30.0), style: st, align: .Center }, |mut v| {
+                v.text("t", nm2, if selected { ts } else { tm })
+                v.on_click(.SwitchTab(api, i))
+                v.text("x", "×", tm)
+                v.on_click(.CloseTab(api, i))
+            })
+            shown += 1u64
+        }
+        v.spacer("g", .Fill, .Fixed(1.0))
+        icon_button(mut v, "m-tab-add", "plus", p, false, 30.0, .NewNoteOpen)
+    })
+}
+
+fn draw_mobile(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
+    let bg = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text) })
+    let title = mobile_title(s)
+    let tst = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.5, amethyst.fonts.SEMIBOLD) })
+    let topst = v.style(ui.Style { bg: .Some(p.titlebar), pad: ui.Insets { top: 4.0, bottom: 4.0, left: 6.0, right: 6.0, specified: true } })
+    v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
+        v.row("m-top", ui.Box { gap: 4.0, h: .Fixed(46.0), w: .Fill, align: .Center, style: topst }, |mut v| {
+            icon_button(mut v, "m-files", "panel-left", p, s.sidebar, 34.0, .ToggleSidebar)
+            v.text("m-title", title, tst)
+            v.spacer("g", .Fill, .Fixed(1.0))
+            icon_button(mut v, "m-search", "search", p, false, 34.0, .SearchOpen)
+            icon_button(mut v, "m-new", "plus", p, false, 34.0, .NewNoteOpen)
+            icon_button(mut v, "m-more", "command", p, false, 34.0, .PaletteOpen)
+            icon_button(mut v, "m-side", "panel-right", p, s.right, 34.0, .ToggleRight)
+        })
+        v.stack("m-body", ui.Box { h: .Fill, w: .Fill }, |mut v| {
+            draw_center(s, mut v, p, width)
+            if s.sidebar && s.ready {
+                v.col("m-drawer-l", ui.Box { h: .Fill, w: .Fixed(264.0) }, |mut v| {
+                    draw_sidebar(s, mut v, p)
+                })
+            }
+            if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) {
+                v.row("m-drawer-r", ui.Box { h: .Fill, w: .Fill }, |mut v| {
+                    v.spacer("g", .Fill, .Fill)
+                    draw_right(s, mut v, p)
+                })
+            }
+        })
+        draw_mobile_tabs(s, mut v, p)
+    })
+}

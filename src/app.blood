@@ -2,7 +2,7 @@ namespace amethyst
 
 @derive(Copy, Eq) pub enum EditMode { Preview, Source, Split }
 @derive(Copy, Eq) pub enum ViewKind { Note, Graph, Canvas }
-@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome, Property, Template, History, Workspace, LinkSuggest, Rename, Delete, NewFolder, Sync }
+@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome, Property, Template, History, Workspace, LinkSuggest, Rename, Delete, NewFolder, Sync, CanvasText }
 
 pub struct Tab {
     pub path: str
@@ -105,6 +105,17 @@ pub enum Msg {
     SetSyncUrl(str)
     SetSyncToken(str)
     SyncNow
+    CanvasDown(f32, f32, u8, u8)
+    CanvasMove(f32, f32)
+    CanvasUp(f32, f32)
+    CanvasWheel(f32, f32, f32)
+    CanvasZoomBtn(f32)
+    CanvasReset
+    CanvasAddCard(f32, f32)
+    CanvasDeleteSel
+    CanvasEditSel
+    CanvasEditText(str)
+    CanvasEditSave
 }
 
 pub struct App {
@@ -159,6 +170,14 @@ pub struct App {
     pub sync_url: str
     pub sync_token: str
     pub sync_status: str
+    pub canvas_drag: str
+    pub canvas_pan: bool
+    pub canvas_connect: str
+    pub canvas_px: f32
+    pub canvas_py: f32
+    pub canvas_edit_id: str
+    pub canvas_edit_text: str
+    pub mobile: bool
 }
 
 pub fn fresh_app() -> App {
@@ -214,6 +233,14 @@ pub fn fresh_app() -> App {
         sync_url: ""
         sync_token: ""
         sync_status: ""
+        canvas_drag: ""
+        canvas_pan: false
+        canvas_connect: ""
+        canvas_px: 0.0
+        canvas_py: 0.0
+        canvas_edit_id: ""
+        canvas_edit_text: ""
+        mobile: false
     }
 }
 
