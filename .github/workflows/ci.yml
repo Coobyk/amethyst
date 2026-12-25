@@ -74,10 +74,35 @@ jobs:
         run: blood pkg fetch
       - name: Build
         run: BLOOD_CC="$PWD/tools/bloodcc" blood build -o amethyst
+      - name: Bundle app and create dmg
+        run: |
+          mkdir -p dist/Amethyst.app/Contents/MacOS
+          cp amethyst dist/Amethyst.app/Contents/MacOS/amethyst
+          chmod +x dist/Amethyst.app/Contents/MacOS/amethyst
+          cat > dist/Amethyst.app/Contents/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Amethyst</string>
+            <key>CFBundleDisplayName</key><string>Amethyst</string>
+            <key>CFBundleIdentifier</key><string>org.amethyst.app</string>
+            <key>CFBundleExecutable</key><string>amethyst</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>CFBundleVersion</key><string>0.1.0</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          hdiutil create -volname "Amethyst" -srcfolder dist -ov -format UDZO amethyst-macos-arm64.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: amethyst-macos-arm64
-          path: amethyst
+          path: |
+            amethyst
+            amethyst-macos-arm64.dmg
 
   windows:
     name: Windows x86_64
@@ -105,10 +130,21 @@ jobs:
       - name: Build
         shell: pwsh
         run: blood build -o amethyst.exe
+      - name: Build installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+            if (-not (Test-Path $iscc)) { $iscc = Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe' }
+          } else { $iscc = 'iscc' }
+          & $iscc packaging\windows\amethyst.iss
       - uses: actions/upload-artifact@v4
         with:
           name: amethyst-windows-x86_64
-          path: amethyst.exe
+          path: |
+            amethyst.exe
+            dist/amethyst-windows-x86_64-setup.exe
 
   android:
     name: Android arm64 APK
@@ -165,7 +201,9 @@ jobs:
           mkdir -p release
           tar -C dist/amethyst-linux-x86_64 -czf release/amethyst-linux-x86_64.tar.gz amethyst
           tar -C dist/amethyst-macos-arm64 -czf release/amethyst-macos-arm64.tar.gz amethyst
+          cp dist/amethyst-macos-arm64/amethyst-macos-arm64.dmg release/amethyst-macos-arm64.dmg
           (cd dist/amethyst-windows-x86_64 && zip -q -r ../../release/amethyst-windows-x86_64.zip amethyst.exe)
+          cp dist/amethyst-windows-x86_64/amethyst-windows-x86_64-setup.exe release/amethyst-windows-x86_64-setup.exe
           cp dist/amethyst-android-arm64/amethyst.apk release/amethyst-android-arm64.apk
           ls -la release
       - name: Create GitHub release
