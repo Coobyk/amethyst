@@ -139,6 +139,7 @@ fn preview_event(e: ui.InputEvent) -> ui.Reply<Msg> {
         .Key { key, .. } => {
             if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
             match key {
+                .Space => .Send(.PreviewText(" ".clone())),
                 .Enter => .Send(.PreviewText("\n".clone())),
                 .Backspace => .Send(.EditorKey(.Backspace)),
                 .Left => .Send(.EditorKey(.Left)),
@@ -356,6 +357,7 @@ fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: st
         .Key { key, .. } => {
             if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
             match key {
+                .Space => .Send(.EditorText(" ".clone())),
                 .Backspace => .Send(.EditorKey(key)),
                 .Delete => .Send(.EditorKey(key)),
                 .Enter => .Send(.EditorKey(key)),

@@ -334,3 +334,37 @@ test "wikilink autocomplete completes and closes the link" {
         assert app.panes[0u64].tabs[0u64].text == "[[Beta]]"
     }
 }
+
+test "space bar inserts a space in source and reading modes" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-space")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Notes.md", "ab")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.mode = .Source
+        app.panes[0u64].tabs[0u64].cursor = 2u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let ed = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+        w.input_with(mut app, .Focus { id: ed }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.panes[0u64].tabs[0u64].text == "ab" && app.panes[0u64].tabs[0u64].cursor == 2u64
+        w.input_with(mut app, .Key { key: .Space, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].cursor == 3u64
+        assert app.panes[0u64].tabs[0u64].text == "ab "
+
+        let app2 = amethyst.fresh_app()
+        amethyst.load_vault(mut app2, "", root)
+        let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let _ = w2.step_with(app2, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        w2.input_with(mut app2, .Focus { id: pid }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w2.step_with(app2, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w2.input_with(mut app2, .Key { key: .Space, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app2.mode is .Source
+        assert app2.panes[0u64].tabs[0u64].text == "ab  "
+    }
+}
