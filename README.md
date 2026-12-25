@@ -14,6 +14,9 @@ telemetry.
   tags and outline, and a status bar. Dark and light palettes mirror Obsidian's defaults.
 - **Lucide icons** — every UI icon is a real [Lucide](https://lucide.dev) icon flattened into
   vector polylines and drawn natively on the GPU canvas (no font-glyph fallbacks).
+- **Obsidian typography** — **Geist** for the interface, **JetBrains Mono** for code, and
+  **Latin Modern Math** (the default LaTeX math font) for equations. Fonts are bundled under
+  [`assets/fonts/`](assets/fonts) and registered at startup (override with `AMETHYST_FONT_DIR`).
 - **Smooth interactions** — animated hover/active states, spring FLIP layout when the sidebar
   toggles, fading dialogs, and a responsive graph with hover highlights.
 - **Vaults as folders** — open or create any directory; every note is a plain `.md` file.
@@ -32,8 +35,11 @@ telemetry.
 - **LaTeX + Typst math** — `$inline$`, `$$block$$`, ```` ```math ````, ```` ```latex ```` and
   ```` ```typst ```` blocks render through a built-in Unicode math typesetter (fractions, roots,
   superscripts/subscripts, Greek letters and common operators).
-- **Quick switcher, search, command palette** — `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+K` (palette filters
-  as you type).
+- **Quick switcher, search, command palette** — `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+K`. Results are
+  ranked by recency and fuzzy match, support `↑`/`↓`/`Enter`, and the palette filters as you type.
+- **Obsidian interactions** — type in Reading view to jump straight into Editing, click a wiki link
+  to open or create a note, toggle tasks inline, dirty indicators in the tab and file tree,
+  backlinks / outgoing links / tags / outline in the right sidebar.
 - **Import** — copy an Obsidian vault or Markdown folder (notes, canvases, attachments) into a new
   vault. Obsidian's `.obsidian/` internals are skipped.
 - **Offline by default** — no HTTP dependency, no analytics, no telemetry, no network code.
@@ -108,6 +114,7 @@ More in [`screenshots/`](screenshots): light reading view, source editing view, 
 | `src/importer.blood` | Obsidian/Markdown vault import |
 | `src/editor.blood` | Text-editing operations, wrapping, cursor math |
 | `src/theme.blood` | Dark and light palettes |
+| `src/fonts.blood` | Geist / JetBrains Mono / Latin Modern Math registration |
 | `src/icons.blood` | Lucide icons flattened to vector polylines |
 | `src/graph.blood` | Force-directed graph layout and projection |
 | `src/render.blood` | WYSIWYG preview and source editor rendering |
@@ -126,6 +133,13 @@ The suite covers the Markdown parser, inline spans, link/tag extraction, link re
 backlinks, fuzzy search and full-text search, LaTeX/Typst math rendering, `.canvas` round-trips,
 the graph/tag index, editor operations and cursor math, vault import, and headless UI smoke tests
 that render the preview/editor and exercise quick switcher, search and saving.
+
+## Credits
+
+- [Geist](https://vercel.com/font) by Vercel — SIL Open Font License 1.1
+- [JetBrains Mono](https://www.jetbrains.com/lp/mono/) — SIL Open Font License 1.1
+- [Latin Modern Math](https://www.gust.org.pl/projects/e-foundry/lm-math) — GUST Font License
+- [Lucide](https://lucide.dev) icons — ISC License
 
 ## Privacy
 

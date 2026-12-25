@@ -77,16 +77,16 @@ fn wrap_words(words: Vec<Word>, max_cols: u64) -> Vec<Vec<Word>> {
 fn word_style(mut v: ui.View<Msg>, p: amethyst.theme.Palette, kind: amethyst.markdown.SpanKind, size: f32, muted: bool) -> ui.StyleId {
     let base = if muted { p.muted } else { p.text }
     match kind {
-        .Bold => v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, ui.FACE_BOLD) })
-        .Italic => v.style(ui.Style { color: .Some(base), font: ui.Font.sized(size, ui.FACE_REGULAR) })
-        .Code => v.style(ui.Style { color: .Some(p.accent), bg: .Some(p.code_bg), font: ui.Font.sized(size - 1.0, ui.FACE_MONO), pad: ui.Insets.xy(4.0, 1.0), radius: 4.0 })
-        .Strike => v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(size, ui.FACE_REGULAR) })
-        .Highlight => v.style(ui.Style { color: .Some(p.text), bg: .Some(p.accent_soft), font: ui.Font.sized(size, ui.FACE_REGULAR) })
-        .WikiLink => v.style(ui.Style { color: .Some(p.link), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, ui.FACE_MEDIUM), pad: ui.Insets.xy(1.0, 0.0), radius: 3.0 })
-        .MdLink => v.style(ui.Style { color: .Some(p.link), font: ui.Font.sized(size, ui.FACE_REGULAR) })
-        .Math => v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(size, ui.FACE_MONO) })
-        .Tag => v.style(ui.Style { color: .Some(p.accent), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, ui.FACE_REGULAR), pad: ui.Insets.xy(2.0, 0.0), radius: 3.0 })
-        .Plain => v.style(ui.Style { color: .Some(base), font: ui.Font.sized(size, ui.FACE_REGULAR) })
+        .Bold => v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, amethyst.fonts.BOLD) })
+        .Italic => v.style(ui.Style { color: .Some(base), font: ui.Font.sized(size, amethyst.fonts.ITALIC) })
+        .Code => v.style(ui.Style { color: .Some(p.accent), bg: .Some(p.code_bg), font: ui.Font.sized(size - 1.0, amethyst.fonts.CODE), pad: ui.Insets.xy(4.0, 1.0), radius: 4.0 })
+        .Strike => v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
+        .Highlight => v.style(ui.Style { color: .Some(p.text), bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
+        .WikiLink => v.style(ui.Style { color: .Some(p.link), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.MEDIUM), pad: ui.Insets.xy(1.0, 0.0), radius: 3.0 })
+        .MdLink => v.style(ui.Style { color: .Some(p.link), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
+        .Math => v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(size, amethyst.fonts.MATH) })
+        .Tag => v.style(ui.Style { color: .Some(p.accent), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.REGULAR), pad: ui.Insets.xy(2.0, 0.0), radius: 3.0 })
+        .Plain => v.style(ui.Style { color: .Some(base), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
     }
 }
 
@@ -147,7 +147,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     let doc = amethyst.markdown.parse(tab.text)
     let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
     let cols = cols_for(content_w - 56.0, 8.4)
-    let muted_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let muted_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
     let body_size = 16.0
     v.row("preview-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("pl", .Fill, .Fixed(1.0))
@@ -163,7 +163,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                         .Heading => {
                             let size = if b.level == 1u64 { 32.0 } else if b.level == 2u64 { 26.0 } else if b.level == 3u64 { 22.0 } else if b.level == 4u64 { 19.0 } else { 17.0 }
                             let top = if b.level <= 2u64 { 14.0 } else { 8.0 }
-                            let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, ui.FACE_BOLD) })
+                            let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, amethyst.fonts.BOLD) })
                             v.col("b${bi}", ui.Box { gap: 2.0, pad: ui.Insets { top, bottom: 2.0, specified: true } }, |mut v| {
                                 v.text("h", amethyst.markdown.plain_text(b.text), ht)
                             })
@@ -174,7 +174,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                         .Bullet => {
                             let indent = (b.depth * 18u64).to_f32()
                             v.row("b${bi}", ui.Box { gap: 8.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
-                                let st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(body_size, ui.FACE_BOLD) })
+                                let st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(body_size, amethyst.fonts.BOLD) })
                                 v.text("dot", "•", st)
                                 v.col("body", ui.Box { gap: 2.0 }, |mut v| render_inline(mut v, p, b.text, cols - 4u64, body_size, false))
                             })
@@ -183,7 +183,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             let indent = (b.depth * 18u64).to_f32()
                             let num = if b.level == 0u64 { 1u64 } else { b.level }
                             v.row("b${bi}", ui.Box { gap: 8.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
-                                let st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(body_size, ui.FACE_REGULAR) })
+                                let st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(body_size, amethyst.fonts.REGULAR) })
                                 v.text("dot", "${num}.", st)
                                 v.col("body", ui.Box { gap: 2.0 }, |mut v| render_inline(mut v, p, b.text, cols - 4u64, body_size, false))
                             })
@@ -192,7 +192,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             let indent = (b.depth * 18u64).to_f32()
                             let mark = if b.checked { "☑" } else { "☐" }
                             let body_text = b.text.clone()
-                            let st = v.style(ui.Style { color: .Some(if b.checked { p.muted } else { p.accent }), font: ui.Font.sized(17.0, ui.FACE_REGULAR) })
+                            let st = v.style(ui.Style { color: .Some(if b.checked { p.muted } else { p.accent }), font: ui.Font.sized(17.0, amethyst.fonts.REGULAR) })
                             v.row("b${bi}", ui.Box { gap: 8.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
                                 v.text("box", mark, st)
                                 v.on_click(.ToggleTask(body_text.clone()))
@@ -203,10 +203,10 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             let css = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(p.border) })
                             v.col("b${bi}", ui.Box { gap: 4.0, style: css }, |mut v| {
                                 if b.lang.len() > 0u64 {
-                                    let ls = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, ui.FACE_MONO) })
+                                    let ls = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, amethyst.fonts.CODE) })
                                     v.text("lang", b.lang.clone(), ls)
                                 }
-                                let cs = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_MONO) })
+                                let cs = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.CODE) })
                                 v.text("code", if b.text.len() == 0u64 { " " } else { b.text.clone() }, cs)
                             })
                         },
@@ -216,7 +216,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                         },
                         .Callout => {
                             let cs = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 6.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(p.accent) })
-                            let ts = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
+                            let ts = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(12.0, amethyst.fonts.SEMIBOLD) })
                             let title = if b.text.len() > 0u64 { b.text.clone() } else { b.lang.clone() }
                             let cbody = b.body.clone()
                             v.col("b${bi}", ui.Box { gap: 4.0, style: cs }, |mut v| {
@@ -229,7 +229,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                         .MathBlock => {
                             let rendered = if b.lang == "typst" { amethyst.mathrender.render_typst(b.text) } else { amethyst.mathrender.render(b.text) }
                             let ms = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, pad: ui.Insets.all(16.0), border_w: 1.0, border: .Some(p.border) })
-                            let rs = v.style(ui.Style { color: .Some(p.text), font: ui.Font.aligned(18.0, ui.FACE_MONO, ui.TextAlign.Center) })
+                            let rs = v.style(ui.Style { color: .Some(p.text), font: ui.Font.aligned(20.0, amethyst.fonts.MATH, ui.TextAlign.Center) })
                             v.col("b${bi}", ui.Box { gap: 4.0, style: ms }, |mut v| {
                                 v.text("math", if rendered.len() == 0u64 { b.text.clone() } else { rendered }, rs)
                             })
@@ -241,8 +241,8 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             })
                         },
                         .Table => {
-                            let ts = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_MONO) })
-                            let hs = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+                            let ts = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.CODE) })
+                            let hs = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(13.0, amethyst.fonts.SEMIBOLD) })
                             let tbs = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(p.border) })
                             v.col("b${bi}", ui.Box { gap: 2.0, style: tbs }, |mut v| {
                                 for ri in 0..b.rows.len() {
@@ -295,7 +295,7 @@ fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: st
 
 pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
     let p = amethyst.theme.th(s.dark)
-    let font = ui.Font.sized(14.5, ui.FACE_MONO)
+    let font = ui.Font.sized(14.5, amethyst.fonts.CODE)
     let char_w = 8.6
     let line_h = 23.0
     let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
@@ -303,7 +303,7 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
     let lines = amethyst.editor.visual_lines(tab.text, cols)
     let cur_line = amethyst.editor.line_index_for_cursor(lines, tab.cursor)
     let base = v.style(ui.Style { color: .Some(p.text), font })
-    let num_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_MONO), pad: ui.Insets.xy(0.0, 1.0) })
+    let num_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.CODE), pad: ui.Insets.xy(0.0, 1.0) })
     let cur_st = v.style(ui.Style { color: .Some(p.accent), font })
     v.row("source-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("sl", .Fill, .Fixed(1.0))

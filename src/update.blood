@@ -23,8 +23,22 @@ fn refresh_overlay(mut s: App) {
     s.result_snips = []
     s.selected = 0u64
     if s.overlay is .QuickSwitcher {
-        let hits = amethyst.search.fuzzy(s.query, s.files)
-        for h in hits { s.results.push(h.path.clone()) }
+        let q = s.query.trim()
+        if q.len() == 0u64 {
+            for r in s.recent {
+                let exists = false
+                for f in s.files { if f == r { exists = true; break } }
+                if exists { s.results.push(r.clone()) }
+            }
+            for f in s.files {
+                let seen = false
+                for r in s.results { if r == f { seen = true; break } }
+                if !seen { s.results.push(f.clone()) }
+            }
+        } else {
+            let hits = amethyst.search.fuzzy(s.query, s.files)
+            for h in hits { s.results.push(h.path.clone()) }
+        }
     } else if s.overlay is .Search {
         if s.query.trim().len() > 0u64 {
             if s.index_dirty { rebuild_index(mut s) }
@@ -35,6 +49,74 @@ fn refresh_overlay(mut s: App) {
                 s.result_snips.push(h.snippet.clone())
             }
         }
+    } else if s.overlay is .Palette {
+        let cmds = palette_commands()
+        for i in 0..cmds.len() {
+            if s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, cmds[i]) > 0u64 {
+                s.results.push(cmds[i].clone())
+            }
+        }
+    }
+}
+
+fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs } {
+    s.overlay = .None
+    if name == "New note" {
+        s.overlay = .NewNote
+        s.new_name = ""
+        s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
+    } else if name == "New canvas" {
+        s.overlay = .NewCanvas
+        s.new_name = ""
+        s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
+    } else if name == "Quick switcher" {
+        s.overlay = .QuickSwitcher
+        s.query = ""
+        refresh_overlay(mut s)
+    } else if name == "Search vault" {
+        s.overlay = .Search
+        s.query = ""
+        refresh_overlay(mut s)
+    } else if name == "Graph view" {
+        s.view = .Graph
+    } else if name == "Toggle theme" {
+        s.dark = !s.dark
+        save_ui_state(s)
+    } else if name == "Toggle sidebar" {
+        s.sidebar = !s.sidebar
+        save_ui_state(s)
+    } else if name == "Toggle right panel" {
+        s.right = !s.right
+        save_ui_state(s)
+    } else if name == "Cycle editor mode" {
+        cycle_mode(mut s)
+    } else if name == "Save note" {
+        if active_tab_index(s) is .Some(i) { save_tab(mut s, i) }
+        if s.index_dirty { rebuild_index(mut s) }
+        save_ui_state(s)
+    } else if name == "Import vault" {
+        s.overlay = .Import
+        if s.import_dst.len() == 0u64 {
+            let home = amethyst.vault.home_dir()
+            s.import_dst = if s.vault.len() > 0u64 { s.vault.clone() } else { "${home}/AmethystVault" }
+        }
+    } else if name == "Command palette" {
+        s.overlay = .Palette
+        s.query = ""
+        refresh_overlay(mut s)
+    }
+}
+
+fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs } {
+    if s.results.len() == 0u64 || i >= s.results.len() { return }
+    let name = s.results[i].clone()
+    if s.overlay is .Palette {
+        run_command(mut s, name)
+    } else {
+        let ov = s.overlay
+        open_note(mut s, name)
+        if ov is .Search { save_ui_state(s) }
+        s.overlay = .None
     }
 }
 
@@ -172,30 +254,27 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .SetImportDst(x) => { s.import_dst = x.clone() },
         .Submit => {},
         .ClickResult(i) => {
-            if i < s.results.len() {
-                let p = s.results[i].clone()
-                let ov = s.overlay
-                open_note(mut s, p)
-                if ov is .Search { save_ui_state(s) }
-                s.overlay = .None
-                cmds.focus(focus_id(s))
+            accept_result(mut s, i)
+            if s.overlay == .None { cmds.focus(focus_id(s)) }
+        },
+        .PaletteRun(name) => {
+            run_command(mut s, name)
+        },
+        .OverlayAccept => {
+            if s.overlay != .None {
+                let i = s.selected
+                accept_result(mut s, i)
+                if s.overlay == .None { cmds.focus(focus_id(s)) }
             }
         },
-        .PaletteRun(i) => {
-            s.overlay = .None
-            match i {
-                0u64 => { s.overlay = .NewNote; s.new_name = "" },
-                1u64 => { s.overlay = .NewCanvas; s.new_name = "" },
-                2u64 => { s.overlay = .QuickSwitcher; s.query = ""; refresh_overlay(mut s) },
-                3u64 => { s.overlay = .Search; s.query = ""; refresh_overlay(mut s) },
-                4u64 => { s.view = .Graph },
-                5u64 => { s.dark = !s.dark; save_ui_state(s) },
-                6u64 => { s.sidebar = !s.sidebar; save_ui_state(s) },
-                7u64 => { s.right = !s.right; save_ui_state(s) },
-                8u64 => { cycle_mode(mut s); cmds.focus(focus_id(s)) },
-                9u64 => { save_tab_if_dirty(mut s) },
-                10u64 => { s.overlay = .Import },
-                _ => {}
+        .OverlayMove(d) => {
+            if s.results.len() > 0u64 {
+                let cur = s.selected
+                if d > 0i64 {
+                    s.selected = if cur + 1u64 < s.results.len() { cur + 1u64 } else { 0u64 }
+                } else if d < 0i64 {
+                    s.selected = if cur == 0u64 { s.results.len() - 1u64 } else { cur - 1u64 }
+                }
             }
         },
         .ToggleSidebar => { s.sidebar = !s.sidebar; save_ui_state(s) },
@@ -443,6 +522,11 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, .ToggleSidebar)
         v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, .SetView(.Graph))
         v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
+        if s.overlay != .None {
+            v.key(ui.KeyIn.Enter, ui.Mods {}, .OverlayAccept)
+            v.key(ui.KeyIn.Down, ui.Mods {}, .OverlayMove(1i64))
+            v.key(ui.KeyIn.Up, ui.Mods {}, .OverlayMove(-1i64))
+        }
         draw_topbar(s, mut v, p, vault_name)
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
             if s.ready { draw_ribbon(s, mut v, p) }

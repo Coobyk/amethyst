@@ -1,0 +1,46 @@
+namespace amethyst.fonts
+
+// Geist is the UI font (SIL OFL); JetBrains Mono is used for code (SIL OFL);
+// Latin Modern Math is the default LaTeX math font (Computer Modern).
+pub const REGULAR: u8 = 16u8
+pub const MEDIUM: u8 = 17u8
+pub const SEMIBOLD: u8 = 18u8
+pub const BOLD: u8 = 19u8
+pub const ITALIC: u8 = 20u8
+pub const CODE: u8 = 21u8
+pub const CODE_BOLD: u8 = 22u8
+pub const MATH: u8 = 23u8
+
+pub fn dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("AMETHYST_FONT_DIR") is .Some(d) && amethyst.vault.exists(d) { return d }
+    let pwd = std.sys.Env.var("PWD") ?? ""
+    if pwd.len() > 0u64 {
+        let cand = "${pwd}/assets/fonts"
+        if amethyst.vault.exists(cand) { return cand }
+    }
+    let cfg = "${amethyst.vault.config_dir()}/fonts"
+    if amethyst.vault.exists(cfg) { return cfg }
+    "".clone()
+}
+
+pub fn install(mut r: ui.app.Runner<ui.app.Main, amethyst.Msg>, dir: str) needs { ui.WindowHost } {
+    if dir.len() == 0u64 { return }
+    let _ = r.font(REGULAR, "${dir}/Geist-Regular.ttf", 0u8)
+    let _ = r.font(MEDIUM, "${dir}/Geist-Medium.ttf", 0u8)
+    let _ = r.font(SEMIBOLD, "${dir}/Geist-SemiBold.ttf", 0u8)
+    let _ = r.font(BOLD, "${dir}/Geist-Bold.ttf", 0u8)
+    let _ = r.font(ITALIC, "${dir}/Geist-Italic.ttf", 0u8)
+    let _ = r.font(CODE, "${dir}/JetBrainsMono-Regular.ttf", 0u8)
+    let _ = r.font(CODE_BOLD, "${dir}/JetBrainsMono-Bold.ttf", 0u8)
+    let _ = r.font(MATH, "${dir}/LatinModernMath-Regular.otf", 0u8)
+}
+
+pub fn body(size: f32) -> ui.Font { ui.Font.sized(size, REGULAR) }
+pub fn medium(size: f32) -> ui.Font { ui.Font.sized(size, MEDIUM) }
+pub fn semibold(size: f32) -> ui.Font { ui.Font.sized(size, SEMIBOLD) }
+pub fn bold(size: f32) -> ui.Font { ui.Font.sized(size, BOLD) }
+pub fn italic(size: f32) -> ui.Font { ui.Font.sized(size, ITALIC) }
+pub fn mono(size: f32) -> ui.Font { ui.Font.sized(size, CODE) }
+pub fn mono_bold(size: f32) -> ui.Font { ui.Font.sized(size, CODE_BOLD) }
+pub fn math(size: f32) -> ui.Font { ui.Font.sized(size, MATH) }
+pub fn math_centered(size: f32) -> ui.Font { ui.Font.aligned(size, MATH, ui.TextAlign.Center) }

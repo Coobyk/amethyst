@@ -34,7 +34,9 @@ pub enum Msg {
     SetImportDst(str)
     Submit
     ClickResult(u64)
-    PaletteRun(u64)
+    PaletteRun(str)
+    OverlayAccept
+    OverlayMove(i64)
     ToggleSidebar
     ToggleRight
     ToggleTheme
@@ -96,6 +98,7 @@ pub struct App {
     pub graph: amethyst.graph.Layout
     pub graph_hover: u64
     pub graph_zoom: f32
+    pub recent: Vec<str>
 }
 
 pub fn fresh_app() -> App {
@@ -131,6 +134,7 @@ pub fn fresh_app() -> App {
         graph: amethyst.graph.empty()
         graph_hover: u64.MAX
         graph_zoom: 1.0
+        recent: []
     }
 }
 
@@ -219,8 +223,18 @@ pub fn save_tab(mut s: App, index: u64) needs { std.sys.Fs } {
     }
 }
 
+pub fn touch_recent(mut s: App, path: str) {
+    let out: Vec<str> = []
+    out.push(path.clone())
+    for r in s.recent {
+        if r != path && out.len() < 12u64 { out.push(r.clone()) }
+    }
+    s.recent = out
+}
+
 pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
     let p = path.trim()
+    touch_recent(mut s, p.clone())
     for i in 0..s.tabs.len() {
         if s.tabs[i].path == p {
             s.active = i
