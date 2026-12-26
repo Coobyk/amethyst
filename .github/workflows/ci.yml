@@ -96,12 +96,22 @@ jobs:
           } else { $iscc = 'iscc' }
           & $iscc packaging\windows\amethyst.iss
           Copy-Item dist\amethyst-windows-x86_64-setup.exe .\amethyst-windows-x86_64-setup.exe
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          $version = "0.1.0"
+          if ($env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)') { $version = $Matches[1] }
+          $root = (Get-Location).Path
+          wix build packaging\windows\amethyst.wxs -d "Version=$version" -d "SourceDir=$root" -o amethyst-windows-x86_64.msi
       - uses: actions/upload-artifact@v4
         with:
           name: amethyst-windows-x86_64
           path: |
             amethyst.exe
             amethyst-windows-x86_64-setup.exe
+            amethyst-windows-x86_64.msi
 
   android:
     name: Android arm64 APK
@@ -164,6 +174,7 @@ jobs:
           cp -r assets/fonts stage/win/assets/fonts
           (cd stage/win && zip -q -r ../../release/amethyst-windows-x86_64.zip amethyst.exe assets)
           cp dist/amethyst-windows-x86_64/amethyst-windows-x86_64-setup.exe release/amethyst-windows-x86_64-setup.exe
+          cp dist/amethyst-windows-x86_64/amethyst-windows-x86_64.msi release/amethyst-windows-x86_64.msi
           cp dist/amethyst-android-arm64/amethyst.apk release/amethyst-android-arm64.apk
           ls -la release
       - name: Create GitHub release
