@@ -565,3 +565,22 @@ test "ctrl+n focuses the new note so typing lands immediately" {
         assert app.panes[0u64].tabs[pi].text == "he"
     }
 }
+
+test "narrow windows drop the right panel and sidebar instead of overflowing" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-narrow")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "hi\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 900.0, 600.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("right")) is .None
+        assert w.slab.shown.find(ui.key("root").child("body").child("sidebar")) is .Some(_)
+        let w2 = ui.Scene.open<amethyst.Msg>(64, 520.0, 400.0)
+        let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w2.slab.shown.find(ui.key("root").child("body").child("sidebar")) is .None
+    }
+}

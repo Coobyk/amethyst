@@ -1446,10 +1446,15 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         return
     }
     let bg = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text) })
-    let side_w = if s.sidebar && s.ready { 264.0 } else { 0.0 }
     let rib_w = if s.ready { 44.0 } else { 0.0 }
+    let side_w = if s.sidebar && s.ready { 264.0 } else { 0.0 }
     let right_w = if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { 280.0 } else { 0.0 }
-    let center_w = if width - side_w - rib_w - right_w > 320.0 { width - side_w - rib_w - right_w } else { 320.0 }
+    // Narrow windows: drop the right panel first, then the left sidebar, so
+    // the editor keeps a usable column instead of overflowing.
+    let sw0 = side_w
+    let rw = if width - rib_w - sw0 - right_w < 360.0 { 0.0 } else { right_w }
+    let sw = if width - rib_w - sw0 - rw < 360.0 { 0.0 } else { sw0 }
+    let center_w = if width - rib_w - sw - rw > 320.0 { width - rib_w - sw - rw } else { 320.0 }
     let center_st = v.style(ui.Style { animate: true })
     v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
@@ -1472,9 +1477,9 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         }
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
             if s.ready { draw_ribbon(s, mut v, p) }
-            if s.sidebar && s.ready { draw_sidebar(s, mut v, p) }
+            if sw > 0.0 { draw_sidebar(s, mut v, p) }
             draw_center(s, mut v, p, center_w)
-            if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { draw_right(s, mut v, p) }
+            if rw > 0.0 { draw_right(s, mut v, p) }
         })
         draw_status(s, mut v, p)
     })

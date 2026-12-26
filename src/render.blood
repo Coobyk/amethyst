@@ -26,11 +26,12 @@ pub fn tree_rows(files: Vec<str>, folders: Vec<str>, collapsed: Map<str, bool>) 
         let dir_count = if entry_is_dir { n } else { n - 1u64 }
         for i in 0..dir_count {
             prefix = if prefix.len() == 0u64 { parts[i].clone() } else { "${prefix}/${parts[i]}" }
-            if collapsed.lookup(prefix) ?? false { skip = true; break }
-            if !seen.contains(prefix) {
+            let is_col = collapsed.lookup(prefix.clone()) ?? false
+            if !seen.contains(prefix.clone()) {
                 seen.insert(prefix.clone(), true)
-                out.push(TreeRow { depth: i, name: parts[i].clone(), path: prefix.clone(), dir: true, collapsed: false })
+                out.push(TreeRow { depth: i, name: parts[i].clone(), path: prefix.clone(), dir: true, collapsed: is_col })
             }
+            if is_col { skip = true; break }
         }
         if !skip && !entry_is_dir {
             out.push(TreeRow { depth: n - 1u64, name: parts[n - 1u64].clone(), path: entry.clone(), dir: false, collapsed: false })

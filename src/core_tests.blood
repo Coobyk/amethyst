@@ -206,3 +206,19 @@ test "lone dollar signs and bare math delimiters do not trap" {
     assert d.blocks.len() == 1u64 && d.blocks[0u64].kind is .MathBlock
     assert d.blocks[0u64].text == "x^2"
 }
+
+test "collapsed folders keep their row in the file tree" {
+    let files: Vec<str> = []
+    files.push("Notes/One.md".clone())
+    files.push("Welcome.md".clone())
+    let folders: Vec<str> = []
+    folders.push("Notes".clone())
+    let collapsed = Map.new<str, bool>()
+    let rows = amethyst.tree_rows(files.clone(), folders.clone(), collapsed)
+    assert rows.len() == 3u64
+    collapsed.insert("Notes".clone(), true)
+    let rows2 = amethyst.tree_rows(files.clone(), folders.clone(), collapsed)
+    assert rows2.len() == 2u64
+    assert rows2[0u64].dir && rows2[0u64].name == "Notes" && rows2[0u64].collapsed
+    assert rows2[1u64].name == "Welcome.md"
+}
