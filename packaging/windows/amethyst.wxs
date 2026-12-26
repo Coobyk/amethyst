@@ -18,6 +18,7 @@
 
     <Feature Id="Main" Title="Amethyst" Level="1">
       <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="FontFiles" />
       <ComponentRef Id="AppShortcuts" />
     </Feature>
   </Package>
@@ -37,30 +38,32 @@
       </Component>
     </ComponentGroup>
 
-    <Component Id="FontGeistRegular" Directory="AppFontsFolder" Guid="57b91eba-6f1e-48ec-9d3d-ffe66a4eb176">
-      <File Source="$(var.SourceDir)\assets\fonts\Geist-Regular.ttf" KeyPath="yes" />
-    </Component>
-    <Component Id="FontGeistMedium" Directory="AppFontsFolder" Guid="db458ec9-7f28-4bad-a212-b0d58cc5f5d3">
-      <File Source="$(var.SourceDir)\assets\fonts\Geist-Medium.ttf" KeyPath="yes" />
-    </Component>
-    <Component Id="FontGeistSemiBold" Directory="AppFontsFolder" Guid="c0893071-918c-447d-8c08-0faaf72e303a">
-      <File Source="$(var.SourceDir)\assets\fonts\Geist-SemiBold.ttf" KeyPath="yes" />
-    </Component>
-    <Component Id="FontGeistBold" Directory="AppFontsFolder" Guid="03d32a36-a1bc-4c31-97ee-9315179bbdda">
-      <File Source="$(var.SourceDir)\assets\fonts\Geist-Bold.ttf" KeyPath="yes" />
-    </Component>
-    <Component Id="FontGeistItalic" Directory="AppFontsFolder" Guid="d586642a-b0f4-44fe-b8e3-672aebc23b71">
-      <File Source="$(var.SourceDir)\assets\fonts\Geist-Italic.ttf" KeyPath="yes" />
-    </Component>
-    <Component Id="FontJetBrainsMonoRegular" Directory="AppFontsFolder" Guid="74ba08dc-c83a-4de7-a95a-67ff53f8637d">
-      <File Source="$(var.SourceDir)\assets\fonts\JetBrainsMono-Regular.ttf" KeyPath="yes" />
-    </Component>
-    <Component Id="FontJetBrainsMonoBold" Directory="AppFontsFolder" Guid="0d25a1b6-75ad-4d6f-a6f8-cc3c4c47c6c1">
-      <File Source="$(var.SourceDir)\assets\fonts\JetBrainsMono-Bold.ttf" KeyPath="yes" />
-    </Component>
-    <Component Id="FontLatinModernMath" Directory="AppFontsFolder" Guid="6f1f0d64-9f2d-4aef-9adc-7b1ae3c07bcf">
-      <File Source="$(var.SourceDir)\assets\fonts\LatinModernMath-Regular.otf" KeyPath="yes" />
-    </Component>
+    <ComponentGroup Id="FontFiles" Directory="AppFontsFolder">
+      <Component Id="FontGeistRegular" Guid="57b91eba-6f1e-48ec-9d3d-ffe66a4eb176">
+        <File Source="$(var.SourceDir)\assets\fonts\Geist-Regular.ttf" KeyPath="yes" />
+      </Component>
+      <Component Id="FontGeistMedium" Guid="db458ec9-7f28-4bad-a212-b0d58cc5f5d3">
+        <File Source="$(var.SourceDir)\assets\fonts\Geist-Medium.ttf" KeyPath="yes" />
+      </Component>
+      <Component Id="FontGeistSemiBold" Guid="c0893071-918c-447d-8c08-0faaf72e303a">
+        <File Source="$(var.SourceDir)\assets\fonts\Geist-SemiBold.ttf" KeyPath="yes" />
+      </Component>
+      <Component Id="FontGeistBold" Guid="03d32a36-a1bc-4c31-97ee-9315179bbdda">
+        <File Source="$(var.SourceDir)\assets\fonts\Geist-Bold.ttf" KeyPath="yes" />
+      </Component>
+      <Component Id="FontGeistItalic" Guid="d586642a-b0f4-44fe-b8e3-672aebc23b71">
+        <File Source="$(var.SourceDir)\assets\fonts\Geist-Italic.ttf" KeyPath="yes" />
+      </Component>
+      <Component Id="FontJetBrainsMonoRegular" Guid="74ba08dc-c83a-4de7-a95a-67ff53f8637d">
+        <File Source="$(var.SourceDir)\assets\fonts\JetBrainsMono-Regular.ttf" KeyPath="yes" />
+      </Component>
+      <Component Id="FontJetBrainsMonoBold" Guid="0d25a1b6-75ad-4d6f-a6f8-cc3c4c47c6c1">
+        <File Source="$(var.SourceDir)\assets\fonts\JetBrainsMono-Bold.ttf" KeyPath="yes" />
+      </Component>
+      <Component Id="FontLatinModernMath" Guid="6f1f0d64-9f2d-4aef-9adc-7b1ae3c07bcf">
+        <File Source="$(var.SourceDir)\assets\fonts\LatinModernMath-Regular.otf" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
 
     <Component Id="AppShortcuts" Directory="INSTALLFOLDER" Guid="a1f0c3d8-3b2f-4e56-8f4a-9f2c6a7b1d34">
       <Shortcut Id="StartMenuShortcut" Name="Amethyst" Description="Amethyst notes"
