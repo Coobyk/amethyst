@@ -417,6 +417,8 @@ fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let path = current_tab(s) ?? ""
     let words = amethyst.markdown.count_words(active_text(s))
     let chars = active_text(s).len()
+    let read_min = if words == 0u64 { 0u64 } else if words <= 200u64 { 1u64 } else { (words + 199u64) / 200u64 }
+    let read_txt = if read_min == 1u64 { "1 min read".clone() } else { "${read_min} min read" }
     v.row("status", ui.Box { gap: 12.0, style: bg, h: .Fixed(23.0), align: .Center }, |mut v| {
         v.row("offline", ui.Box { gap: 5.0, h: .Hug, align: .Center }, |mut v| {
             tiny_icon(mut v, "dot", "circle", p.muted, 8.0)
@@ -425,7 +427,10 @@ fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         if path.len() > 0u64 { v.text("path", path.clone(), stats) }
         v.spacer("g", .Fill, .Fixed(1.0))
         v.text("msg", s.status.clone(), st)
-        v.text("words", "${words} words", stats)
+        if path.len() > 0u64 {
+            v.text("words", "${words} words", stats)
+            if words > 0u64 { v.text("read", read_txt.clone(), stats) }
+        }
         v.text("chars", "${chars} characters", stats)
         v.text("vault", amethyst.util.basename(s.vault.clone()), stats)
     })
