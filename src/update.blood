@@ -24,6 +24,13 @@ fn editor_focus_id(s: App) -> ui.Id {
     base.child("source-row").child("source-col").child("editor-scroll")
 }
 
+fn overlay_query_id(s: App) -> ui.Id {
+    let base = ui.key("root").child("body").child("center").child("overlay")
+    if s.overlay is .Palette { return base.child("pal-card").child("pal-query") }
+    if s.overlay is .Template { return base.child("tpl-card").child("tpl-query") }
+    base.child("qs-card").child("qs-query")
+}
+
 fn refresh_overlay(mut s: App) {
     s.results = []
     s.result_lines = []
@@ -530,17 +537,20 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.overlay = .QuickSwitcher
             s.query = ""
             refresh_overlay(mut s)
+            cmds.focus(overlay_query_id(s))
         },
         .SearchOpen => {
             save_tab_if_dirty(mut s)
             s.overlay = .Search
             s.query = ""
             refresh_overlay(mut s)
+            cmds.focus(overlay_query_id(s))
         },
         .PaletteOpen => {
             s.overlay = .Palette
             s.query = "".clone()
             refresh_overlay(mut s)
+            cmds.focus(overlay_query_id(s))
         },
         .NewNoteOpen => {
             if s.vault.len() > 0u64 {
@@ -686,6 +696,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.overlay = .Template
             s.query = ""
             refresh_overlay(mut s)
+            cmds.focus(overlay_query_id(s))
         },
         .OpenHistory => { open_history(mut s) },
         .Snapshot => {

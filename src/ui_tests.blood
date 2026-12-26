@@ -452,6 +452,9 @@ test "ctrl+e toggles editing and reading and code blocks get a copy button" {
         assert w.slab.shown.find(copy_id) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleMode, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Source
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let ed = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row")
+        assert w.slab.shown.find(ed) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleMode, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Preview
     }
@@ -485,8 +488,56 @@ test "status bar shows word count and reading time for a note" {
         amethyst.load_vault(mut app, "", root)
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
+        let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w2.slab.shown.find(ui.key("root").child("status").child("words")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status").child("read")) is .Some(_)
+    }
+}
+
+test "quick switcher focuses its search field on open" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-qs-focus")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "a\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let qid = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-query")
+        assert w.slab.shown.find(qid) is .Some(_)
+        assert w.focused() == qid
+    }
+}
+
+test "status counts handle an empty note and a very long note" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-counts")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Empty.md", "")
+        let long = ""
+        for i in 0..700u64 { long.push("word ") }
+        let _ = amethyst.vault.write(root, "Long.md", long.clone())
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.panes[0u64].tabs[0u64].path == "Empty.md"
         assert w.slab.shown.find(ui.key("root").child("status").child("words")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("status").child("read")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("status").child("read")) is .None
+        amethyst.open_note(mut app, "Long.md")
+        assert app.panes[0u64].tabs[app.panes[0u64].active].path == "Long.md"
+        let nw = amethyst.markdown.count_words(amethyst.active_text(app))
+        assert nw == 700u64
+        let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w2.slab.shown.find(ui.key("root").child("status").child("words")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status").child("read")) is .Some(_)
     }
 }
