@@ -1146,7 +1146,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     v.on_click(.CloseOverlay)
                 })
                 v.field("pal-query", "Select a command...", s.query, fspec, |move x| .SetQuery(x))
-                v.scroll("pal-list", ui.Box { h: .Fill, w: .Fill, gap: 1.0, max_h: 360.0 }, |mut v| {
+                v.scroll("pal-list", ui.Box { h: .Fill, w: .Fill, gap: 1.0, max_h: 360.0, pad: ui.Insets { top: 4.0, bottom: 2.0, specified: true } }, |mut v| {
                     if s.results.len() == 0u64 {
                         v.text("pal-none", "No commands found.", hint_st)
                     }
