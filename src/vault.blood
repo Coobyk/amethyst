@@ -23,11 +23,7 @@ fn walk(root: str, prefix: str, mut out: Vec<str>) needs { std.sys.Fs } {
         let rel = if prefix.len() == 0u64 { e.name.clone() } else { "${prefix}/${e.name}" }
         match e.kind {
             .Dir => walk(root, rel, mut out),
-            .File => {
-                if e.name.ends_with(".md") || e.name.ends_with(".canvas") {
-                    out.push(rel)
-                }
-            },
+            .File => { out.push(rel) },
             _ => {}
         }
     }

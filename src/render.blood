@@ -164,24 +164,12 @@ fn cols_for(width: f32, char_w: f32) -> u64 {
     if c < 20u64 { 20u64 } else { c }
 }
 
+/// Reading view is read-only: typing does nothing there (switch to editing with
+/// the mode toggle or Mod+E). Scrolling and clicking links are handled by the
+/// preview nodes themselves.
 fn preview_event(e: ui.InputEvent) -> ui.Reply<Msg> {
-    match e.kind {
-        .Text { text: t } => .Send(.PreviewText(t.clone())),
-        .Key { key, .. } => {
-            if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
-            match key {
-                .Space => .Send(.PreviewText(" ".clone())),
-                .Enter => .Send(.PreviewText("\n".clone())),
-                .Backspace => .Send(.EditorKey(.Backspace)),
-                .Left => .Send(.EditorKey(.Left)),
-                .Right => .Send(.EditorKey(.Right)),
-                .Up => .Send(.EditorKey(.Up)),
-                .Down => .Send(.EditorKey(.Down)),
-                _ => .Pass
-            }
-        },
-        _ => .Pass
-    }
+    let _ = e
+    .Pass
 }
 
 pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
