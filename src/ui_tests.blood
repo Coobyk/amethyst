@@ -624,6 +624,7 @@ test "right sidebar switches between backlinks outline and properties" {
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
         amethyst.open_note(mut app, "B.md")
+        app.right = true
         let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)

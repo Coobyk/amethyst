@@ -9,12 +9,21 @@ pub struct CNode {
     pub y: f64
     pub w: f64
     pub h: f64
+    pub color: str = ""
+    pub subpath: str = ""
+    pub url: str = ""
 }
 
 pub struct CEdge {
     pub from: str
     pub to: str
     pub label: str
+    pub id: str = ""
+    pub color: str = ""
+    pub from_side: str = ""
+    pub to_side: str = ""
+    pub from_end: str = ""
+    pub to_end: str = ""
 }
 
 pub struct Canvas {
@@ -51,8 +60,11 @@ fn parse_root(root: std.json.Cursor, mut out: Canvas) -> () fails { std.json.Bad
             let x = e.f64_or("x", 0.0)?
             let y = e.f64_or("y", 0.0)?
             let w = e.f64_or("width", 250.0)?
-            let h = e.f64_or("height", 80.0)?
-            out.nodes.push(CNode { id, kind, text, file, x, y, w, h })
+            let h = e.f64_or("height", 60.0)?
+            let color = e.str_or("color", "")?
+            let subpath = e.str_or("subpath", "")?
+            let url = e.str_or("url", "")?
+            out.nodes.push(CNode { id, kind, text, file, x, y, w, h, color, subpath, url })
         }
     }
     let edges = root.opt_field("edges")?
@@ -63,7 +75,13 @@ fn parse_root(root: std.json.Cursor, mut out: Canvas) -> () fails { std.json.Bad
             let from = e.str_or("fromNode", "")?
             let to = e.str_or("toNode", "")?
             let label = e.str_or("label", "")?
-            out.edges.push(CEdge { from, to, label })
+            let eid = e.str_or("id", "")?
+            let color = e.str_or("color", "")?
+            let from_side = e.str_or("fromSide", "")?
+            let to_side = e.str_or("toSide", "")?
+            let from_end = e.str_or("fromEnd", "")?
+            let to_end = e.str_or("toEnd", "")?
+            out.edges.push(CEdge { from, to, label, id: eid, color, from_side, to_side, from_end, to_end })
         }
     }
 }
@@ -93,6 +111,9 @@ pub fn encode(c: Canvas) -> str {
         out.push("\"text\": \"${esc(n.text)}\", ")
         out.push("\"file\": \"${esc(n.file)}\", ")
         out.push("\"x\": ${n.x}, \"y\": ${n.y}, \"width\": ${n.w}, \"height\": ${n.h}")
+        if n.color.len() > 0u64 { out.push(", \"color\": \"${esc(n.color)}\"") }
+        if n.subpath.len() > 0u64 { out.push(", \"subpath\": \"${esc(n.subpath)}\"") }
+        if n.url.len() > 0u64 { out.push(", \"url\": \"${esc(n.url)}\"") }
         out.push("}")
     }
     if c.nodes.len() > 0u64 { out.push("\n  ") }
@@ -101,7 +122,14 @@ pub fn encode(c: Canvas) -> str {
         let e = c.edges[i]
         if i > 0u64 { out.push(",") }
         out.push("\n    {")
-        out.push("\"fromNode\": \"${esc(e.from)}\", \"toNode\": \"${esc(e.to)}\"")
+        let eid = if e.id.len() > 0u64 { e.id.clone() } else { "edge-${i + 1u64}" }
+        out.push("\"id\": \"${esc(eid)}\", \"fromNode\": \"${esc(e.from)}\", \"toNode\": \"${esc(e.to)}\"")
+        if e.label.len() > 0u64 { out.push(", \"label\": \"${esc(e.label)}\"") }
+        if e.color.len() > 0u64 { out.push(", \"color\": \"${esc(e.color)}\"") }
+        if e.from_side.len() > 0u64 { out.push(", \"fromSide\": \"${esc(e.from_side)}\"") }
+        if e.to_side.len() > 0u64 { out.push(", \"toSide\": \"${esc(e.to_side)}\"") }
+        if e.from_end.len() > 0u64 { out.push(", \"fromEnd\": \"${esc(e.from_end)}\"") }
+        if e.to_end.len() > 0u64 { out.push(", \"toEnd\": \"${esc(e.to_end)}\"") }
         out.push("}")
     }
     if c.edges.len() > 0u64 { out.push("\n  ") }
@@ -112,7 +140,7 @@ pub fn encode(c: Canvas) -> str {
 pub fn Canvas.push_card(mut c: Canvas, text: str) {
     let id = "card-${c.nodes.len() + 1u64}"
     let body = text.clone()
-    c.nodes.push(CNode { id, kind: "text", text: body, file: "", x: 0.0, y: 0.0, w: 250.0, h: 80.0 })
+    c.nodes.push(CNode { id, kind: "text", text: body, file: "", x: 0.0, y: 0.0, w: 250.0, h: 60.0 })
 }
 
 pub fn find(c: Canvas, id: str) -> u64 {

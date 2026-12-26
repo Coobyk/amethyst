@@ -259,7 +259,7 @@ pub fn fresh_app() -> App {
         mode: EditMode.Source
         dark: true
         sidebar: true
-        right: true
+        right: false
         overlay: OverlayKind.None
         query: ""
         results: []
