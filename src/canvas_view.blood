@@ -220,7 +220,7 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                 }
             })
             canvas_paint_text(s, cv.clone(), mut v, p, cw, ch, zoom, vx, vy)
-            v.row("c-ctl-wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets.all(14.0) }, |mut v| {
+            v.row("c-ctl-wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 26.0, specified: true } }, |mut v| {
                 v.row("c-ctl", ui.Box { gap: 2.0, h: .Hug, w: .Hug, align: .Center, style: ctl_st }, |mut v| {
                     if cv.sel.len() > 0u64 {
                         icon_button(mut v, "c-edit", "pencil", p, false, 30.0, .CanvasEditSel)

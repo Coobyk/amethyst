@@ -604,7 +604,7 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
             }
         })
         v.on_input { move e => graph_event(e, positions.clone(), layout.nodes.clone()) }
-        v.row("gfoot", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+        v.row("gfoot", ui.Box { gap: 6.0, h: .Hug, align: .Center, pad: ui.Insets { bottom: 22.0, specified: true } }, |mut v| {
             v.spacer("g", .Fill, .Fixed(1.0))
             v.text("ghint", "Click a node to open it · scroll to zoom", hdr)
             v.spacer("g2", .Fill, .Fixed(1.0))
@@ -642,7 +642,7 @@ fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let props = if path.len() > 0u64 { amethyst.frontmatter.props_of(active_text(s)).len() } else { 0u64 }
     let is_md = path.len() > 0u64 && path.ends_with(".md")
     let mode_icon = if s.mode is .Preview { "book-open" } else if s.mode is .Source { if s.live_preview { "pencil" } else { "code-2" } } else { "columns" }
-    v.row("status", ui.Box { gap: 4.0, style: bg, h: .Fixed(22.0), align: .Center, justify: .End }, |mut v| {
+    v.row("status", ui.Box { gap: 4.0, style: bg, h: .Fixed(22.0), w: .Hug, align: .Center, justify: .End }, |mut v| {
         v.spacer("g", .Fill, .Fixed(1.0))
         if path.len() > 0u64 {
             v.row("sb-backlinks", ui.Box { gap: 5.0, h: .Hug, align: .Center, style: item }, |mut v| {
