@@ -1371,8 +1371,28 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .CycleMode => {
             cycle_mode(mut s)
             cmds.focus(focus_id(s))
+        },
+        .CopyCode(t) => {
+            if copy_to_clipboard(t.clone()) {
+                s.status = "Copied to clipboard"
+                s.status_ok = true
+            } else {
+                s.status = "Clipboard unavailable"
+                s.status_ok = false
+            }
         }
     }
+}
+
+fn copy_to_clipboard(text: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let dir = amethyst.vault.config_dir()
+    let _ = amethyst.vault.mkdir(dir.clone())
+    let path = "${dir}/clipboard.txt"
+    let ok = try { std.sys.write_text(path.clone(), text.clone())?; true } catch { std.sys.IoError { .. } => false }
+    if !ok { return false }
+    let script = "if command -v pbcopy >/dev/null 2>&1; then pbcopy < ${path}; elif command -v wl-copy >/dev/null 2>&1; then wl-copy < ${path}; elif command -v xclip >/dev/null 2>&1; then xclip -selection clipboard < ${path}; elif command -v xsel >/dev/null 2>&1; then xsel --clipboard --input < ${path}; elif command -v clip.exe >/dev/null 2>&1; then clip.exe < ${path}; else exit 1; fi"
+    let cmd = std.sys.shell_command(script)
+    try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
 }
 
 fn canvas_edit_save(mut s: App) needs { std.sys.Fs } {

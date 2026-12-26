@@ -229,10 +229,14 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                         .Code => {
                             let css = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(p.border) })
                             v.col("b${bi}", ui.Box { gap: 4.0, style: css }, |mut v| {
-                                if b.lang.len() > 0u64 {
-                                    let ls = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, amethyst.fonts.CODE) })
-                                    v.text("lang", b.lang.clone(), ls)
-                                }
+                                v.row("code-head", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+                                    if b.lang.len() > 0u64 {
+                                        let ls = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, amethyst.fonts.CODE) })
+                                        v.text("lang", b.lang.clone(), ls)
+                                    }
+                                    v.spacer("cg", .Fill, .Fixed(1.0))
+                                    icon_button(mut v, "copy-code", "copy", p, false, 22.0, .CopyCode(b.text.clone()))
+                                })
                                 let cs = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.CODE) })
                                 v.text("code", if b.text.len() == 0u64 { " " } else { b.text.clone() }, cs)
                             })

@@ -119,6 +119,7 @@ pub enum Msg {
     CanvasEditSel
     CanvasEditText(str)
     CanvasEditSave
+    CopyCode(str)
 }
 
 pub struct App {
@@ -536,7 +537,7 @@ pub fn close_pane(mut s: App, pi: u64) needs { std.sys.Fs, std.sys.Process } {
 pub fn cycle_mode(mut s: App) needs { std.sys.Env, std.sys.Fs } {
     s.mode = match s.mode {
         .Preview => .Source
-        .Source => .Split
+        .Source => .Preview
         .Split => .Preview
     }
     save_ui_state(s)
