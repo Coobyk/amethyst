@@ -12,30 +12,128 @@ pub struct FuzzyHit {
     pub score: u64
 }
 
+fn token_score(query: str, text: str) -> u64 {
+    let toks = query.trim().split(" ")
+    let any = false
+    let score = 0u64
+    for tk in toks {
+        let t = tk.trim()
+        if t.len() == 0u64 { continue }
+        any = true
+        if !amethyst.util.contains_ci(text, t.clone()) { return 0u64 }
+        score += 200u64
+        if amethyst.util.contains_ci(amethyst.util.stem(text.clone()), t.clone()) { score += 40u64 }
+    }
+    if !any { return 0u64 }
+    score
+}
+
+fn parse_lower(s: str) -> str {
+    amethyst.util.lower(s)
+}
+
+/// Match a token against a line/full text with simple search operators.
+/// Returns 0 for no match, >0 for a match score; negative tokens handled outside.
+fn token_match(token: str, path: str, title: str, content: str) -> u64 {
+    let t = token.trim()
+    if t.len() == 0u64 { return 1u64 }
+    if t.starts_with("path:") {
+        let v = t[5u64..].trim()
+        if v.len() == 0u64 { return 1u64 }
+        return if amethyst.util.contains_ci(path, v.clone()) { 30u64 } else { 0u64 }
+    }
+    if t.starts_with("file:") {
+        let v = t[5u64..].trim()
+        if v.len() == 0u64 { return 1u64 }
+        return if amethyst.util.contains_ci(title, v.clone()) { 30u64 } else { 0u64 }
+    }
+    if t.starts_with("content:") {
+        let v = t[8u64..].trim()
+        if v.len() == 0u64 { return 1u64 }
+        return if amethyst.util.contains_ci(content, v.clone()) { 20u64 } else { 0u64 }
+    }
+    if t.starts_with("tag:") {
+        let v = t[4u64..].trim()
+        let clean = if v.starts_with("#") { v[1u64..].clone() } else { v.clone() }
+        if clean.len() == 0u64 { return 1u64 }
+        let needle = "#${clean}"
+        return if amethyst.util.contains_ci(content, needle) { 25u64 } else { 0u64 }
+    }
+    if t.starts_with("task:") {
+        let v = t[5u64..].trim()
+        let want_done = amethyst.util.eq_ci(v.clone(), "done")
+        for line in content.lines() {
+            let l = line.trim()
+            if l.starts_with("- [") {
+                let done = l.starts_with("- [x]") || l.starts_with("- [X]")
+                if v.len() == 0u64 || v == "todo" || want_done == done { return 20u64 }
+            }
+        }
+        return 0u64
+    }
+    if amethyst.util.contains_ci(content, t.clone()) { return 20u64 }
+    if amethyst.util.contains_ci(title, t.clone()) { return 15u64 }
+    0u64
+}
+
 pub fn search(query: str, paths: Vec<str>, contents: Map<str, str>) -> Vec<Hit> {
     let out: Vec<Hit> = []
     let q = query.trim()
     if q.len() == 0u64 { return out }
+    let tokens = q.split(" ")
     for p in paths {
-        let content = contents.lookup(p) ?? ""
+        let content = contents.lookup(p.clone()) ?? ""
         if content.len() == 0u64 { continue }
-        let ln = 0u64
-        let title = amethyst.util.stem(p)
-        let title_hit = false
-        if amethyst.util.contains_ci(title, q) { title_hit = true }
-        for line in content.lines() {
-            ln += 1u64
-            if amethyst.util.contains_ci(line, q) {
-                let t = line.trim()
-                let snippet = if t.len() > 120u64 { t[..t.floor_char_boundary(120u64)].clone() } else { t.clone() }
-                let score = 10u64 + (if title_hit { 5u64 } else { 0u64 })
-                out.push(Hit { path: p.clone(), line: ln, snippet, score })
-                break
+        let title = amethyst.util.stem(amethyst.util.basename(p.clone()))
+        let score = 0u64
+        let ok = true
+        let any = false
+        for tk in tokens.clone() {
+            let t = tk.trim()
+            if t.len() == 0u64 { continue }
+            any = true
+            if t.starts_with("-") && t.len() > 1u64 {
+                let v = t[1u64..].trim()
+                if token_match(v.clone(), p.clone(), title.clone(), content.clone()) > 0u64 { ok = false; break }
+            } else {
+                let s = token_match(t.clone(), p.clone(), title.clone(), content.clone())
+                if s == 0u64 { ok = false; break }
+                score += s
             }
         }
+        if !ok || !any { continue }
+        let ln = 0u64
+        let snippet = ""
+        // Find the first line containing the first plain token for context.
+        let first_term = first_positive_token(tokens.clone())
+        for line in content.lines() {
+            ln += 1u64
+            if snippet.len() == 0u64 && (first_term.len() == 0u64 || amethyst.util.contains_ci(line, first_term.clone())) {
+                let tline = line.trim()
+                snippet = if tline.len() > 120u64 { tline[..tline.floor_char_boundary(120u64)].clone() } else { tline.clone() }
+            }
+        }
+        let title_bonus = if token_score(first_term.clone(), p.clone()) > 0u64 { 5u64 } else { 0u64 }
+        out.push(Hit { path: p.clone(), line: ln, snippet, score: score + title_bonus })
     }
     out.sort_by { a, b => std.Ord.cmp(b.score, a.score) }
     out
+}
+
+fn first_positive_token(tokens: Vec<str>) -> str {
+    for tk in tokens {
+        let t = tk.trim()
+        if t.len() == 0u64 || t.starts_with("-") { continue }
+        if t.contains(":") {
+            let idx = 0u64
+            for i in 0..t.len() { if t.byte(i) == 58u8 { idx = i; break } }
+            let v = t[idx + 1u64..].trim()
+            if v.len() > 0u64 { return v.clone() }
+            continue
+        }
+        return t.clone()
+    }
+    "".clone()
 }
 
 pub fn fuzzy_score(query: str, text: str) -> u64 {
@@ -73,8 +171,9 @@ pub fn fuzzy(query: str, paths: Vec<str>) -> Vec<FuzzyHit> {
         for p in paths { out.push(FuzzyHit { path: p.clone(), score: 0u64 }) }
         return out
     }
-    for p in paths {
-        let s = fuzzy_score(q, p)
+    for p in paths.clone() {
+        let ts = token_score(q.clone(), p.clone())
+        let s = if ts > 0u64 { 10000u64 + ts } else { fuzzy_score(q.clone(), p.clone()) }
         if s > 0u64 { out.push(FuzzyHit { path: p.clone(), score: s }) }
     }
     out.sort_by { a, b => std.Ord.cmp(b.score, a.score) }

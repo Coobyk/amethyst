@@ -154,7 +154,7 @@ pub fn port_hit(c: Canvas, x: f64, y: f64, r: f64) -> str {
 pub fn Canvas.add_card(mut c: Canvas, x: f64, y: f64, text: str) -> str {
     let n = c.nodes.len() + 1u64
     let id = "card-${n}"
-    c.nodes.push(CNode { id: id.clone(), kind: "text", text: text.clone(), file: "", x, y, w: 260.0, h: 100.0 })
+    c.nodes.push(CNode { id: id.clone(), kind: "text", text: text.clone(), file: "", x, y, w: 250.0, h: 60.0 })
     c.sel = id.clone()
     id
 }

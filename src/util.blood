@@ -4,6 +4,13 @@ pub fn ascii_lower(b: u8) -> u8 {
     if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
 }
 
+pub fn lower(s: str) -> str {
+    let b: [u8] = s
+    let out: Vec<u8> = []
+    for i in 0..b.len { out.push(ascii_lower(b[i])) }
+    try { std.text.from_utf8_slice(out)? } catch { std.Malformed { .. } => s.clone() }
+}
+
 pub fn eq_ci(a: str, b: str) -> bool {
     let x: [u8] = a
     let y: [u8] = b

@@ -42,16 +42,19 @@ fn refresh_overlay(mut s: App) {
             for r in s.recent {
                 let exists = false
                 for f in s.files { if f == r { exists = true; break } }
-                if exists { s.results.push(r.clone()) }
+                if exists && s.results.len() < 20u64 { s.results.push(r.clone()) }
             }
             for f in s.files {
+                if s.results.len() >= 20u64 { break }
                 let seen = false
                 for r in s.results { if r == f { seen = true; break } }
                 if !seen { s.results.push(f.clone()) }
             }
         } else {
             let hits = amethyst.search.fuzzy(s.query, s.files)
-            for h in hits { s.results.push(h.path.clone()) }
+            for h in hits {
+                if s.results.len() < 20u64 { s.results.push(h.path.clone()) }
+            }
         }
     } else if s.overlay is .Search {
         if s.query.trim().len() > 0u64 {
@@ -65,9 +68,27 @@ fn refresh_overlay(mut s: App) {
         }
     } else if s.overlay is .Palette {
         let cmds = palette_commands()
-        for i in 0..cmds.len() {
-            if s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, cmds[i]) > 0u64 {
-                s.results.push(cmds[i].clone())
+        let sorted: Vec<str> = []
+        for c in cmds.clone() { sorted.push(c.clone()) }
+        sorted.sort_by { a, b => std.Ord.cmp(amethyst.util.lower(amethyst.command_suffix(a.clone())), amethyst.util.lower(amethyst.command_suffix(b.clone()))) }
+        // Pinned commands first, in pinned order.
+        for pin in s.palette_pins.clone() {
+            if s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, pin.clone()) > 0u64 {
+                s.results.push(pin.clone())
+            }
+        }
+        // Recent commands next (when present in the command list).
+        for rc in s.palette_recent.clone() {
+            if s.results.contains(rc.clone()) { continue }
+            let valid = cmds.contains(rc.clone())
+            if valid && (s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, rc.clone()) > 0u64) {
+                s.results.push(rc.clone())
+            }
+        }
+        for c in sorted {
+            if s.results.contains(c.clone()) { continue }
+            if s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, c.clone()) > 0u64 {
+                s.results.push(c.clone())
             }
         }
     } else if s.overlay is .Template {
@@ -140,80 +161,203 @@ fn open_history(mut s: App) needs { std.sys.Process } {
 
 fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     s.overlay = .None
-    if name == "New note" {
-        s.overlay = .NewNote
-        s.new_name = ""
-        s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
-    } else if name == "New canvas" {
-        s.overlay = .NewCanvas
-        s.new_name = ""
-        s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
-    } else if name == "Quick switcher" {
+    let cname = amethyst.command_suffix(name)
+    if cname == "Open quick switcher" || cname == "Quick switcher" {
         s.overlay = .QuickSwitcher
         s.query = ""
         refresh_overlay(mut s)
-    } else if name == "Search vault" {
+    } else if cname == "Open command palette" || cname == "Command palette" {
+        s.overlay = .Palette
+        s.query = ""
+        refresh_overlay(mut s)
+    } else if cname == "Search in all files" || cname == "Search vault" {
         s.overlay = .Search
         s.query = ""
         refresh_overlay(mut s)
-    } else if name == "Graph view" {
+    } else if cname == "Find in view" {
+        s.overlay = .Search
+        s.query = ""
+        refresh_overlay(mut s)
+    } else if cname == "New note" {
+        let folder = amethyst.util.dirname(current_tab(s) ?? "")
+        let rel = amethyst.vault.create_note(s.vault, folder, "")
+        s.files = amethyst.vault.scan(s.vault)
+        s.contents.insert(rel.clone(), "")
+        rebuild_index(mut s)
+        open_note(mut s, rel)
+        s.overlay = .None
+        s.status = "Created note"
+        s.status_ok = true
+        save_ui_state(s)
+    } else if cname == "New note in new pane" {
+        if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+        split_pane(mut s)
+        let folder = amethyst.util.dirname(current_tab(s) ?? "")
+        let rel = amethyst.vault.create_note(s.vault, folder, "")
+        s.files = amethyst.vault.scan(s.vault)
+        s.contents.insert(rel.clone(), "")
+        rebuild_index(mut s)
+        open_note(mut s, rel)
+        s.overlay = .None
+        s.status = "Created note"
+        s.status_ok = true
+    } else if cname == "New canvas" {
+        s.overlay = .NewCanvas
+        s.new_name = ""
+        s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
+    } else if cname == "Open graph view" || cname == "Graph view" {
         let pi = active_pane(s)
         if s.panes.len() > 0u64 { s.panes[pi].view = .Graph }
-    } else if name == "Toggle theme" {
+    } else if cname == "Toggle theme" {
         s.dark = !s.dark
         save_ui_state(s)
-    } else if name == "Toggle sidebar" {
+    } else if cname == "Toggle sidebar" || cname == "Toggle left sidebar" {
         s.sidebar = !s.sidebar
         save_ui_state(s)
-    } else if name == "Toggle right panel" {
+    } else if cname == "Toggle right panel" || cname == "Toggle right sidebar" {
         s.right = !s.right
         save_ui_state(s)
-    } else if name == "Cycle editor mode" {
+    } else if cname == "Cycle editor mode" || cname == "Toggle reading view" {
         cycle_mode(mut s)
-    } else if name == "Save note" {
+    } else if cname == "Toggle source mode" {
+        s.live_preview = !s.live_preview
+        s.mode = .Source
+    } else if cname == "Save note" || cname == "Save current file" {
         save_active_tab(mut s)
         if s.index_dirty { rebuild_index(mut s) }
         save_ui_state(s)
-    } else if name == "Import vault" {
+    } else if cname == "Import vault" {
         s.overlay = .Import
         if s.import_dst.len() == 0u64 {
             let home = amethyst.vault.home_dir()
             s.import_dst = if s.vault.len() > 0u64 { s.vault.clone() } else { "${home}/AmethystVault" }
         }
-    } else if name == "Open today's daily note" {
+    } else if cname == "Open today's daily note" {
         open_daily(mut s)
-    } else if name == "Insert template" {
+    } else if cname == "Insert template" {
         s.overlay = .Template
         s.query = ""
         refresh_overlay(mut s)
-    } else if name == "Toggle bookmark" {
+    } else if cname == "Toggle bookmark" {
         toggle_bookmark(mut s)
-    } else if name == "Version history" {
+    } else if cname == "Version history" {
         open_history(mut s)
-    } else if name == "Save workspace layout" || name == "Open workspace layout" {
+    } else if cname == "Save workspace layout" || cname == "Open workspace layout" {
         s.overlay = .Workspace
         s.workspace_name = ""
         s.workspaces = amethyst.features.load_workspaces()
-    } else if name == "Split pane" {
+    } else if cname == "Split pane" || cname == "Split right" {
         if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
         split_pane(mut s)
-    } else if name == "Split pane down" {
+    } else if cname == "Split pane down" || cname == "Split down" {
         if s.panes.len() <= 1u64 { s.pane_axis = 1u8 }
         split_pane(mut s)
-    } else if name == "Rename note" {
+    } else if cname == "Rename note" || cname == "Rename file" {
         if current_tab(s) is .Some(p) { s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
-    } else if name == "Delete note" {
+    } else if cname == "Delete note" || cname == "Delete file" {
         if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone() }
-    } else if name == "New folder" {
+    } else if cname == "New folder" {
         s.overlay = .NewFolder
         s.folder_name = ""
-    } else if name == "Sync with server" {
+    } else if cname == "Sync with server" {
         s.overlay = .Sync
         s.sync_status = ""
-    } else if name == "Command palette" {
-        s.overlay = .Palette
-        s.query = ""
-        refresh_overlay(mut s)
+    } else if cname == "Close current tab" {
+        if active_tab_index(s) is .Some(ti) { close_tab(mut s, active_pane(s), ti); save_ui_state(s) }
+    } else if cname == "Add file property" {
+        s.overlay = .Property
+        s.prop_key = ""
+        s.prop_value = ""
+    } else if cname == "Open settings" {
+        s.overlay = .Settings
+    } else if cname == "Open help" {
+        s.overlay = .Help
+    } else if cname == "Navigate back" {
+        if s.nav_index > 1u64 {
+            s.nav_index -= 1u64
+            open_note_raw(mut s, s.nav_history[s.nav_index - 1u64].clone())
+        }
+    } else if cname == "Navigate forward" {
+        if s.nav_index < s.nav_history.len() {
+            s.nav_index += 1u64
+            open_note_raw(mut s, s.nav_history[s.nav_index - 1u64].clone())
+        }
+    } else if cname == "Toggle checkbox status" {
+        if active_tab_index(s) is .Some(ti) {
+            let pi = active_pane(s)
+            let prev = s.panes[pi].tabs[ti].text.clone()
+            let cur = s.panes[pi].tabs[ti].cursor
+            let next = toggle_checkbox_at_line(prev.clone(), cur)
+            if next != prev { commit_text(mut s, pi, ti, prev, next, cur, false) }
+        }
+    } else if cname == "Toggle bold" {
+        apply_wrap(mut s, "**", "**")
+    } else if cname == "Toggle italic" {
+        apply_wrap(mut s, "*", "*")
+    } else if cname == "Delete paragraph" {
+        if active_tab_index(s) is .Some(ti) {
+            let pi = active_pane(s)
+            let cur = s.panes[pi].tabs[ti].cursor
+            let prev = s.panes[pi].tabs[ti].text.clone()
+            let next = delete_paragraph_at(prev.clone(), cur)
+            if next != prev { commit_text(mut s, pi, ti, prev, next, next.len(), false) }
+        }
+    }
+}
+
+fn toggle_checkbox_at_line(text: str, cursor: u64) -> str {
+    let lines = text.lines()
+    let line_no = 0u64
+    let off = 0u64
+    let cur_line = 0u64
+    for i in 0..lines.len() {
+        if off <= cursor && cursor <= off + lines[i].len() + 1u64 { cur_line = i; break }
+        off += lines[i].len() + 1u64
+    }
+    let out = ""
+    for i in 0..lines.len() {
+        let l = lines[i].clone()
+        if i == cur_line {
+            if l.contains("- [ ]") { l = l.replace("- [ ]", "- [x]") }
+            else if l.contains("- [x]") { l = l.replace("- [x]", "- [ ]") }
+            else if l.contains("- [X]") { l = l.replace("- [X]", "- [ ]") }
+            else { l = l.replace("- ", "- [ ] ") }
+        }
+        if i > 0u64 { out.push("\n") }
+        out.push(l)
+    }
+    out
+}
+
+fn delete_paragraph_at(text: str, cursor: u64) -> str {
+    let lines = text.lines()
+    let cur_line = 0u64
+    let off = 0u64
+    for i in 0..lines.len() {
+        if off <= cursor && cursor <= off + lines[i].len() + 1u64 { cur_line = i; break }
+        off += lines[i].len() + 1u64
+    }
+    let out = ""
+    for i in 0..lines.len() {
+        if i == cur_line { continue }
+        if out.len() > 0u64 { out.push("\n") }
+        out.push(lines[i].clone())
+    }
+    out
+}
+
+fn apply_wrap(mut s: App, open: str, close: str) needs { std.sys.Fs } {
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let prev = s.panes[pi].tabs[ti].text.clone()
+        let cur = s.panes[pi].tabs[ti].cursor
+        let anc = if s.sel_anchor <= prev.len() { s.sel_anchor } else { cur }
+        let a = if anc < cur { anc } else { cur }
+        let b = if anc < cur { cur } else { anc }
+        let mid = if b > a { prev[a..b].clone() } else { "text".clone() }
+        let next = "${prev[..a]}${open}${mid}${close}${prev[b..]}"
+        commit_text(mut s, pi, ti, prev, next, a + open.len() + mid.len() + close.len(), false)
+        s.sel_anchor = a + open.len() + mid.len() + close.len()
     }
 }
 
@@ -258,6 +402,13 @@ fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         s.status = "Inserted template ${amethyst.util.stem(name)}"
         s.status_ok = true
     } else if s.overlay is .Palette {
+        let nm = name.clone()
+        let kept: Vec<str> = []
+        for r in s.palette_recent.clone() { if r != nm { kept.push(r.clone()) } }
+        let next: Vec<str> = []
+        next.push(nm.clone())
+        for r in kept { if next.len() < 100u64 { next.push(r.clone()) } }
+        s.palette_recent = next
         run_command(mut s, name)
     } else {
         let ov = s.overlay
@@ -416,18 +567,39 @@ fn toggle_task(text: str, target: str) -> str {
     out
 }
 
+fn valid_file_name(name: str) -> bool {
+    let t = name.trim()
+    if t.len() == 0u64 { return false }
+    if t.starts_with(".") { return false }
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b == 47u8 || b == 92u8 || b == 58u8 || b == 42u8 || b == 63u8 || b == 34u8 || b == 60u8 || b == 62u8 || b == 124u8 || b == 35u8 || b == 94u8 || b < 32u8 { return false }
+    }
+    if t.contains("[[") || t.contains("]]") || t.contains("%%") { return false }
+    true
+}
+
 fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let p = current_tab(s) ?? ""
     let name = s.rename_name.trim().clone()
-    if p.len() == 0u64 || name.len() == 0u64 { s.overlay = .None; return }
+    if p.len() == 0u64 { s.overlay = .None; return }
+    if name.len() == 0u64 {
+        s.status = "File name cannot be empty"
+        s.status_ok = false
+        return
+    }
+    if !valid_file_name(name.clone()) {
+        s.status = "Invalid file name"
+        s.status_ok = false
+        return
+    }
     let dir = amethyst.util.dirname(p.clone())
     let ext = if p.ends_with(".canvas") { ".canvas" } else { ".md" }
     let new_rel = if dir.len() == 0u64 { "${name}${ext}" } else { "${dir}/${name}${ext}" }
     if new_rel == p { s.overlay = .None; return }
     if amethyst.vault.exists("${s.vault}/${new_rel}") {
-        s.status = "A note named ${name} already exists"
+        s.status = "There's already a file with the same name"
         s.status_ok = false
-        s.overlay = .None
         return
     }
     if active_tab_index(s) is .Some(ti) { save_tab(mut s, active_pane(s), ti) }
@@ -554,7 +726,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .NewNoteOpen => {
             if s.vault.len() > 0u64 {
-                let folder = amethyst.util.dirname(current_tab(s) ?? "")
+                let folder = ""
                 let rel = amethyst.vault.create_note(s.vault, folder, "")
                 s.files = amethyst.vault.scan(s.vault)
                 s.contents.insert(rel.clone(), "")
@@ -949,7 +1121,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .GraphZoom(z) => {
             let next = s.graph_zoom * z
-            s.graph_zoom = if next < 0.6 { 0.6 } else if next > 1.9 { 1.9 } else { next }
+            s.graph_zoom = if next < 0.008 { 0.008 } else if next > 8.0 { 8.0 } else { next }
         },
         .PreviewText(t) => {
             if active_tab_index(s) is .Some(ti) {
@@ -1096,7 +1268,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 let base = amethyst.util.dirname(current_tab(s) ?? "")
                 let n = 0u64
                 while n < 100u64 {
-                    let nm = if n == 0u64 { "New folder".clone() } else { "New folder ${n}" }
+                    let nm = if n == 0u64 { "Untitled".clone() } else { "Untitled ${n}" }
                     let rel = if base.len() == 0u64 { nm.clone() } else { "${base}/${nm}" }
                     if !amethyst.vault.exists("${s.vault}/${rel}") {
                         if amethyst.vault.mkdir("${s.vault}/${rel}") {
@@ -1229,7 +1401,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                         if clicks >= 2u8 {
                             let n = cv.nodes.len()
                             let off = 18.0 * (n % 6u64).to_f64()
-                            let id = s.panes[pi].tabs[ti].canvas.add_card(wx - 130.0 + off, wy - 50.0 + off, "New card".clone())
+                            let id = s.panes[pi].tabs[ti].canvas.add_card(wx - 125.0 + off, wy - 30.0 + off, "New card".clone())
                             s.canvas_edit_id = id
                             s.canvas_edit_text = "New card".clone()
                             s.overlay = .CanvasText
@@ -1302,8 +1474,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     let cv = s.panes[pi].tabs[ti].canvas.clone()
                     let z0 = cv.zoom.to_f32()
                     let z1 = z0 * factor
-                    if z1 < 0.25 { z1 = 0.25 }
-                    if z1 > 2.5 { z1 = 2.5 }
+                    if z1 < 0.0625 { z1 = 0.0625 }
+                    if z1 > 2.0 { z1 = 2.0 }
                     let pxc = cv.view_x + (x / z0).to_f64()
                     let pyc = cv.view_y + (y / z0).to_f64()
                     s.panes[pi].tabs[ti].canvas.zoom = z1.to_f64()
@@ -1318,8 +1490,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 if s.panes[pi].tabs[ti].view is .Canvas {
                     let cv = s.panes[pi].tabs[ti].canvas.clone()
                     let z1 = cv.zoom * factor.to_f64()
-                    if z1 < 0.25 { z1 = 0.25 }
-                    if z1 > 2.5 { z1 = 2.5 }
+                    if z1 < 0.0625 { z1 = 0.0625 }
+                    if z1 > 2.0 { z1 = 2.0 }
                     s.panes[pi].tabs[ti].canvas.zoom = z1
                 }
             }
@@ -1344,7 +1516,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     let cy = cv.view_y + ((ah * 0.5) / zoom).to_f64()
                     let n = cv.nodes.len()
                     let off = 18.0 * (n % 6u64).to_f64()
-                    let id = s.panes[pi].tabs[ti].canvas.add_card(cx - 130.0 + off, cy - 50.0 + off, "New card".clone())
+                    let id = s.panes[pi].tabs[ti].canvas.add_card(cx - 125.0 + off, cy - 30.0 + off, "New card".clone())
                     s.canvas_edit_id = id
                     s.canvas_edit_text = "New card".clone()
                     s.overlay = .CanvasText
@@ -1393,8 +1565,181 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.status = "Clipboard unavailable"
                 s.status_ok = false
             }
+        },
+        .SetRightTab(t) => { s.right_tab = t; s.right = true },
+        .ToggleRibbon => { s.ribbon = !s.ribbon },
+        .CycleSort => { s.sort_mode = if s.sort_mode == 0u64 { 1u64 } else { 0u64 } },
+        .ToggleAutoReveal => { s.auto_reveal = !s.auto_reveal },
+        .ToggleCollapseAll => {
+            s.collapse_all = !s.collapse_all
+            for f in s.folders.clone() { s.collapsed.insert(f.clone(), s.collapse_all) }
+        },
+        .ToggleExplorerSearch => {
+            s.explorer_search = !s.explorer_search
+            if !s.explorer_search { s.explorer_query = "" }
+        },
+        .SetExplorerQuery(q) => { s.explorer_query = q.clone() },
+        .ToggleLivePreview => { s.live_preview = !s.live_preview },
+        .StatusBacklinks => { s.right = true; s.right_tab = 0u64; save_ui_state(s) },
+        .StatusProperties => { s.right = true; s.right_tab = 2u64; save_ui_state(s) },
+        .StatusCycleMode => { cycle_mode(mut s); cmds.focus(focus_id(s)) },
+        .OpenHelp => { s.overlay = .Help },
+        .OpenSettings => { s.overlay = .Settings },
+        .NavBack => {
+            if s.nav_index > 1u64 {
+                s.nav_index -= 1u64
+                let p = s.nav_history[s.nav_index - 1u64].clone()
+                open_note_raw(mut s, p)
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
+        },
+        .NavForward => {
+            if s.nav_index < s.nav_history.len() {
+                s.nav_index += 1u64
+                let p = s.nav_history[s.nav_index - 1u64].clone()
+                open_note_raw(mut s, p)
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
+        },
+        .GraphToggleArrows => { s.graph_arrows = !s.graph_arrows },
+        .GraphZoomFit => { s.graph_zoom = 1.0 },
+        .GraphToggleFilters => { s.graph_filters_open = !s.graph_filters_open },
+        .PaletteTogglePin(cmd) => {
+            let found = false
+            let kept: Vec<str> = []
+            for p in s.palette_pins.clone() {
+                if p == cmd { found = true } else { kept.push(p.clone()) }
+            }
+            if found {
+                s.palette_pins = kept
+                s.status = "Unpinned ${cmd}"
+            } else {
+                s.palette_pins = kept
+                s.palette_pins.push(cmd.clone())
+                s.status = "Pinned ${cmd}"
+            }
+            s.status_ok = true
+        },
+        .GraphToggleTags => { s.graph_tags = !s.graph_tags },
+        .GraphToggleAttachments => { s.graph_attachments = !s.graph_attachments },
+        .GraphToggleOrphans => { s.graph_orphans = !s.graph_orphans },
+        .CloseCurrentTab => {
+            if active_tab_index(s) is .Some(ti) {
+                close_tab(mut s, active_pane(s), ti)
+                save_ui_state(s)
+            }
+        },
+        .OpenHeading(idx) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                let headings = amethyst.markdown.heading_texts(text.clone())
+                if idx < headings.len() {
+                    let h = headings[idx]
+                    // Find the line that starts with the heading's hashes.
+                    let lines = text.lines()
+                    let off = 0u64
+                    for i in 0..lines.len() {
+                        let l = lines[i].trim()
+                        if l.starts_with("#") && l.ends_with(h.text.clone()) {
+                            s.panes[pi].tabs[ti].cursor = off
+                            s.sel_anchor = off
+                            break
+                        }
+                        off += lines[i].len() + 1u64
+                    }
+                    cmds.focus(focus_id(s))
+                }
+            }
+        },
+        .SwitcherNewTab => {
+            if s.results.len() > 0u64 && s.selected < s.results.len() {
+                let p = s.results[s.selected].clone()
+                open_in_new_tab(mut s, p)
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
+        },
+        .SwitcherSplit => {
+            if s.results.len() > 0u64 && s.selected < s.results.len() {
+                let p = s.results[s.selected].clone()
+                if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+                split_pane(mut s)
+                open_note(mut s, p)
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
+        },
+        .SwitcherCreate => {
+            if s.vault.len() > 0u64 {
+                let nm = s.query.trim().clone()
+                if nm.len() == 0u64 { nm = "Untitled".clone() }
+                let rel = amethyst.vault.create_note(s.vault, "", nm)
+                s.files = amethyst.vault.scan(s.vault)
+                s.contents.insert(rel.clone(), "")
+                rebuild_index(mut s)
+                open_note(mut s, rel)
+                s.overlay = .None
+                s.query = ""
+                s.status = "Created note"
+                s.status_ok = true
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
+        },
+        .OverlayTyping(key, mods) => {
+            if s.overlay is .QuickSwitcher {
+                if mods.cmd || mods.ctrl {
+                    if mods.opt {
+                        if s.results.len() > 0u64 && s.selected < s.results.len() {
+                            let p = s.results[s.selected].clone()
+                            if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+                            split_pane(mut s)
+                            open_note(mut s, p)
+                            save_ui_state(s)
+                        }
+                    } else {
+                        if s.results.len() > 0u64 && s.selected < s.results.len() {
+                            open_in_new_tab(mut s, s.results[s.selected].clone())
+                            save_ui_state(s)
+                        }
+                    }
+                } else if mods.shift {
+                    if s.vault.len() > 0u64 && s.query.trim().len() > 0u64 {
+                        let nm = s.query.trim().clone()
+                        let rel = amethyst.vault.create_note(s.vault, "", nm)
+                        s.files = amethyst.vault.scan(s.vault)
+                        s.contents.insert(rel.clone(), "")
+                        rebuild_index(mut s)
+                        open_note(mut s, rel)
+                        s.overlay = .None
+                        s.query = ""
+                        save_ui_state(s)
+                    }
+                }
+            }
         }
     }
+}
+
+fn open_in_new_tab(mut s: App, path: str) needs { std.sys.Fs } {
+    ensure_pane(mut s)
+    let pi = active_pane(s)
+    let p = path.trim().clone()
+    let text = s.contents.lookup(p.clone()) ?? amethyst.vault.read(s.vault, p.clone())
+    let is_canvas = p.ends_with(".canvas")
+    let cv = if is_canvas { amethyst.canvas.parse(text.clone()) } else { amethyst.canvas.empty() }
+    let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }
+    let end_at = text.len()
+    touch_recent(mut s, p.clone())
+    s.panes[pi].tabs.push(Tab { path: p.clone(), text, cursor: end_at, dirty: false, view: vw, canvas: cv })
+    s.panes[pi].active = s.panes[pi].tabs.len() - 1u64
+    s.panes[pi].view = vw
+    s.overlay = .None
+    s.sel_anchor = end_at
+    s.sel_drag = false
 }
 
 fn copy_to_clipboard(text: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -1446,17 +1791,15 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         return
     }
     let bg = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text) })
-    let rib_w = if s.ready { 44.0 } else { 0.0 }
-    let side_w = if s.sidebar && s.ready { 264.0 } else { 0.0 }
-    let right_w = if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { 280.0 } else { 0.0 }
+    let rib_w = if s.ribbon && s.ready { amethyst.theme.RIBBON_W } else { 0.0 }
+    let side0 = if s.sidebar && s.ready { s.sidebar_w } else { 0.0 }
+    let right0 = if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { s.right_w } else { 0.0 }
     // Narrow windows: drop the right panel first, then the left sidebar, so
     // the editor keeps a usable column instead of overflowing.
-    let sw0 = side_w
-    let rw = if width - rib_w - sw0 - right_w < 360.0 { 0.0 } else { right_w }
-    let sw = if width - rib_w - sw0 - rw < 360.0 { 0.0 } else { sw0 }
+    let rw = if width - rib_w - side0 - right0 < 360.0 { 0.0 } else { right0 }
+    let sw = if width - rib_w - side0 - rw < 360.0 { 0.0 } else { if side0 < amethyst.theme.SIDEBAR_MIN { amethyst.theme.SIDEBAR_MIN } else { side0 } }
     let center_w = if width - rib_w - sw - rw > 320.0 { width - rib_w - sw - rw } else { 320.0 }
-    let center_st = v.style(ui.Style { animate: true })
-    v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
+    v.stack("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .PaletteOpen)
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
@@ -1469,19 +1812,31 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods { cmd: true }, .SelectAll)
+        v.key(ui.KeyIn.Char { ch: 119u32 }, ui.Mods { cmd: true }, .CloseCurrentTab)
+        v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true }, .NewNoteOpen)
+        v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .RenameOpen)
+        v.key(ui.KeyIn.F { n: 1u8 }, ui.Mods {}, .OpenHelp)
+        v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .OpenSettings)
         v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
         if s.overlay != .None {
             v.key(ui.KeyIn.Enter, ui.Mods {}, .OverlayAccept)
             v.key(ui.KeyIn.Down, ui.Mods {}, .OverlayMove(1i64))
             v.key(ui.KeyIn.Up, ui.Mods {}, .OverlayMove(-1i64))
         }
+        if s.overlay is .QuickSwitcher {
+            v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .SwitcherNewTab)
+            v.key(ui.KeyIn.Enter, ui.Mods { cmd: true, opt: true }, .SwitcherSplit)
+            v.key(ui.KeyIn.Enter, ui.Mods { shift: true }, .SwitcherCreate)
+        }
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
-            if s.ready { draw_ribbon(s, mut v, p) }
+            if rib_w > 0.0 { draw_ribbon(s, mut v, p) }
             if sw > 0.0 { draw_sidebar(s, mut v, p) }
             draw_center(s, mut v, p, center_w)
             if rw > 0.0 { draw_right(s, mut v, p) }
         })
-        draw_status(s, mut v, p)
+        v.row("status-layer", ui.Box { h: .Fill, w: .Fill, align: .End, justify: .End }, |mut v| {
+            draw_status(s, mut v, p)
+        })
     })
 }
 

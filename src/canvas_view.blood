@@ -107,7 +107,7 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
     let ch = if vp.h > 100.0 { vp.h - 66.0 } else { 40.0 }
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
     let zr = cv.zoom.to_f32()
-    let zoom = if zr < 0.25 { 0.25 } else if zr > 2.5 { 2.5 } else { zr }
+    let zoom = if zr < 0.0625 { 0.0625 } else if zr > 2.0 { 2.0 } else { zr }
     let vx = cv.view_x.to_f32()
     let vy = cv.view_y.to_f32()
     let dot_ink = ui.Color.with_alpha(p.muted, 0.22)

@@ -82,6 +82,7 @@ test "renders all markdown block types without panicking" {
         let _ = amethyst.vault.write(root, "Link.md", "target\n")
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
+        app.mode = .Preview
         let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
@@ -101,6 +102,7 @@ test "typing in reading view switches to editing" {
         let _ = amethyst.vault.write(root, "Note.md", "Hello")
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
+        app.mode = .Preview
         assert app.mode is .Preview
         assert app.panes[0u64].tabs[0u64].cursor == 5u64
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
@@ -154,10 +156,10 @@ test "mode chips switch editor mode" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let chip_id = ui.key("root").child("body").child("center").child("tabbar").child("tb-edit")
+        let chip_id = ui.key("root").child("body").child("center").child("pane").child("view-header").child("vh-mode")
         assert w.slab.shown.find(chip_id) is .Some(_)
         w.input_with(mut app, .Activate { id: chip_id }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
-        assert app.mode is .Source
+        assert app.mode is .Preview
     }
 }
 
@@ -173,8 +175,8 @@ test "desktop chrome has a tab bar and inline note title" {
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tb-edit")) is .Some(_)
-        let title = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("inline-title")
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("view-header").child("vh-mode")) is .Some(_)
+        let title = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input").child("inline-title")
         assert w.slab.shown.find(title) is .Some(_)
     }
 }
@@ -376,6 +378,7 @@ test "space bar inserts a space in source and reading modes" {
 
         let app2 = amethyst.fresh_app()
         amethyst.load_vault(mut app2, "", root)
+        app2.mode = .Preview
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app2, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
@@ -444,9 +447,12 @@ test "ctrl+e toggles editing and reading and code blocks get a copy button" {
         let _ = amethyst.vault.write(root, "Code.md", "```rust\nlet x = 1;\n```\n")
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
-        assert app.mode is .Preview
+        assert app.mode is .Source
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleMode, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.mode is .Preview
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let copy_id = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("b0").child("code-head").child("copy-code")
         assert w.slab.shown.find(copy_id) is .Some(_)
@@ -478,7 +484,7 @@ test "ctrl+k opens the quick switcher" {
     }
 }
 
-test "status bar shows word count and reading time for a note" {
+test "status bar shows word and character count for a note" {
     provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-readtime")?
         defer tmp.close_quiet()
@@ -486,12 +492,12 @@ test "status bar shows word count and reading time for a note" {
         let _ = amethyst.vault.write(root, "Story.md", "one two three four five\n")
         let app = amethyst.fresh_app()
         amethyst.load_vault(mut app, "", root)
-        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w2.slab.shown.find(ui.key("root").child("status").child("words")) is .Some(_)
-        assert w2.slab.shown.find(ui.key("root").child("status").child("read")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("words")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("chars")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("read")) is .None
     }
 }
 
@@ -529,16 +535,16 @@ test "status counts handle an empty note and a very long note" {
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert app.panes[0u64].tabs[0u64].path == "Empty.md"
-        assert w.slab.shown.find(ui.key("root").child("status").child("words")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("status").child("read")) is .None
+        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status").child("words")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status").child("chars")) is .Some(_)
         amethyst.open_note(mut app, "Long.md")
         assert app.panes[0u64].tabs[app.panes[0u64].active].path == "Long.md"
         let nw = amethyst.markdown.count_words(amethyst.active_text(app))
         assert nw == 700u64
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w2.slab.shown.find(ui.key("root").child("status").child("words")) is .Some(_)
-        assert w2.slab.shown.find(ui.key("root").child("status").child("read")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("words")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("chars")) is .Some(_)
     }
 }
 
@@ -557,7 +563,7 @@ test "ctrl+n focuses the new note so typing lands immediately" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let pi = app.panes[0u64].active
         assert app.panes[0u64].tabs[pi].path.ends_with(".md")
-        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
         assert w.focused() == pid
         ui.dispatch_with(mut w, mut app, amethyst.Msg.PreviewText("h"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Source
@@ -582,5 +588,95 @@ test "narrow windows drop the right panel and sidebar instead of overflowing" {
         let w2 = ui.Scene.open<amethyst.Msg>(64, 520.0, 400.0)
         let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert w2.slab.shown.find(ui.key("root").child("body").child("sidebar")) is .None
+    }
+}
+
+test "status bar shows backlinks properties and editor mode" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-status2")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "[[B]]\n")
+        let _ = amethyst.vault.write(root, "B.md", "---\ntitle: B\n---\nBody\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "B.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let base = ui.key("root").child("status-layer").child("status")
+        assert w.slab.shown.find(base.child("sb-backlinks")) is .Some(_)
+        assert w.slab.shown.find(base.child("sb-props")) is .Some(_)
+        assert w.slab.shown.find(base.child("sb-mode")) is .Some(_)
+        assert w.slab.shown.find(base.child("words")) is .Some(_)
+        assert w.slab.shown.find(base.child("chars")) is .Some(_)
+    }
+}
+
+test "right sidebar switches between backlinks outline and properties" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-right")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "[[B]]\n")
+        let _ = amethyst.vault.write(root, "B.md", "---\ntitle: B\n---\n# Heading\nbody\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "B.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let right = ui.key("root").child("body").child("right")
+        assert w.slab.shown.find(right.child("r-tabs").child("rt-backlinks")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetRightTab(1u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.right_tab == 1u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(right.child("right-scroll")) is .Some(_)
+        assert w.slab.shown.find(right.child("right-scroll").child("ol-heading")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetRightTab(2u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(right.child("right-scroll").child("prop-heading")) is .Some(_)
+    }
+}
+
+test "palette lists categorized commands in alphabetical order" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-palette")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "hi\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() > 10u64
+        assert app.results.contains("Editor: Toggle reading view".clone())
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("reading view"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() >= 1u64
+        assert app.results[0u64].contains("Toggle reading view")
+    }
+}
+
+test "quick switcher opens a result in a new tab" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-qs-newtab")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "a\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let before = app.panes[0u64].tabs.len()
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("beta"), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SwitcherNewTab, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == before + 1u64
+        assert amethyst.current_tab(app) == .Some("Beta.md")
     }
 }

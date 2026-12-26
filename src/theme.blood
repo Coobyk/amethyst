@@ -1,5 +1,36 @@
 namespace amethyst.theme
 
+// Layout and typography measurements from the Obsidian 1.16.2 default theme.
+pub const HEADER_H: f32 = 40.0
+pub const RIBBON_W: f32 = 44.0
+pub const SIDEBAR_W: f32 = 300.0
+pub const SIDEBAR_MIN: f32 = 200.0
+pub const RIGHT_SIDEBAR_W: f32 = 300.0
+pub const FILE_LINE_W: f32 = 700.0
+pub const EDITOR_MARGIN: f32 = 32.0
+pub const TAB_NOMINAL_W: f32 = 200.0
+pub const TAB_MAX_W: f32 = 320.0
+pub const RADIUS_S: f32 = 4.0
+pub const RADIUS_M: f32 = 8.0
+pub const RADIUS_L: f32 = 12.0
+pub const RADIUS_XL: f32 = 24.0
+pub const FONT_UI_SMALL: f32 = 13.0
+pub const FONT_UI_SMALLER: f32 = 12.0
+pub const FONT_UI_MEDIUM: f32 = 15.0
+pub const FONT_TEXT: f32 = 16.0
+pub const LINE_HEIGHT: f32 = 1.5
+pub const LINE_HEIGHT_TIGHT: f32 = 1.3
+pub const HEADING_H1: f32 = 25.9
+pub const HEADING_H2: f32 = 23.4
+pub const HEADING_H3: f32 = 21.1
+pub const HEADING_H4: f32 = 19.0
+pub const HEADING_H5: f32 = 17.2
+pub const HEADING_H6: f32 = 16.0
+pub const ICON_S: f32 = 16.0
+pub const ICON_XS: f32 = 14.0
+pub const ICON_OPACITY: f32 = 0.85
+pub const STATUSBAR_H: f32 = 18.0
+
 /// Obsidian's default theme tokens, sampled from the shipping app's
 /// `--color-base-*` scale and default accent (hsl 258 88% 66%).
 pub struct Palette {
@@ -9,15 +40,27 @@ pub struct Palette {
     pub border: ui.Color
     pub text: ui.Color
     pub muted: ui.Color
+    pub faint: ui.Color
     pub accent: ui.Color
+    pub accent_1: ui.Color
+    pub accent_2: ui.Color
     pub accent_soft: ui.Color
+    pub hover: ui.Color
+    pub selected: ui.Color
+    pub on_accent: ui.Color
     pub code_bg: ui.Color
     pub link: ui.Color
+    pub link_unresolved: ui.Color
     pub danger: ui.Color
+    pub success: ui.Color
+    pub warning: ui.Color
     pub selection: ui.Color
     pub tab_active: ui.Color
     pub tab_inactive: ui.Color
     pub titlebar: ui.Color
+    pub scrim: ui.Color
+    pub focus_border: ui.Color
+    pub tag_bg: ui.Color
 }
 
 pub fn dark() -> Palette {
@@ -28,15 +71,27 @@ pub fn dark() -> Palette {
         border: ui.Color.srgb(51u8, 51u8, 51u8, 1.0)
         text: ui.Color.srgb(218u8, 218u8, 218u8, 1.0)
         muted: ui.Color.srgb(179u8, 179u8, 179u8, 1.0)
+        faint: ui.Color.srgb(102u8, 102u8, 102u8, 1.0)
         accent: ui.Color.srgb(138u8, 92u8, 245u8, 1.0)
+        accent_1: ui.Color.srgb(166u8, 138u8, 249u8, 1.0)
+        accent_2: ui.Color.srgb(197u8, 182u8, 252u8, 1.0)
         accent_soft: ui.Color.srgb(45u8, 38u8, 61u8, 1.0)
+        hover: ui.Color.srgb(255u8, 255u8, 255u8, 0.067)
+        selected: ui.Color.srgb(138u8, 92u8, 245u8, 0.15)
+        on_accent: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
         code_bg: ui.Color.srgb(35u8, 35u8, 35u8, 1.0)
-        link: ui.Color.srgb(168u8, 130u8, 255u8, 1.0)
+        link: ui.Color.srgb(166u8, 138u8, 249u8, 1.0)
+        link_unresolved: ui.Color.srgb(166u8, 138u8, 249u8, 0.7)
         danger: ui.Color.srgb(251u8, 70u8, 76u8, 1.0)
-        selection: ui.Color.srgb(64u8, 49u8, 100u8, 1.0)
+        success: ui.Color.srgb(68u8, 207u8, 110u8, 1.0)
+        warning: ui.Color.srgb(233u8, 151u8, 63u8, 1.0)
+        selection: ui.Color.srgb(138u8, 92u8, 245u8, 0.33)
         tab_active: ui.Color.srgb(28u8, 28u8, 28u8, 1.0)
         tab_inactive: ui.Color.srgb(40u8, 40u8, 40u8, 1.0)
         titlebar: ui.Color.srgb(40u8, 40u8, 40u8, 1.0)
+        scrim: ui.Color.srgb(10u8, 10u8, 10u8, 0.4)
+        focus_border: ui.Color.srgb(85u8, 85u8, 85u8, 1.0)
+        tag_bg: ui.Color.srgb(138u8, 92u8, 245u8, 0.1)
     }
 }
 
@@ -44,22 +99,50 @@ pub fn light() -> Palette {
     Palette {
         bg: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
         panel: ui.Color.srgb(246u8, 246u8, 246u8, 1.0)
-        surface: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+        surface: ui.Color.srgb(250u8, 250u8, 250u8, 1.0)
         border: ui.Color.srgb(228u8, 228u8, 228u8, 1.0)
         text: ui.Color.srgb(34u8, 34u8, 34u8, 1.0)
         muted: ui.Color.srgb(92u8, 92u8, 92u8, 1.0)
+        faint: ui.Color.srgb(171u8, 171u8, 171u8, 1.0)
         accent: ui.Color.srgb(138u8, 92u8, 245u8, 1.0)
+        accent_1: ui.Color.srgb(152u8, 115u8, 247u8, 1.0)
+        accent_2: ui.Color.srgb(166u8, 138u8, 249u8, 1.0)
         accent_soft: ui.Color.srgb(239u8, 236u8, 254u8, 1.0)
+        hover: ui.Color.srgb(0u8, 0u8, 0u8, 0.067)
+        selected: ui.Color.srgb(138u8, 92u8, 245u8, 0.15)
+        on_accent: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
         code_bg: ui.Color.srgb(250u8, 250u8, 250u8, 1.0)
-        link: ui.Color.srgb(120u8, 82u8, 238u8, 1.0)
+        link: ui.Color.srgb(138u8, 92u8, 245u8, 1.0)
+        link_unresolved: ui.Color.srgb(138u8, 92u8, 245u8, 0.7)
         danger: ui.Color.srgb(233u8, 49u8, 71u8, 1.0)
-        selection: ui.Color.srgb(217u8, 207u8, 252u8, 1.0)
+        success: ui.Color.srgb(8u8, 185u8, 78u8, 1.0)
+        warning: ui.Color.srgb(236u8, 117u8, 0u8, 1.0)
+        selection: ui.Color.srgb(138u8, 92u8, 245u8, 0.2)
         tab_active: ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
         tab_inactive: ui.Color.srgb(246u8, 246u8, 246u8, 1.0)
         titlebar: ui.Color.srgb(246u8, 246u8, 246u8, 1.0)
+        scrim: ui.Color.srgb(220u8, 220u8, 220u8, 0.4)
+        focus_border: ui.Color.srgb(189u8, 189u8, 189u8, 1.0)
+        tag_bg: ui.Color.srgb(138u8, 92u8, 245u8, 0.1)
     }
 }
 
 pub fn th(use_dark: bool) -> Palette {
     if use_dark { dark() } else { light() }
+}
+
+/// Format an integer with locale-style thousands separators (1,234,567).
+pub fn format_count(n: u64) -> str {
+    let digits = "${n}"
+    let out = ""
+    let len = digits.len()
+    for i in 0..len {
+        if i > 0u64 && (len - i) % 3u64 == 0u64 { out.push(",") }
+        out.push(digits[i..i + 1u64].clone())
+    }
+    out
+}
+
+pub fn plural(n: u64, one: str, many: str) -> str {
+    if n == 1u64 { one.clone() } else { many.clone() }
 }

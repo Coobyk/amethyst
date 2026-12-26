@@ -214,11 +214,71 @@ test "collapsed folders keep their row in the file tree" {
     let folders: Vec<str> = []
     folders.push("Notes".clone())
     let collapsed = Map.new<str, bool>()
-    let rows = amethyst.tree_rows(files.clone(), folders.clone(), collapsed)
+    let rows = amethyst.tree_rows(files.clone(), folders.clone(), collapsed, 0u64)
     assert rows.len() == 3u64
     collapsed.insert("Notes".clone(), true)
-    let rows2 = amethyst.tree_rows(files.clone(), folders.clone(), collapsed)
+    let rows2 = amethyst.tree_rows(files.clone(), folders.clone(), collapsed, 0u64)
     assert rows2.len() == 2u64
     assert rows2[0u64].dir && rows2[0u64].name == "Notes" && rows2[0u64].collapsed
     assert rows2[1u64].name == "Welcome.md"
+}
+
+test "theme tokens match the default palette" {
+    let d = amethyst.theme.dark()
+    assert d.bg == ui.Color.srgb(28u8, 28u8, 28u8, 1.0)
+    assert d.panel == ui.Color.srgb(40u8, 40u8, 40u8, 1.0)
+    assert d.accent == ui.Color.srgb(138u8, 92u8, 245u8, 1.0)
+    assert d.text == ui.Color.srgb(218u8, 218u8, 218u8, 1.0)
+    let l = amethyst.theme.light()
+    assert l.bg == ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    assert l.panel == ui.Color.srgb(246u8, 246u8, 246u8, 1.0)
+    assert amethyst.theme.format_count(1234567u64) == "1,234,567"
+    assert amethyst.theme.plural(1u64, "word", "words") == "word"
+    assert amethyst.theme.plural(2u64, "word", "words") == "words"
+}
+
+test "file tree lists folders before files" {
+    let files: Vec<str> = []
+    files.push("Alpha.md".clone())
+    files.push("Zeta/Inner.md".clone())
+    let folders: Vec<str> = []
+    folders.push("Zeta".clone())
+    let collapsed = Map.new<str, bool>()
+    let rows = amethyst.tree_rows(files, folders, collapsed, 0u64)
+    assert rows.len() == 3u64
+    assert rows[0u64].dir && rows[0u64].name == "Zeta"
+    assert !rows[1u64].dir && rows[1u64].name == "Inner.md"
+    assert rows[2u64].name == "Alpha.md"
+    let sorted_folders = Map.new<str, bool>()
+    let rows2 = amethyst.tree_rows(["A.md".clone()], ["Z".clone()], sorted_folders, 0u64)
+    assert rows2[0u64].dir && rows2[0u64].name == "Z"
+}
+
+test "media embeds parse explicit sizes" {
+    let d = amethyst.markdown.parse("![[image.png|100]]\n")
+    assert d.blocks.len() == 1u64
+    assert d.blocks[0u64].w == 100u64 && d.blocks[0u64].h == 0u64
+    let d2 = amethyst.markdown.parse("![[image.png|100x145]]\n")
+    assert d2.blocks[0u64].w == 100u64 && d2.blocks[0u64].h == 145u64
+    let d3 = amethyst.markdown.parse("![alt|250](https://example.com/a.png)\n")
+    assert d3.blocks[0u64].w == 250u64
+    let d4 = amethyst.markdown.parse("![[image.png|alt text]]\n")
+    assert d4.blocks[0u64].w == 0u64
+}
+
+test "search token matching and operators" {
+    let files: Vec<str> = ["Alpha Note.md".clone(), "Beta.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("Alpha Note.md".clone(), "the quick brown fox\n#tag\n- [ ] task one\n".clone())
+    contents.insert("Beta.md".clone(), "nothing here\n".clone())
+    let hits = amethyst.search.search("brown quick", files.clone(), contents.clone())
+    assert hits.len() == 1u64 && hits[0u64].path == "Alpha Note.md"
+    let hits2 = amethyst.search.search("tag:#tag", files.clone(), contents.clone())
+    assert hits2.len() == 1u64 && hits2[0u64].path == "Alpha Note.md"
+    let hits3 = amethyst.search.search("file:beta", files.clone(), contents.clone())
+    assert hits3.len() == 1u64 && hits3[0u64].path == "Beta.md"
+    let hits4 = amethyst.search.search("brown -quick", files.clone(), contents.clone())
+    assert hits4.len() == 0u64
+    let fuzzy = amethyst.search.fuzzy("alpha note", files.clone())
+    assert fuzzy.len() == 1u64 && fuzzy[0u64].path == "Alpha Note.md"
 }

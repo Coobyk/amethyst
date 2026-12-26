@@ -8,35 +8,65 @@ pub struct TreeRow {
     pub collapsed: bool
 }
 
-pub fn tree_rows(files: Vec<str>, folders: Vec<str>, collapsed: Map<str, bool>) -> Vec<TreeRow> {
+fn row_name_cmp(a: str, b: str) -> bool {
+    let la = amethyst.util.lower(a.clone())
+    let lb = amethyst.util.lower(b.clone())
+    la < lb
+}
+
+fn rows_for_dir(prefix: str, depth: u64, dirs: Map<str, bool>, files: Vec<str>, collapsed: Map<str, bool>, sort_mode: u64, mut out: Vec<TreeRow>) {
+    let child_dirs: Vec<str> = []
+    let child_files: Vec<str> = []
+    let pfx = if prefix.len() == 0u64 { "".clone() } else { "${prefix}/" }
+    // Direct child folders
+    for d in dirs.keys_view() {
+        if !d.starts_with(pfx.clone()) { continue }
+        let rest = d[pfx.len()..].clone()
+        if rest.len() == 0u64 || rest.contains("/") { continue }
+        child_dirs.push(d.clone())
+    }
+    // Direct child files
+    for f in files.clone() {
+        if !f.starts_with(pfx.clone()) { continue }
+        let rest = f[pfx.len()..].clone()
+        if rest.contains("/") { continue }
+        child_files.push(f.clone())
+    }
+    // Sort folders by name (A->Z, pure).
+    child_dirs.sort_by { a, b => std.Ord.cmp(amethyst.util.lower(amethyst.util.basename(a.clone())), amethyst.util.lower(amethyst.util.basename(b.clone()))) }
+    // Sort files by selected sort mode.
+    child_files.sort_by { a, b =>
+        let na = amethyst.util.lower(amethyst.util.basename(a.clone()))
+        let nb = amethyst.util.lower(amethyst.util.basename(b.clone()))
+        if sort_mode == 1u64 { std.Ord.cmp(nb, na) } else { std.Ord.cmp(na, nb) }
+    }
+    for d in child_dirs {
+        let nm = amethyst.util.basename(d.clone())
+        let col = collapsed.lookup(d.clone()) ?? false
+        out.push(TreeRow { depth, name: nm, path: d.clone(), dir: true, collapsed: col })
+        if !col { rows_for_dir(d, depth + 1u64, dirs, files.clone(), collapsed, sort_mode, mut out) }
+    }
+    for f in child_files {
+        let nm = amethyst.util.basename(f.clone())
+        out.push(TreeRow { depth, name: nm, path: f.clone(), dir: false, collapsed: false })
+    }
+}
+
+pub fn tree_rows(files: Vec<str>, folders: Vec<str>, collapsed: Map<str, bool>, sort_mode: u64) -> Vec<TreeRow> {
     let out: Vec<TreeRow> = []
-    let seen = Map.new<str, bool>()
-    let is_dir = Map.new<str, bool>()
-    let all: Vec<str> = []
-    for f in folders { is_dir.insert(f.clone(), true); all.push(f.clone()) }
-    for f in files { all.push(f.clone()) }
-    all.sort_by { a, b => std.Ord.cmp(a, b) }
-    for entry in all {
-        let entry_is_dir = is_dir.lookup(entry.clone()) ?? false
-        let parts = entry.split("/")
-        let n = parts.len()
-        if n == 0u64 { continue }
-        let prefix = ""
-        let skip = false
-        let dir_count = if entry_is_dir { n } else { n - 1u64 }
-        for i in 0..dir_count {
-            prefix = if prefix.len() == 0u64 { parts[i].clone() } else { "${prefix}/${parts[i]}" }
-            let is_col = collapsed.lookup(prefix.clone()) ?? false
-            if !seen.contains(prefix.clone()) {
-                seen.insert(prefix.clone(), true)
-                out.push(TreeRow { depth: i, name: parts[i].clone(), path: prefix.clone(), dir: true, collapsed: is_col })
+    let dirs = Map.new<str, bool>()
+    for d in folders { dirs.insert(d.clone(), true) }
+    for f in files.clone() {
+        let parts = f.split("/")
+        if parts.len() > 1u64 {
+            let pref = ""
+            for i in 0u64..parts.len() - 1u64 {
+                pref = if pref.len() == 0u64 { parts[i].clone() } else { "${pref}/${parts[i]}" }
+                dirs.insert(pref.clone(), true)
             }
-            if is_col { skip = true; break }
-        }
-        if !skip && !entry_is_dir {
-            out.push(TreeRow { depth: n - 1u64, name: parts[n - 1u64].clone(), path: entry.clone(), dir: false, collapsed: false })
         }
     }
+    rows_for_dir("", 0u64, dirs, files, collapsed, sort_mode, mut out)
     out
 }
 
@@ -158,14 +188,14 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     let p = amethyst.theme.th(s.dark)
     let (props, body_text) = amethyst.frontmatter.split(tab.text.clone())
     let doc = amethyst.markdown.parse(body_text)
-    let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
+    let content_w = if width > 700.0 { 700.0 } else if width < 260.0 { 260.0 } else { width }
     let cols = cols_for(content_w - 56.0, 8.4)
     let muted_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
     let body_size = 16.0
     v.row("preview-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("pl", .Fill, .Fixed(1.0))
         v.col("preview-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
-            v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 10.0, bottom: 48.0, left: 28.0, right: 28.0, specified: true } }) { mut v =>
+            v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 32.0, bottom: 32.0, left: 32.0, right: 32.0, specified: true } }) { mut v =>
                 v.col("preview-input", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
                 inline_title(tab.clone(), mut v, p)
                 if props.len() > 0u64 {
@@ -189,7 +219,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                     let b = doc.blocks[bi].clone()
                     match b.kind {
                         .Heading => {
-                            let size = if b.level == 1u64 { 26.0 } else if b.level == 2u64 { 23.0 } else if b.level == 3u64 { 21.0 } else if b.level == 4u64 { 19.0 } else { 17.0 }
+                            let size = if b.level == 1u64 { amethyst.theme.HEADING_H1 } else if b.level == 2u64 { amethyst.theme.HEADING_H2 } else if b.level == 3u64 { amethyst.theme.HEADING_H3 } else if b.level == 4u64 { amethyst.theme.HEADING_H4 } else if b.level == 5u64 { amethyst.theme.HEADING_H5 } else { amethyst.theme.HEADING_H6 }
                             let top = if b.level <= 2u64 { 14.0 } else { 8.0 }
                             let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, amethyst.fonts.BOLD) })
                             v.col("b${bi}", ui.Box { gap: 2.0, pad: ui.Insets { top, bottom: 2.0, specified: true } }, |mut v| {
@@ -283,6 +313,11 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                                 let cells = th.cells.clone()
                                 let cols = th.w
                                 let rows = th.h
+                                if b.w > 0u64 { cw = b.w.to_f32() / cols.to_f32(); disp_w = b.w.to_f32() }
+                                if b.h > 0u64 {
+                                    let want_rows = (b.h.to_f32() / cw).to_u64() + 1u64
+                                    if want_rows < rows { rows = want_rows }
+                                }
                                 let cap = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(8.0) })
                                 v.col("b${bi}", ui.Box { gap: 6.0, style: cap }, |mut v| {
                                     v.col("imgwrap", ui.Box { gap: 0.0, w: .Fixed(disp_w) }, |mut v| {
@@ -414,8 +449,9 @@ fn heading_height(level: u64) -> f32 {
 }
 
 pub fn inline_title(tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(28.0, amethyst.fonts.SEMIBOLD) })
-    v.row("inline-title", ui.Box { h: .Fixed(46.0), w: .Fill, gap: 0.0 }, |mut v| {
+    let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(amethyst.theme.HEADING_H1, amethyst.fonts.BOLD), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets { top: 4.0, bottom: 4.0, left: 4.0, right: 4.0, specified: true }, animate: true })
+    v.row("inline-title", ui.Box { h: .Fixed(52.0), w: .Fill, gap: 0.0, align: .Center }, |mut v| {
+        v.on_click(.RenameOpen)
         v.text("it", amethyst.util.stem(tab.path.clone()), st)
     })
 }
@@ -425,7 +461,7 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
     let font = ui.Font.sized(16.0, amethyst.fonts.REGULAR)
     let char_w = 8.0
     let base_line_h = 24.0
-    let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
+    let content_w = if width > 700.0 { 700.0 } else if width < 260.0 { 260.0 } else { width }
     let cols = cols_for(content_w - 56.0, char_w)
     let lines = amethyst.editor.visual_lines(tab.text, cols)
     let cur_line = amethyst.editor.line_index_for_cursor(lines, tab.cursor)
@@ -467,7 +503,7 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
     v.row("source-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("sl", .Fill, .Fixed(1.0))
         v.col("source-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
-            v.scroll("editor-scroll", ui.Box { h: .Fill, w: .Fill, gap: 0.0, pad: ui.Insets { top: 8.0, bottom: 40.0, left: 28.0, right: 28.0, specified: true } }) { mut v =>
+            v.scroll("editor-scroll", ui.Box { h: .Fill, w: .Fill, gap: 0.0, pad: ui.Insets { top: 32.0, bottom: 32.0, left: 32.0, right: 32.0, specified: true } }) { mut v =>
                 v.col("editor-input", ui.Box { w: .Fill, gap: 0.0 }, |mut v| {
                     inline_title(tab.clone(), mut v, p)
                     for li in 0..lines.len() {
@@ -496,7 +532,11 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                             })
                         } else {
                             let raw = tab.text[span.start..span.end].clone()
-                            if lvl > 0u64 {
+                            if !s.live_preview {
+                                v.row_ix(li, row_h, |mut v| {
+                                    v.text("raw", if raw.len() == 0u64 { " " } else { raw.clone() }, base)
+                                })
+                            } else if lvl > 0u64 {
                                 let shown = if raw.len() > lvl { raw[(lvl + 1u64)..].clone() } else { "".clone() }
                                 v.row_ix(li, row_h, |mut v| {
                                     v.text("h", if shown.len() == 0u64 { " " } else { shown.clone() }, v.style(ui.Style { color: .Some(p.text), font: hfont }))

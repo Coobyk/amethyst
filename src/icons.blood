@@ -991,5 +991,62 @@ pub fn draw_icon(mut c: ui.canvas.Ctx, name: str, x: f32, y: f32, size: f32, col
     else if name == "clock" { stroke_pts(mut c, CLOCK, x, y, size, color) }
     else if name == "git" { stroke_pts(mut c, GIT_BRANCH, x, y, size, color) }
     else if name == "bookmarked" { stroke_pts(mut c, BOOKMARK, x, y, size, color) }
+    else if name == "book-open" { stroke_pts(mut c, BOOK_OPEN, x, y, size, color) }
+    else if name == "code-2" { stroke_pts(mut c, CODE_2, x, y, size, color) }
+    else if name == "settings" { stroke_pts(mut c, SETTINGS, x, y, size, color) }
+    else if name == "help" { stroke_pts(mut c, HELP, x, y, size, color) }
+    else if name == "chevrons-up-down" { stroke_pts(mut c, CHEVRONS_UP_DOWN, x, y, size, color) }
+    else if name == "chevrons-down-up" { stroke_pts(mut c, CHEVRONS_DOWN_UP, x, y, size, color) }
+    else if name == "arrow-right" { stroke_pts(mut c, ARROW_RIGHT, x, y, size, color) }
+    else if name == "pin" { stroke_pts(mut c, PIN, x, y, size, color) }
+    else if name == "sort" { stroke_pts(mut c, SORT, x, y, size, color) }
+    else if name == "target" { stroke_pts(mut c, TARGET, x, y, size, color) }
     else if name == "rows" { stroke_pts(mut c, ROWS_3, x, y, size, color) }
 }
+
+const BOOK_OPEN: [f32; 26] = [
+    99.0, 99.0, 2.0, 3.0, 12.0, 7.0, 22.0, 3.0, 99.0, 99.0, 2.0, 3.0, 2.0, 21.0, 12.0, 17.0,
+    22.0, 21.0, 22.0, 3.0, 99.0, 99.0, 12.0, 7.0, 12.0, 17.0
+]
+
+const CODE_2: [f32; 16] = [
+    99.0, 99.0, 16.0, 18.0, 22.0, 12.0, 16.0, 6.0, 99.0, 99.0, 8.0, 6.0, 2.0, 12.0, 8.0, 18.0
+]
+
+const SETTINGS: [f32; 44] = [
+    99.0, 99.0, 12.0, 8.0, 15.0, 9.0, 16.0, 12.0, 15.0, 15.0, 12.0, 16.0, 9.0, 15.0, 8.0, 12.0,
+    9.0, 9.0, 12.0, 8.0, 99.0, 99.0, 12.0, 4.0, 12.0, 8.0, 99.0, 99.0, 12.0, 16.0, 12.0, 20.0,
+    99.0, 99.0, 4.0, 12.0, 8.0, 12.0, 99.0, 99.0, 16.0, 12.0, 20.0, 12.0
+]
+
+const HELP: [f32; 22] = [
+    99.0, 99.0, 12.0, 3.0, 17.0, 5.0, 19.0, 9.0, 19.0, 14.0, 16.0, 17.0, 12.0, 18.0,
+    12.0, 20.0, 99.0, 99.0, 12.0, 23.0, 12.0, 23.1
+]
+
+const CHEVRONS_UP_DOWN: [f32; 16] = [
+    99.0, 99.0, 7.0, 15.0, 12.0, 20.0, 17.0, 15.0, 99.0, 99.0, 7.0, 9.0, 12.0, 4.0, 17.0, 9.0
+]
+
+const CHEVRONS_DOWN_UP: [f32; 16] = [
+    99.0, 99.0, 7.0, 20.0, 12.0, 15.0, 17.0, 20.0, 99.0, 99.0, 7.0, 4.0, 12.0, 9.0, 17.0, 4.0
+]
+
+const ARROW_RIGHT: [f32; 14] = [
+    99.0, 99.0, 5.0, 12.0, 19.0, 12.0, 99.0, 99.0, 12.0, 5.0, 19.0, 12.0, 12.0, 19.0
+]
+
+const PIN: [f32; 26] = [
+    99.0, 99.0, 12.0, 17.0, 12.0, 22.0, 99.0, 99.0, 9.0, 4.0, 15.0, 4.0, 99.0, 99.0,
+    10.0, 4.0, 10.0, 10.0, 7.0, 14.0, 17.0, 14.0, 14.0, 10.0, 14.0, 4.0
+]
+
+const SORT: [f32; 28] = [
+    99.0, 99.0, 8.0, 4.0, 8.0, 20.0, 99.0, 99.0, 5.0, 7.0, 8.0, 4.0, 11.0, 7.0, 99.0, 99.0,
+    16.0, 20.0, 16.0, 4.0, 99.0, 99.0, 13.0, 17.0, 16.0, 20.0, 19.0, 17.0
+]
+
+const TARGET: [f32; 40] = [
+    99.0, 99.0, 12.0, 4.0, 17.0, 6.0, 19.0, 12.0, 17.0, 18.0, 12.0, 20.0, 7.0, 18.0, 5.0, 12.0, 7.0, 6.0, 12.0, 4.0,
+    99.0, 99.0, 12.0, 9.0, 14.0, 10.0, 15.0, 12.0, 14.0, 14.0, 12.0, 15.0, 10.0, 14.0, 9.0, 12.0, 10.0, 10.0, 12.0, 9.0
+]

@@ -2,7 +2,7 @@ namespace amethyst
 
 @derive(Copy, Eq) pub enum EditMode { Preview, Source, Split }
 @derive(Copy, Eq) pub enum ViewKind { Note, Graph, Canvas }
-@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome, Property, Template, History, Workspace, LinkSuggest, Rename, Delete, NewFolder, Sync, CanvasText }
+@derive(Copy, Eq) pub enum OverlayKind { None, QuickSwitcher, Search, Palette, NewNote, NewCanvas, Import, Welcome, Property, Template, History, Workspace, LinkSuggest, Rename, Delete, NewFolder, Sync, CanvasText, Settings, Help }
 
 pub struct Tab {
     pub path: str
@@ -120,6 +120,34 @@ pub enum Msg {
     CanvasEditText(str)
     CanvasEditSave
     CopyCode(str)
+    SetRightTab(u64)
+    ToggleRibbon
+    CycleSort
+    ToggleAutoReveal
+    ToggleCollapseAll
+    ToggleExplorerSearch
+    SetExplorerQuery(str)
+    ToggleLivePreview
+    StatusBacklinks
+    StatusProperties
+    StatusCycleMode
+    OpenHelp
+    OpenSettings
+    NavBack
+    NavForward
+    GraphToggleArrows
+    GraphZoomFit
+    PaletteTogglePin(str)
+    GraphToggleTags
+    GraphToggleAttachments
+    GraphToggleOrphans
+    CloseCurrentTab
+    SwitcherNewTab
+    SwitcherSplit
+    SwitcherCreate
+    OverlayTyping(ui.KeyIn, ui.Mods)
+    GraphToggleFilters
+    OpenHeading(u64)
 }
 
 pub struct App {
@@ -185,6 +213,35 @@ pub struct App {
     pub mobile: bool
     pub sel_anchor: u64
     pub sel_drag: bool
+    pub sidebar_w: f32
+    pub right_w: f32
+    pub ribbon: bool
+    pub right_tab: u64
+    pub sort_mode: u64
+    pub auto_reveal: bool
+    pub explorer_query: str
+    pub explorer_search: bool
+    pub collapse_all: bool
+    pub live_preview: bool
+    pub palette_pins: Vec<str>
+    pub palette_recent: Vec<str>
+    pub graph_filters_open: bool
+    pub graph_arrows: bool
+    pub graph_tags: bool
+    pub graph_attachments: bool
+    pub graph_orphans: bool
+    pub graph_existing_only: bool
+    pub graph_depth: u64
+    pub graph_node_size: f32
+    pub graph_link_thickness: f32
+    pub graph_center: f32
+    pub graph_repel: f32
+    pub graph_link_force: f32
+    pub graph_link_distance: f32
+    pub graph_groups: Vec<(str, str)>
+    pub help_open: bool
+    pub nav_history: Vec<str>
+    pub nav_index: u64
 }
 
 pub fn fresh_app() -> App {
@@ -199,7 +256,7 @@ pub fn fresh_app() -> App {
         panes: []
         active_pane: 0u64
         pane_axis: 0u8
-        mode: EditMode.Preview
+        mode: EditMode.Source
         dark: true
         sidebar: true
         right: true
@@ -251,6 +308,35 @@ pub fn fresh_app() -> App {
         mobile: false
         sel_anchor: 0u64
         sel_drag: false
+        sidebar_w: amethyst.theme.SIDEBAR_W
+        right_w: amethyst.theme.RIGHT_SIDEBAR_W
+        ribbon: true
+        right_tab: 0u64
+        sort_mode: 0u64
+        auto_reveal: false
+        explorer_query: ""
+        explorer_search: false
+        collapse_all: false
+        live_preview: true
+        palette_pins: []
+        palette_recent: []
+        graph_filters_open: false
+        graph_arrows: false
+        graph_tags: false
+        graph_attachments: false
+        graph_orphans: true
+        graph_existing_only: false
+        graph_depth: 1u64
+        graph_node_size: 1.0
+        graph_link_thickness: 1.0
+        graph_center: 0.1
+        graph_repel: 10.0
+        graph_link_force: 1.0
+        graph_link_distance: 250.0
+        graph_groups: []
+        help_open: false
+        nav_history: []
+        nav_index: 0u64
     }
 }
 
@@ -440,6 +526,21 @@ pub fn touch_recent(mut s: App, path: str) {
 }
 
 pub fn open_note(mut s: App, path: str) needs { std.sys.Fs } {
+    let p = path.trim()
+    if s.nav_index > 0u64 && s.nav_index <= s.nav_history.len() && s.nav_history[s.nav_index - 1u64] == p {
+        open_note_raw(mut s, p.clone())
+        return
+    }
+    let kept: Vec<str> = []
+    let lim = if s.nav_index < s.nav_history.len() { s.nav_index } else { s.nav_history.len() }
+    for i in 0..lim { kept.push(s.nav_history[i].clone()) }
+    kept.push(p.clone())
+    s.nav_history = kept
+    s.nav_index = s.nav_history.len()
+    open_note_raw(mut s, p.clone())
+}
+
+pub fn open_note_raw(mut s: App, path: str) needs { std.sys.Fs } {
     let p = path.trim()
     touch_recent(mut s, p.clone())
     for pi in 0..s.panes.len() {

@@ -24,6 +24,8 @@ pub struct Block {
     pub rows: Vec<Vec<str>>
     pub depth: u64 = 0u64
     pub body: str = ""
+    pub w: u64 = 0u64
+    pub h: u64 = 0u64
 }
 
 pub struct Doc {
@@ -72,9 +74,16 @@ fn find_or_from(s: str, needle: str, from: u64) -> u64 {
 
 pub fn count_words(s: str) -> u64 {
     let n = 0u64
-    for line in s.lines() {
-        for w in line.split(" ") {
-            if w.trim().len() > 0u64 { n += 1u64 }
+    let in_word = false
+    for c in s.chars() {
+        let is_word = (c >= 48u32 && c <= 57u32) || (c >= 65u32 && c <= 90u32) || (c >= 97u32 && c <= 122u32) || c == 95u32 || c >= 128u32
+        if is_word {
+            if !in_word {
+                n += 1u64
+                in_word = true
+            }
+        } else {
+            in_word = false
         }
     }
     n
@@ -114,11 +123,66 @@ pub fn split_table_row(line: str) -> Vec<str> {
 }
 
 fn media_kind(path: str) -> str {
-    let p = path
-    if p.ends_with(".mp3") || p.ends_with(".wav") || p.ends_with(".ogg") || p.ends_with(".flac") || p.ends_with(".m4a") || p.ends_with(".aac") { return "audio" }
-    if p.ends_with(".mp4") || p.ends_with(".webm") || p.ends_with(".mov") || p.ends_with(".mkv") || p.ends_with(".m4v") { return "video" }
-    if p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".gif") || p.ends_with(".svg") || p.ends_with(".webp") { return "image" }
+    let p = amethyst.util.lower(path)
+    if p.ends_with(".mp3") || p.ends_with(".wav") || p.ends_with(".ogg") || p.ends_with(".oga") || p.ends_with(".opus") || p.ends_with(".flac") || p.ends_with(".m4a") || p.ends_with(".aac") || p.ends_with(".3gp") { return "audio" }
+    if p.ends_with(".mp4") || p.ends_with(".webm") || p.ends_with(".mov") || p.ends_with(".mkv") || p.ends_with(".ogv") || p.ends_with(".m4v") { return "video" }
+    if p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".gif") || p.ends_with(".svg") || p.ends_with(".webp") || p.ends_with(".avif") || p.ends_with(".bmp") { return "image" }
+    if p.ends_with(".pdf") { return "pdf" }
     "file".clone()
+}
+
+fn parse_uint(s: str) -> u64 {
+    let t = s.trim()
+    if t.len() == 0u64 { return 0u64 }
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b < 48u8 || b > 57u8 { return 0u64 }
+    }
+    try { std.num.parse_u64(t.clone())? } catch { _ => 0u64 }
+}
+
+/// Parse an embed size suffix ("100" or "100x145") into (width, height).
+fn media_size_suffix(raw: str) -> (u64, u64) {
+    let s = raw.trim()
+    if s.len() == 0u64 { return (0u64, 0u64) }
+    let x = find_or(s, "x", 0u64, s.len())
+    if x < s.len() {
+        let w = parse_uint(s[..x].trim())
+        let h = parse_uint(s[x + 1u64..].trim())
+        if w > 0u64 && h > 0u64 { return (w, h) }
+        return (0u64, 0u64)
+    }
+    (parse_uint(s.clone()), 0u64)
+}
+
+fn media_size(line: str) -> (u64, u64) {
+    if line.starts_with("![[") && line.ends_with("]]") && line.len() > 5u64 {
+        let inner = line[3..line.len() - 2u64].trim()
+        let bar = 0u64
+        let found = false
+        for i in 0..inner.len() {
+            if inner.byte(i) == 124u8 { bar = i; found = true }
+        }
+        if found && bar + 1u64 < inner.len() {
+            return media_size_suffix(inner[bar + 1u64..].clone())
+        }
+        return (0u64, 0u64)
+    }
+    if line.starts_with("![") && line.ends_with(")") {
+        let rb = find_or(line, "]", 2u64, line.len())
+        if rb > 2u64 {
+            let alt = line[2u64..rb].clone()
+            let bar = 0u64
+            let found = false
+            for i in 0..alt.len() {
+                if alt.byte(i) == 124u8 { bar = i; found = true }
+            }
+            if found && bar + 1u64 < alt.len() {
+                return media_size_suffix(alt[bar + 1u64..].clone())
+            }
+        }
+    }
+    (0u64, 0u64)
 }
 
 fn media_target(line: str) -> str {
@@ -150,7 +214,8 @@ pub fn parse(src: str) -> Doc {
             let target = media_target(line)
             if target.len() > 0u64 {
                 let kind = media_kind(target.clone())
-                blocks.push(Block { kind: .Media, level: 0u64, text: target, lang: kind, checked: false, rows: [], depth: 0u64, body: "" })
+                let (mw, mh) = media_size(line)
+                blocks.push(Block { kind: .Media, level: 0u64, text: target, lang: kind, checked: false, rows: [], depth: 0u64, body: "", w: mw, h: mh })
                 i += 1u64
                 continue
             }
