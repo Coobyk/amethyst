@@ -80,3 +80,13 @@ test "mobile shell renders top bar and bottom tabs" {
         tmp.close_quiet()
     }
 }
+
+test "canvas port hit finds all four card edges" {
+    let c = amethyst.canvas.empty()
+    let id = c.add_card(100.0, 100.0, "Card".clone())
+    assert amethyst.canvas.port_hit(c, 360.0, 150.0, 20.0) == id
+    assert amethyst.canvas.port_hit(c, 100.0, 150.0, 20.0) == id
+    assert amethyst.canvas.port_hit(c, 230.0, 100.0, 20.0) == id
+    assert amethyst.canvas.port_hit(c, 230.0, 200.0, 20.0) == id
+    assert amethyst.canvas.port_hit(c, 500.0, 500.0, 20.0) == "".clone()
+}

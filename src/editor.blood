@@ -91,11 +91,16 @@ pub fn visual_lines(text: str, cols: u64) -> Vec<LineSpan> {
                 out.push(LineSpan { start: s, end: s })
             } else {
                 while mut_pos < i {
-                    let e = mut_pos + cols
-                    if e > i { e = i }
-                    e = text.floor_char_boundary(e)
+                    let e0 = mut_pos + cols
+                    let e1 = if e0 > i { i } else { e0 }
+                    let e = text.floor_char_boundary(e1)
                     if e <= mut_pos { e = mut_pos + 1u64 }
                     if e > i { e = i }
+                    if e < i {
+                        let b = e
+                        while b > mut_pos && text.byte(b - 1u64) != 32u8 { b -= 1u64 }
+                        if b > mut_pos { e = b }
+                    }
                     out.push(LineSpan { start: mut_pos, end: e })
                     mut_pos = e
                 }

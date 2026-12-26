@@ -362,20 +362,6 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
             chip(mut v, "gback", "arrow-left", "Back", p, false, .SetView(.Note))
         })
         v.stack("graph-area", ui.Box { w: .Fill, h: .Fill }, |mut v| {
-            for i in 0..n {
-                let nd = layout.nodes[i].clone()
-                let pt = positions[i]
-                let label = amethyst.util.stem(nd.path.clone())
-                let is_cur = cur_path == nd.path
-                let is_hov = s.graph_hover == i
-                let color = if is_cur { p.accent } else if is_hov { p.text } else { p.muted }
-                let font = ui.Font.sized(if is_hov || is_cur { 12.5 } else { 11.5 }, if is_cur || is_hov { amethyst.fonts.SEMIBOLD } else { amethyst.fonts.REGULAR })
-                let tw = v.measure_text(label.clone(), font)
-                let lx = pt.0 - tw * 0.5
-                let x0 = if lx < 4.0 { 4.0 } else if lx + tw > gw - 4.0 { gw - 4.0 - tw } else { lx }
-                let y0 = pt.1 + nd.r + 4.0
-                let _ = v.paint_text("lbl${i}", ui.PaintText { at: ui.Rect.new(x0, y0, tw + 8.0, 16.0), color, font })
-            }
             v.canvas_static("gc", ui.Size { w: gw, h: gh }, |mut c: ui.canvas.Ctx| {
                 for pr in layout.edges {
                     let a = positions[pr.0]
@@ -398,6 +384,22 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                     c.arc(center, inner, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: inner * 2.0, ink: fill })
                 }
             })
+            for i in 0..n {
+                let nd = layout.nodes[i].clone()
+                let pt = positions[i]
+                let label = amethyst.util.stem(nd.path.clone())
+                let is_cur = cur_path == nd.path
+                let is_hov = s.graph_hover == i
+                let color = if is_cur { p.accent } else if is_hov { p.text } else { p.muted }
+                let font = ui.Font.sized(if is_hov || is_cur { 12.5 } else { 11.5 }, if is_cur || is_hov { amethyst.fonts.SEMIBOLD } else { amethyst.fonts.REGULAR })
+                let tw = v.measure_text(label.clone(), font)
+                let lx = pt.0 - tw * 0.5
+                let x0 = if lx < 4.0 { 4.0 } else if lx + tw > gw - 4.0 { gw - 4.0 - tw } else { lx }
+                let y0 = pt.1 + nd.r + 4.0
+                v.row("gl${i}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x0, top: y0, specified: true } }, |mut v| {
+                    v.text("l", label.clone(), v.style(ui.Style { color: .Some(color), font }))
+                })
+            }
         })
         v.on_input { move e => graph_event(e, positions.clone(), layout.nodes.clone()) }
         v.row("gfoot", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {

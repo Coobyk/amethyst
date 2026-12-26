@@ -176,6 +176,7 @@ pub struct App {
     pub canvas_drag: str
     pub canvas_pan: bool
     pub canvas_connect: str
+    pub canvas_hover: str
     pub canvas_px: f32
     pub canvas_py: f32
     pub canvas_edit_id: str
@@ -241,6 +242,7 @@ pub fn fresh_app() -> App {
         canvas_drag: ""
         canvas_pan: false
         canvas_connect: ""
+        canvas_hover: ""
         canvas_px: 0.0
         canvas_py: 0.0
         canvas_edit_id: ""

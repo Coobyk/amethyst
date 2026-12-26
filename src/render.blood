@@ -392,6 +392,14 @@ fn heading_level_at(text: str, start: u64) -> u64 {
     if n > 0u64 && start + n < text.len() && text.byte(start + n) == 32u8 { n } else { 0u64 }
 }
 
+fn strip_callout_kind(s: str) -> str {
+    if !s.starts_with("[!") { return s.clone() }
+    let i = 0u64
+    while i < s.len() && s.byte(i) != 93u8 { i += 1u64 }
+    if i + 1u64 >= s.len() { return s.clone() }
+    s[i + 1u64..].trim().clone()
+}
+
 fn heading_size(level: u64) -> f32 {
     if level == 1u64 { 26.0 } else if level == 2u64 { 23.0 } else if level == 3u64 { 20.0 } else if level == 4u64 { 18.0 } else if level == 5u64 { 17.0 } else { 16.0 }
 }
@@ -438,6 +446,19 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
         let mfont = if lvl > 0u64 { ui.Font.sized(heading_size(lvl), amethyst.fonts.SEMIBOLD) } else { font }
         widths.push(v.measure_text(raw, mfont))
     }
+    let math_flags: Vec<bool> = []
+    let in_math = false
+    for li in 0..lines.len() {
+        let span = lines[li]
+        let raw = tab.text[span.start..span.end].clone()
+        let at_start = span.start == 0u64 || tab.text.byte(span.start - 1u64) == 10u8
+        if at_start && raw == "$$$$" {
+            in_math = !in_math
+            math_flags.push(false)
+        } else {
+            math_flags.push(in_math)
+        }
+    }
     v.row("source-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("sl", .Fill, .Fixed(1.0))
         v.col("source-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
@@ -476,13 +497,76 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                                     v.text("h", if shown.len() == 0u64 { " " } else { shown.clone() }, v.style(ui.Style { color: .Some(p.text), font: hfont }))
                                 })
                             } else {
-                                v.row_ix(li, row_h, |mut v| {
-                                    if raw.len() == 0u64 {
-                                        v.text("blank", " ", base)
-                                    } else {
-                                        render_inline(mut v, p, raw.clone(), 100000u64, 16.0, false)
+                                let at_start = span.start == 0u64 || tab.text.byte(span.start - 1u64) == 10u8
+                                let kind = 0u64
+                                let body = raw.clone()
+                                if math_flags[li] && raw.len() > 0u64 {
+                                    kind = 5u64
+                                    body = raw.clone()
+                                } else if at_start {
+                                    if raw.starts_with("$$$$") && raw.len() > 2u64 && raw.ends_with("$$$$") && raw.len() >= 4u64 {
+                                        kind = 5u64
+                                        body = raw[2u64..raw.len() - 2u64].trim().clone()
+                                    } else if raw.starts_with("$$$$") {
+                                        kind = 5u64
+                                        body = raw[2u64..].trim().clone()
+                                    } else if raw == "---" || raw == "***" || raw == "___" {
+                                        kind = 6u64
+                                    } else if raw.starts_with("```") {
+                                        kind = 7u64
+                                        body = raw[3u64..].trim().clone()
+                                    } else if raw.starts_with("> ") {
+                                        kind = 4u64
+                                        body = strip_callout_kind(raw[2u64..].trim().clone())
+                                    } else if raw.starts_with("- ") || raw.starts_with("* ") || raw.starts_with("+ ") {
+                                        let rest = raw[2u64..].trim()
+                                        if rest.starts_with("[ ] ") {
+                                            kind = 2u64
+                                            body = rest[4u64..].trim().clone()
+                                        } else if rest.starts_with("[x] ") || rest.starts_with("[X] ") {
+                                            kind = 3u64
+                                            body = rest[4u64..].trim().clone()
+                                        } else {
+                                            kind = 1u64
+                                            body = rest.clone()
+                                        }
                                     }
-                                })
+                                }
+                                if kind == 6u64 {
+                                    v.row_ix(li, row_h, |mut v| {
+                                        v.rect("rule", ui.Box { h: .Fixed(1.0), w: .Fill, style: v.style(ui.Style { bg: .Some(p.border) }) })
+                                    })
+                                } else if kind == 5u64 {
+                                    let rendered = amethyst.mathrender.render(body.clone())
+                                    v.row_ix(li, row_h, |mut v| {
+                                        v.text("m", if rendered.len() == 0u64 { body.clone() } else { rendered.clone() }, v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(16.0, amethyst.fonts.MATH) }))
+                                    })
+                                } else if kind == 1u64 || kind == 2u64 || kind == 3u64 || kind == 4u64 {
+                                    let mark = if kind == 1u64 { "•" } else if kind == 2u64 { "☐" } else if kind == 3u64 { "☑" } else { "▍" }
+                                    let mink = if kind == 2u64 { p.accent } else { p.muted }
+                                    v.row_ix(li, row_h, |mut v| {
+                                        v.row("mk", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+                                            v.text("m", mark, v.style(ui.Style { color: .Some(mink), font }))
+                                            if kind == 4u64 {
+                                                render_inline(mut v, p, body.clone(), 100000u64, 16.0, true)
+                                            } else {
+                                                render_inline(mut v, p, body.clone(), 100000u64, 16.0, kind == 3u64)
+                                            }
+                                        })
+                                    })
+                                } else if kind == 7u64 {
+                                    v.row_ix(li, row_h, |mut v| {
+                                        v.text("fence", body.clone(), v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.CODE) }))
+                                    })
+                                } else {
+                                    v.row_ix(li, row_h, |mut v| {
+                                        if raw.len() == 0u64 {
+                                            v.text("blank", " ", base)
+                                        } else {
+                                            render_inline(mut v, p, raw.clone(), 100000u64, 16.0, false)
+                                        }
+                                    })
+                                }
                             }
                         }
                     }

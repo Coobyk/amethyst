@@ -1246,6 +1246,9 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                             s.panes[pi].tabs[ti].canvas.move_card(id, (dx / zoom).to_f64(), (dy / zoom).to_f64())
                         }
                     }
+                    let cvh = s.panes[pi].tabs[ti].canvas
+                    let hix = amethyst.canvas.hit(cvh, cvh.view_x + (x / zoom).to_f64(), cvh.view_y + (y / zoom).to_f64())
+                    s.canvas_hover = if hix != u64.MAX { cvh.nodes[hix].id.clone() } else { "" }
                 }
             }
         },

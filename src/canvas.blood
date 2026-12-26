@@ -133,15 +133,20 @@ pub fn hit(c: Canvas, x: f64, y: f64) -> u64 {
     u64.MAX
 }
 
-/// Node whose right-edge connector dot is within `r` of the point, or "".
+fn on_port(px: f64, py: f64, x: f64, y: f64, r: f64) -> bool {
+    let dx = x - px
+    let dy = y - py
+    dx * dx + dy * dy <= r * r
+}
+
+/// Node whose connector dot (any of its four edge midpoints) is within `r` of the point, or "".
 pub fn port_hit(c: Canvas, x: f64, y: f64, r: f64) -> str {
     for i in 0..c.nodes.len() {
         let nd = c.nodes[i]
-        let px = nd.x + nd.w
-        let py = nd.y + nd.h * 0.5
-        let dx = x - px
-        let dy = y - py
-        if dx * dx + dy * dy <= r * r { return nd.id.clone() }
+        if on_port(nd.x + nd.w, nd.y + nd.h * 0.5, x, y, r) { return nd.id.clone() }
+        if on_port(nd.x, nd.y + nd.h * 0.5, x, y, r) { return nd.id.clone() }
+        if on_port(nd.x + nd.w * 0.5, nd.y, x, y, r) { return nd.id.clone() }
+        if on_port(nd.x + nd.w * 0.5, nd.y + nd.h, x, y, r) { return nd.id.clone() }
     }
     "".clone()
 }
