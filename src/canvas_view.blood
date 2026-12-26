@@ -233,6 +233,13 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                     icon_button(mut v, "c-add", "plus", p, false, 30.0, .CanvasAddCard(cw, ch))
                 })
             })
+            // Floating card bar (bottom centre): add a text card.
+            v.row("c-cardbar-wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 26.0, specified: true } }, |mut v| {
+                v.row("c-cardbar", ui.Box { gap: 2.0, h: .Hug, w: .Hug, align: .Center, style: ctl_st }, |mut v| {
+                    icon_button(mut v, "c-card-add", "plus", p, false, 30.0, .CanvasAddCard(cw, ch))
+                    v.text("c-card-label", "Add card", zoom_st)
+                })
+            })
         })
         v.on_input { move e => canvas_event(e, cv.clone()) }
     })
