@@ -8,7 +8,7 @@ fn pane_root(s: App) -> ui.Id {
 }
 
 fn preview_focus_id(s: App) -> ui.Id {
-    pane_root(s).child("note-pane").child("preview-row").child("preview-col").child("preview-scroll")
+    pane_root(s).child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
 }
 
 fn focus_id(s: App) -> ui.Id {
@@ -19,9 +19,9 @@ fn focus_id(s: App) -> ui.Id {
 fn editor_focus_id(s: App) -> ui.Id {
     let base = pane_root(s).child("note-pane")
     if s.mode is .Split {
-        return base.child("split").child("split-src").child("source-row").child("source-col").child("editor-scroll")
+        return base.child("split").child("split-src").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
     }
-    base.child("source-row").child("source-col").child("editor-scroll")
+    base.child("source-row").child("source-col").child("editor-scroll").child("editor-input")
 }
 
 fn overlay_query_id(s: App) -> ui.Id {
@@ -606,6 +606,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.results = []
             s.result_lines = []
             s.result_snips = []
+            cmds.focus(focus_id(s))
         },
         .SetQuery(q) => {
             s.query = q.clone()
@@ -957,6 +958,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 let prev = s.panes[pi].tabs[ti].text.clone()
                 let r = amethyst.editor.insert(prev.clone(), s.panes[pi].tabs[ti].cursor, t.clone())
                 commit_text(mut s, pi, ti, prev, r.text, r.cursor, true)
+                s.sel_anchor = r.cursor
                 save_ui_state(s)
                 cmds.focus(focus_id(s))
             }
