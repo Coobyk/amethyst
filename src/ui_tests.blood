@@ -154,10 +154,28 @@ test "mode chips switch editor mode" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let chip_id = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("note-toolbar").child("m-src")
+        let chip_id = ui.key("root").child("body").child("center").child("tabbar").child("tb-edit")
         assert w.slab.shown.find(chip_id) is .Some(_)
         w.input_with(mut app, .Activate { id: chip_id }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Source
+    }
+}
+
+test "desktop chrome has a tab bar and inline note title" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-chrome")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Chrome.md", "# Heading\n\nBody text\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tb-edit")) is .Some(_)
+        let title = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("inline-title")
+        assert w.slab.shown.find(title) is .Some(_)
     }
 }
 

@@ -166,6 +166,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
         v.col("preview-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
             v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 10.0, bottom: 48.0, left: 28.0, right: 28.0, specified: true } }) { mut v =>
                 v.col("preview-input", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                inline_title(tab.clone(), mut v, p)
                 if props.len() > 0u64 {
                     let ps = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(8.0) })
                     v.col("props", ui.Box { gap: 2.0, style: ps }, |mut v| {
@@ -187,7 +188,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                     let b = doc.blocks[bi].clone()
                     match b.kind {
                         .Heading => {
-                            let size = if b.level == 1u64 { 32.0 } else if b.level == 2u64 { 26.0 } else if b.level == 3u64 { 22.0 } else if b.level == 4u64 { 19.0 } else { 17.0 }
+                            let size = if b.level == 1u64 { 26.0 } else if b.level == 2u64 { 23.0 } else if b.level == 3u64 { 21.0 } else if b.level == 4u64 { 19.0 } else { 17.0 }
                             let top = if b.level <= 2u64 { 14.0 } else { 8.0 }
                             let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, amethyst.fonts.BOLD) })
                             v.col("b${bi}", ui.Box { gap: 2.0, pad: ui.Insets { top, bottom: 2.0, specified: true } }, |mut v| {
@@ -351,7 +352,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     })
 }
 
-fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: str, line_h: f32, char_w: f32, text_x: f32, dragging: bool) -> ui.Reply<Msg> {
+fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: str, tops: Vec<f32>, heights: Vec<f32>, widths: Vec<f32>, dragging: bool) -> ui.Reply<Msg> {
     match e.kind {
         .Text { text: t } => .Send(.EditorText(t.clone())),
         .Key { key, .. } => {
@@ -372,11 +373,11 @@ fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: st
             }
         },
         .Down { .. } => {
-            let off = amethyst.editor.cursor_for_click(lines, e.x - text_x, e.y, line_h, char_w, text)
+            let off = amethyst.editor.cursor_for_layout(lines, tops, heights, widths, e.x, e.y, text)
             .Send(.EditorClick(off))
         },
         .Move => if dragging {
-            let off = amethyst.editor.cursor_for_click(lines, e.x - text_x, e.y, line_h, char_w, text)
+            let off = amethyst.editor.cursor_for_layout(lines, tops, heights, widths, e.x, e.y, text)
             .Send(.EditorDrag(off))
         } else { .Pass },
         .Up { .. } => if dragging { .Send(.EditorDragEnd) } else { .Pass },
@@ -384,33 +385,70 @@ fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: st
     }
 }
 
+fn heading_level_at(text: str, start: u64) -> u64 {
+    if start > 0u64 && text.byte(start - 1u64) != 10u8 { return 0u64 }
+    let n = 0u64
+    while n < 6u64 && start + n < text.len() && text.byte(start + n) == 35u8 { n += 1u64 }
+    if n > 0u64 && start + n < text.len() && text.byte(start + n) == 32u8 { n } else { 0u64 }
+}
+
+fn heading_size(level: u64) -> f32 {
+    if level == 1u64 { 26.0 } else if level == 2u64 { 23.0 } else if level == 3u64 { 20.0 } else if level == 4u64 { 18.0 } else if level == 5u64 { 17.0 } else { 16.0 }
+}
+
+fn heading_height(level: u64) -> f32 {
+    if level == 1u64 { 40.0 } else if level == 2u64 { 36.0 } else if level == 3u64 { 32.0 } else if level == 4u64 { 30.0 } else { 28.0 }
+}
+
+pub fn inline_title(tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(28.0, amethyst.fonts.SEMIBOLD) })
+    v.row("inline-title", ui.Box { h: .Fixed(46.0), w: .Fill, gap: 0.0 }, |mut v| {
+        v.text("it", amethyst.util.stem(tab.path.clone()), st)
+    })
+}
+
 pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
     let p = amethyst.theme.th(s.dark)
-    let font = ui.Font.sized(14.5, amethyst.fonts.CODE)
-    let num_font = ui.Font.sized(12.0, amethyst.fonts.CODE)
-    let char_w = 8.6
-    let line_h = 23.0
+    let font = ui.Font.sized(16.0, amethyst.fonts.REGULAR)
+    let char_w = 8.0
+    let base_line_h = 24.0
     let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
-    let cols = cols_for(content_w - 96.0, char_w)
+    let cols = cols_for(content_w - 56.0, char_w)
     let lines = amethyst.editor.visual_lines(tab.text, cols)
     let cur_line = amethyst.editor.line_index_for_cursor(lines, tab.cursor)
-    let text_x = v.measure_text("0000", num_font) + v.measure_text("  ", num_font)
     let anc = if s.sel_anchor <= tab.text.len() { s.sel_anchor } else { tab.cursor }
     let lo = if anc < tab.cursor { anc } else { tab.cursor }
     let hi = if anc < tab.cursor { tab.cursor } else { anc }
     let base = v.style(ui.Style { color: .Some(p.text), font })
     let sel_st = v.style(ui.Style { bg: .Some(p.selection), color: .Some(p.text), font })
-    let num_st = v.style(ui.Style { color: .Some(p.muted), font: num_font, pad: ui.Insets.xy(0.0, 1.0) })
     let cur_st = v.style(ui.Style { color: .Some(p.accent), font })
     let dragging = s.sel_drag
+    let tops: Vec<f32> = []
+    let heights: Vec<f32> = []
+    let widths: Vec<f32> = []
+    let y = 46.0f32
+    for li in 0..lines.len() {
+        let span = lines[li]
+        let lvl = heading_level_at(tab.text, span.start)
+        let h = if lvl > 0u64 { heading_height(lvl) } else { base_line_h }
+        tops.push(y)
+        heights.push(h)
+        y += h
+        let raw = tab.text[span.start..span.end].clone()
+        let mfont = if lvl > 0u64 { ui.Font.sized(heading_size(lvl), amethyst.fonts.SEMIBOLD) } else { font }
+        widths.push(v.measure_text(raw, mfont))
+    }
     v.row("source-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("sl", .Fill, .Fixed(1.0))
         v.col("source-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
-            v.scroll("editor-scroll", ui.Box { h: .Fill, w: .Fill, gap: 0.0, pad: ui.Insets { top: 12.0, bottom: 40.0, left: 24.0, right: 24.0, specified: true } }) { mut v =>
+            v.scroll("editor-scroll", ui.Box { h: .Fill, w: .Fill, gap: 0.0, pad: ui.Insets { top: 8.0, bottom: 40.0, left: 28.0, right: 28.0, specified: true } }) { mut v =>
                 v.col("editor-input", ui.Box { w: .Fill, gap: 0.0 }, |mut v| {
+                    inline_title(tab.clone(), mut v, p)
                     for li in 0..lines.len() {
                         let span = lines[li]
-                        let row_h = ui.Box { gap: 0.0, h: .Fixed(line_h) }
+                        let row_h = ui.Box { gap: 0.0, h: .Fixed(heights[li]) }
+                        let lvl = heading_level_at(tab.text, span.start)
+                        let hfont = if lvl > 0u64 { ui.Font.sized(heading_size(lvl), amethyst.fonts.SEMIBOLD) } else { font }
                         let hs = if lo > span.start { lo } else { span.start }
                         let he = if hi < span.end { hi } else { span.end }
                         if he > hs {
@@ -418,8 +456,6 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                             let mid = tab.text[hs..he].clone()
                             let after = tab.text[he..span.end].clone()
                             v.row_ix(li, row_h, |mut v| {
-                                v.text("n", amethyst.util.pad_left("${li + 1u64}", 4u64, " "), num_st)
-                                v.text("sp", "  ", num_st)
                                 if before.len() > 0u64 { v.text("pre", before.clone(), base) }
                                 v.text("sel", mid.clone(), sel_st)
                                 if after.len() > 0u64 { v.text("post", after.clone(), base) }
@@ -428,23 +464,30 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                             let before = tab.text[span.start..tab.cursor].clone()
                             let after = tab.text[tab.cursor..span.end].clone()
                             v.row_ix(li, row_h, |mut v| {
-                                v.text("n", amethyst.util.pad_left("${li + 1u64}", 4u64, " "), num_st)
-                                v.text("sp", "  ", num_st)
-                                v.text("pre", if before.len() == 0u64 { " " } else { before.clone() }, base)
+                                if before.len() == 0u64 { v.text("pre", " ", base) } else { v.text("pre", before.clone(), base) }
                                 v.text("cur", "▏", cur_st)
-                                v.text("post", after.clone(), base)
+                                if after.len() > 0u64 { v.text("post", after.clone(), base) }
                             })
                         } else {
-                            let txt = tab.text[span.start..span.end].clone()
-                            v.row_ix(li, row_h, |mut v| {
-                                v.text("n", amethyst.util.pad_left("${li + 1u64}", 4u64, " "), num_st)
-                                v.text("sp", "  ", num_st)
-                                v.text("txt", if txt.len() == 0u64 { " " } else { txt.clone() }, base)
-                            })
+                            let raw = tab.text[span.start..span.end].clone()
+                            if lvl > 0u64 {
+                                let shown = if raw.len() > lvl { raw[(lvl + 1u64)..].clone() } else { "".clone() }
+                                v.row_ix(li, row_h, |mut v| {
+                                    v.text("h", if shown.len() == 0u64 { " " } else { shown.clone() }, v.style(ui.Style { color: .Some(p.text), font: hfont }))
+                                })
+                            } else {
+                                v.row_ix(li, row_h, |mut v| {
+                                    if raw.len() == 0u64 {
+                                        v.text("blank", " ", base)
+                                    } else {
+                                        render_inline(mut v, p, raw.clone(), 100000u64, 16.0, false)
+                                    }
+                                })
+                            }
                         }
                     }
                 })
-                v.on_input { move e => editor_event(e, lines.clone(), tab.text.clone(), line_h, char_w, text_x, dragging) }
+                v.on_input { move e => editor_event(e, lines.clone(), tab.text.clone(), tops.clone(), heights.clone(), widths.clone(), dragging) }
             }
         })
         v.spacer("sr", .Fill, .Fixed(1.0))

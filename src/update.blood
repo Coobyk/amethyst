@@ -1410,14 +1410,14 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         return
     }
     let bg = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text) })
-    let vault_name = amethyst.util.basename(s.vault)
     let side_w = if s.sidebar && s.ready { 264.0 } else { 0.0 }
     let rib_w = if s.ready { 44.0 } else { 0.0 }
     let right_w = if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { 280.0 } else { 0.0 }
     let center_w = if width - side_w - rib_w - right_w > 320.0 { width - side_w - rib_w - right_w } else { 320.0 }
     let center_st = v.style(ui.Style { animate: true })
     v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
-        v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
+        v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
+        v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .PaletteOpen)
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .PaletteOpen)
         v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, shift: true }, .SearchOpen)
         v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { cmd: true }, .NewNoteOpen)
@@ -1434,7 +1434,6 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Down, ui.Mods {}, .OverlayMove(1i64))
             v.key(ui.KeyIn.Up, ui.Mods {}, .OverlayMove(-1i64))
         }
-        draw_topbar(s, mut v, p, vault_name)
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
             if s.ready { draw_ribbon(s, mut v, p) }
             if s.sidebar && s.ready { draw_sidebar(s, mut v, p) }

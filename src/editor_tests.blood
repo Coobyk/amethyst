@@ -34,3 +34,21 @@ test "editor click mapping" {
     let off2 = amethyst.editor.cursor_for_click(lines, 0.0, 30.0, 20.0, 8.0, "abcdefghij")
     assert off2 == 5u64
 }
+
+test "prose layout click mapping" {
+    let text = "abc\ndefgh"
+    let lines = amethyst.editor.visual_lines(text, 10u64)
+    let tops: Vec<f32> = []
+    tops.push(46.0f32)
+    tops.push(86.0f32)
+    let heights: Vec<f32> = []
+    heights.push(40.0f32)
+    heights.push(24.0f32)
+    let widths: Vec<f32> = []
+    widths.push(30.0f32)
+    widths.push(50.0f32)
+    let a = amethyst.editor.cursor_for_layout(lines, tops.clone(), heights.clone(), widths.clone(), 15.0, 50.0, text)
+    assert a == 2u64
+    let b = amethyst.editor.cursor_for_layout(lines, tops.clone(), heights.clone(), widths.clone(), 20.0, 95.0, text)
+    assert b == 6u64
+}

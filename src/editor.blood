@@ -128,6 +128,26 @@ pub fn cursor_for_click(lines: Vec<LineSpan>, x: f32, y: f32, line_h: f32, char_
     text.floor_char_boundary(off)
 }
 
+/// Click mapping for variable-height prose lines: `tops` is the y offset of each
+/// visual line inside the editor column and `widths` its measured pixel width.
+pub fn cursor_for_layout(lines: Vec<LineSpan>, tops: Vec<f32>, heights: Vec<f32>, widths: Vec<f32>, x: f32, y: f32, text: str) -> u64 {
+    if lines.len() == 0u64 { return 0u64 }
+    let li = lines.len() - 1u64
+    for i in 0..lines.len() {
+        if y >= tops[i] && y < tops[i] + heights[i] { li = i; break }
+    }
+    let span = lines[li]
+    let n = span.end - span.start
+    if n == 0u64 { return span.start }
+    let w = widths[li]
+    let col = 0u64
+    if w > 0.01 && x > 0.0 {
+        col = (x / w * n.to_f32() + 0.5).to_u64()
+    }
+    let c = if col > n { n } else { col }
+    text.floor_char_boundary(span.start + c)
+}
+
 pub fn word_count(text: str) -> u64 {
     amethyst.markdown.count_words(text)
 }

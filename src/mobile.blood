@@ -10,6 +10,9 @@ fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
     let vp = v.vp()
     let center_st = v.style(ui.Style { animate: true })
     v.col("center", ui.Box { h: .Fill, w: .Fill, gap: 0.0, style: center_st }, |mut v| {
+        if !s.mobile && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) {
+            draw_tabbar(s, mut v, p)
+        }
         if s.overlay != .None && s.overlay != .LinkSuggest {
             draw_overlay(s, mut v, p, center_w)
         } else if !s.ready {
@@ -88,6 +91,7 @@ fn draw_mobile(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f3
             icon_button(mut v, "m-files", "panel-left", p, s.sidebar, 34.0, .ToggleSidebar)
             v.text("m-title", title, tst)
             v.spacer("g", .Fill, .Fixed(1.0))
+            icon_button(mut v, "m-mode", mode_icon(s.mode), p, s.mode is .Source, 34.0, .CycleMode)
             icon_button(mut v, "m-search", "search", p, false, 34.0, .SearchOpen)
             icon_button(mut v, "m-new", "plus", p, false, 34.0, .NewNoteOpen)
             icon_button(mut v, "m-more", "command", p, false, 34.0, .PaletteOpen)
