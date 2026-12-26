@@ -456,3 +456,21 @@ test "ctrl+e toggles editing and reading and code blocks get a copy button" {
         assert app.mode is .Preview
     }
 }
+
+test "ctrl+k opens the quick switcher" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-ctrlk")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "a\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .QuickSwitcher
+        assert app.results.len() == 2u64
+    }
+}

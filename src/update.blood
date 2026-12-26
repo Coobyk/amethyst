@@ -1441,7 +1441,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .PaletteOpen)
-        v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .PaletteOpen)
+        v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, shift: true }, .SearchOpen)
         v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { cmd: true }, .NewNoteOpen)
         v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, .Save)

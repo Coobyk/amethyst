@@ -446,7 +446,7 @@ fn draw_empty_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             action_button(mut v, "quick", "Quick switcher", p, false, .QuickSwitcher)
             action_button(mut v, "import", "Import vault", p, false, .ImportOpen)
         })
-        v.text("tip", "Ctrl+O quick switcher  ·  Ctrl+P command palette  ·  Ctrl+Shift+F search  ·  Ctrl+E mode  ·  Ctrl+S save", bs)
+        v.text("tip", "Ctrl+K quick switcher  ·  Ctrl+P command palette  ·  Ctrl+Shift+F search  ·  Ctrl+E toggle reading/editing  ·  Ctrl+S save", bs)
     })
 }
 
