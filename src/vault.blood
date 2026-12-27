@@ -11,6 +11,7 @@ pub struct Config {
     pub sync_url: str
     pub sync_token: str
     pub recent_vaults: Vec<str>
+    pub sort_mode: u64
 }
 
 /// Trims whitespace and trailing slashes from a vault folder path.
@@ -82,6 +83,21 @@ pub fn scan(root: str) -> Vec<str> needs { std.sys.Fs } {
     if root.len() == 0u64 { return out }
     walk(root, "", mut out)
     out.sort_by { a, b => std.Ord.cmp(a, b) }
+    out
+}
+
+/// Reads modification times for every scanned file. Creation time is remembered
+/// from `prev` once a path has been seen, falling back to the modification time.
+pub fn scan_stamps(root: str, prev: Map<str, amethyst.FileStamp>, files: Vec<str>) -> Map<str, amethyst.FileStamp> needs { std.sys.Fs } {
+    let out = Map.new<str, amethyst.FileStamp>()
+    if root.len() == 0u64 { return out }
+    for p in files {
+        let abs = "${root}/${p}"
+        let mt = try { std.sys.Fs.lstat(abs.clone())?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+        let old = prev.lookup(p.clone()) ?? amethyst.FileStamp { modified: 0i64, created: 0i64 }
+        let created = if old.created > 0i64 { old.created } else { mt }
+        out.insert(p.clone(), amethyst.FileStamp { modified: mt, created })
+    }
     out
 }
 
@@ -169,7 +185,7 @@ pub fn config_dir() -> str needs { std.sys.Env } {
 }
 
 pub fn parse_config(text: str) -> Config {
-    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: amethyst.theme.SIDEBAR_W, right_w: amethyst.theme.RIGHT_SIDEBAR_W, sync_url: "", sync_token: "", recent_vaults: [] }
+    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: amethyst.theme.SIDEBAR_W, right_w: amethyst.theme.RIGHT_SIDEBAR_W, sync_url: "", sync_token: "", recent_vaults: [], sort_mode: 0u64 }
     if text.len() == 0u64 { return c }
     for line in text.lines() {
         let t = line.trim()
@@ -177,6 +193,7 @@ pub fn parse_config(text: str) -> Config {
         else if t.starts_with("theme=") { c.theme_dark = t[6..] == "dark" }
         else if t.starts_with("last_note=") { c.last_note = t[10..].clone() }
         else if t.starts_with("mode=") { c.mode = (try { std.num.parse_u64(t[5..])? } catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }).to_u8() }
+        else if t.starts_with("sort_mode=") { c.sort_mode = try { std.num.parse_u64(t[10..])? } catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 } }
         else if t.starts_with("sidebar=") { c.sidebar = t[8..] == "1" }
         else if t.starts_with("sidebar_w=") { c.sidebar_w = (try { std.num.parse_f64(t[10..])? } catch { std.Malformed { .. } => amethyst.theme.SIDEBAR_W.to_f64() }).to_f32() }
         else if t.starts_with("right_w=") { c.right_w = (try { std.num.parse_f64(t[8..])? } catch { std.Malformed { .. } => amethyst.theme.RIGHT_SIDEBAR_W.to_f64() }).to_f32() }
@@ -193,7 +210,7 @@ pub fn parse_config(text: str) -> Config {
 }
 
 pub fn format_config(c: Config) -> str {
-    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\nsidebar_w=${c.sidebar_w}\nright_w=${c.right_w}\nsync_url=${c.sync_url}\nsync_token=${c.sync_token}\n"
+    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsort_mode=${c.sort_mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\nsidebar_w=${c.sidebar_w}\nright_w=${c.right_w}\nsync_url=${c.sync_url}\nsync_token=${c.sync_token}\n"
     for v in c.recent_vaults {
         let rv = normalize_vault_path(v)
         if rv.len() > 0u64 { text.push("recent_vault=${rv}\n") }

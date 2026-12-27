@@ -8,13 +8,87 @@ pub struct TreeRow {
     pub collapsed: bool
 }
 
-fn row_name_cmp(a: str, b: str) -> bool {
-    let la = amethyst.util.lower(a.clone())
-    let lb = amethyst.util.lower(b.clone())
-    la < lb
+@derive(Copy, Eq) pub struct FileStamp {
+    pub modified: i64
+    pub created: i64
 }
 
-fn rows_for_dir(prefix: str, depth: u64, dirs: Map<str, bool>, files: Vec<str>, collapsed: Map<str, bool>, sort_mode: u64, mut out: Vec<TreeRow>) {
+pub fn sort_mode_label(mode: u64) -> str {
+    match mode {
+        1u64 => "File name (Z to A)",
+        2u64 => "Modified time (new to old)",
+        3u64 => "Modified time (old to new)",
+        4u64 => "Created time (new to old)",
+        5u64 => "Created time (old to new)",
+        _ => "File name (A to Z)",
+    }
+}
+
+pub fn sort_mode_short(mode: u64) -> str {
+    match mode {
+        1u64 => "Name Z→A",
+        2u64 => "Modified newest",
+        3u64 => "Modified oldest",
+        4u64 => "Created newest",
+        5u64 => "Created oldest",
+        _ => "Name A→Z",
+    }
+}
+
+fn is_digit_byte(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+
+/// Case-insensitive, numeric-aware comparison ("Note 2" before "Note 10").
+pub fn natural_cmp(a: str, b: str) -> std.Ordering {
+    let x: [u8] = a
+    let y: [u8] = b
+    let i = 0u64
+    let j = 0u64
+    while i < x.len && j < y.len {
+        if is_digit_byte(x[i]) && is_digit_byte(y[j]) {
+            while i < x.len && x[i] == 48u8 { i += 1u64 }
+            while j < y.len && y[j] == 48u8 { j += 1u64 }
+            let si = i
+            let sj = j
+            let ei = i
+            while ei < x.len && is_digit_byte(x[ei]) { ei += 1u64 }
+            let ej = j
+            while ej < y.len && is_digit_byte(y[ej]) { ej += 1u64 }
+            let lx = ei - si
+            let ly = ej - sj
+            if lx != ly { return if lx < ly { .Less } else { .Greater } }
+            let k = 0u64
+            while k < lx {
+                if x[si + k] != y[sj + k] { return if x[si + k] < y[sj + k] { .Less } else { .Greater } }
+                k += 1u64
+            }
+            i = ei
+            j = ej
+        } else {
+            let cx = amethyst.util.ascii_lower(x[i])
+            let cy = amethyst.util.ascii_lower(y[j])
+            if cx != cy { return if cx < cy { .Less } else { .Greater } }
+            i += 1u64
+            j += 1u64
+        }
+    }
+    if i < x.len { .Greater } else if j < y.len { .Less } else { .Equal }
+}
+
+fn file_order(a: str, b: str, sort_mode: u64, stamps: Map<str, FileStamp>) -> std.Ordering {
+    let na = amethyst.util.basename(a.clone())
+    let nb = amethyst.util.basename(b.clone())
+    let by_name = natural_cmp(na, nb)
+    if sort_mode == 1u64 { return by_name.reverse() }
+    let sa = stamps.lookup(a.clone()) ?? FileStamp { modified: 0i64, created: 0i64 }
+    let sb = stamps.lookup(b.clone()) ?? FileStamp { modified: 0i64, created: 0i64 }
+    if sort_mode == 2u64 { return std.Ord.cmp(sb.modified, sa.modified).then(by_name) }
+    if sort_mode == 3u64 { return std.Ord.cmp(sa.modified, sb.modified).then(by_name) }
+    if sort_mode == 4u64 { return std.Ord.cmp(sb.created, sa.created).then(by_name) }
+    if sort_mode == 5u64 { return std.Ord.cmp(sa.created, sb.created).then(by_name) }
+    by_name
+}
+
+fn rows_for_dir(prefix: str, depth: u64, dirs: Map<str, bool>, files: Vec<str>, collapsed: Map<str, bool>, sort_mode: u64, stamps: Map<str, FileStamp>, mut out: Vec<TreeRow>) {
     let child_dirs: Vec<str> = []
     let child_files: Vec<str> = []
     let pfx = if prefix.len() == 0u64 { "".clone() } else { "${prefix}/" }
@@ -32,19 +106,15 @@ fn rows_for_dir(prefix: str, depth: u64, dirs: Map<str, bool>, files: Vec<str>, 
         if rest.contains("/") { continue }
         child_files.push(f.clone())
     }
-    // Sort folders by name (A->Z, pure).
-    child_dirs.sort_by { a, b => std.Ord.cmp(amethyst.util.lower(amethyst.util.basename(a.clone())), amethyst.util.lower(amethyst.util.basename(b.clone()))) }
-    // Sort files by selected sort mode.
-    child_files.sort_by { a, b =>
-        let na = amethyst.util.lower(amethyst.util.basename(a.clone()))
-        let nb = amethyst.util.lower(amethyst.util.basename(b.clone()))
-        if sort_mode == 1u64 { std.Ord.cmp(nb, na) } else { std.Ord.cmp(na, nb) }
-    }
+    // Folders always sort naturally by name, A->Z.
+    child_dirs.sort_by { a, b => natural_cmp(amethyst.util.basename(a.clone()), amethyst.util.basename(b.clone())) }
+    // Files follow the active sort setting.
+    child_files.sort_by { a, b => file_order(a, b, sort_mode, stamps) }
     for d in child_dirs {
         let nm = amethyst.util.basename(d.clone())
         let col = collapsed.lookup(d.clone()) ?? false
         out.push(TreeRow { depth, name: nm, path: d.clone(), dir: true, collapsed: col })
-        if !col { rows_for_dir(d, depth + 1u64, dirs, files.clone(), collapsed, sort_mode, mut out) }
+        if !col { rows_for_dir(d, depth + 1u64, dirs, files.clone(), collapsed, sort_mode, stamps, mut out) }
     }
     for f in child_files {
         let nm = amethyst.util.basename(f.clone())
@@ -52,7 +122,7 @@ fn rows_for_dir(prefix: str, depth: u64, dirs: Map<str, bool>, files: Vec<str>, 
     }
 }
 
-pub fn tree_rows(files: Vec<str>, folders: Vec<str>, collapsed: Map<str, bool>, sort_mode: u64) -> Vec<TreeRow> {
+pub fn tree_rows(files: Vec<str>, folders: Vec<str>, collapsed: Map<str, bool>, sort_mode: u64, stamps: Map<str, FileStamp>) -> Vec<TreeRow> {
     let out: Vec<TreeRow> = []
     let dirs = Map.new<str, bool>()
     for d in folders { dirs.insert(d.clone(), true) }
@@ -66,7 +136,7 @@ pub fn tree_rows(files: Vec<str>, folders: Vec<str>, collapsed: Map<str, bool>, 
             }
         }
     }
-    rows_for_dir("", 0u64, dirs, files, collapsed, sort_mode, mut out)
+    rows_for_dir("", 0u64, dirs, files, collapsed, sort_mode, stamps, mut out)
     out
 }
 

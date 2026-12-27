@@ -214,10 +214,10 @@ test "collapsed folders keep their row in the file tree" {
     let folders: Vec<str> = []
     folders.push("Notes".clone())
     let collapsed = Map.new<str, bool>()
-    let rows = amethyst.tree_rows(files.clone(), folders.clone(), collapsed, 0u64)
+    let rows = amethyst.tree_rows(files.clone(), folders.clone(), collapsed, 0u64, Map.new())
     assert rows.len() == 3u64
     collapsed.insert("Notes".clone(), true)
-    let rows2 = amethyst.tree_rows(files.clone(), folders.clone(), collapsed, 0u64)
+    let rows2 = amethyst.tree_rows(files.clone(), folders.clone(), collapsed, 0u64, Map.new())
     assert rows2.len() == 2u64
     assert rows2[0u64].dir && rows2[0u64].name == "Notes" && rows2[0u64].collapsed
     assert rows2[1u64].name == "Welcome.md"
@@ -244,13 +244,13 @@ test "file tree lists folders before files" {
     let folders: Vec<str> = []
     folders.push("Zeta".clone())
     let collapsed = Map.new<str, bool>()
-    let rows = amethyst.tree_rows(files, folders, collapsed, 0u64)
+    let rows = amethyst.tree_rows(files, folders, collapsed, 0u64, Map.new())
     assert rows.len() == 3u64
     assert rows[0u64].dir && rows[0u64].name == "Zeta"
     assert !rows[1u64].dir && rows[1u64].name == "Inner.md"
     assert rows[2u64].name == "Alpha.md"
     let sorted_folders = Map.new<str, bool>()
-    let rows2 = amethyst.tree_rows(["A.md".clone()], ["Z".clone()], sorted_folders, 0u64)
+    let rows2 = amethyst.tree_rows(["A.md".clone()], ["Z".clone()], sorted_folders, 0u64, Map.new())
     assert rows2[0u64].dir && rows2[0u64].name == "Z"
 }
 

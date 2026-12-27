@@ -1239,7 +1239,7 @@ fn explorer_rename_commit(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.P
 }
 
 fn explorer_visible(s: App) -> Vec<TreeRow> {
-    let all = tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode)
+    let all = tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode, s.file_stamps.clone())
     explorer_filter_rows(all, s.explorer_query.clone())
 }
 
@@ -3298,8 +3298,16 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .SetRightTab(t) => { s.right_tab = t; s.right = true },
         .ToggleRibbon => { s.ribbon = !s.ribbon },
-        .CycleSort => { s.sort_mode = if s.sort_mode == 0u64 { 1u64 } else { 0u64 } },
-        .ToggleAutoReveal => { s.auto_reveal = !s.auto_reveal },
+        .CycleSort => {
+            s.sort_mode = if s.sort_mode >= 5u64 { 0u64 } else { s.sort_mode + 1u64 }
+            s.status = amethyst.sort_mode_label(s.sort_mode)
+            s.status_ok = true
+            save_ui_state(s)
+        },
+        .ToggleAutoReveal => {
+            s.auto_reveal = !s.auto_reveal
+            if s.auto_reveal { reveal_active(mut s) } else { s.explorer_scroll = 0u64 }
+        },
         .ToggleCollapseAll => {
             s.collapse_all = !s.collapse_all
             for f in s.folders.clone() { s.collapsed.insert(f.clone(), s.collapse_all) }

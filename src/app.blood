@@ -405,6 +405,8 @@ pub struct App {
     pub right_tab: u64
     pub sort_mode: u64
     pub auto_reveal: bool
+    pub file_stamps: Map<str, FileStamp>
+    pub explorer_scroll: u64
     pub explorer_query: str
     pub explorer_search: bool
     pub explorer_focus: str
@@ -613,6 +615,8 @@ pub fn fresh_app() -> App {
         right_tab: 0u64
         sort_mode: 0u64
         auto_reveal: false
+        file_stamps: Map.new()
+        explorer_scroll: 0u64
         explorer_query: ""
         explorer_search: false
         explorer_focus: ""
@@ -685,6 +689,7 @@ pub fn boot() -> App needs { std.sys.Env, std.sys.Fs } {
     let cfg = amethyst.vault.load_config()
     let app = fresh_app()
     app.mode = if cfg.mode == 3u8 { EditMode.Preview } else if cfg.mode == 2u8 { EditMode.Split } else { EditMode.Source }
+    app.sort_mode = if cfg.sort_mode <= 5u64 { cfg.sort_mode } else { 0u64 }
     app.dark = cfg.theme_dark
     app.sidebar = cfg.sidebar
     if cfg.sidebar_w >= amethyst.theme.SIDEBAR_MIN { app.sidebar_w = cfg.sidebar_w }
@@ -749,10 +754,15 @@ pub fn scan_all_thumbs(mut s: App) needs { std.sys.Fs } {
     }
 }
 
+pub fn refresh_file_stamps(mut s: App) needs { std.sys.Fs } {
+    s.file_stamps = amethyst.vault.scan_stamps(s.vault, s.file_stamps.clone(), s.files.clone())
+}
+
 pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, std.sys.Fs } {
     s.vault = root.trim()
     s.files = amethyst.vault.scan(s.vault)
     s.folders = amethyst.vault.scan_dirs(s.vault)
+    refresh_file_stamps(mut s)
     s.contents = Map.new()
     for p in s.files {
         let text = amethyst.vault.read(s.vault, p)
@@ -898,6 +908,7 @@ pub fn save_tab(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs, std.sys.Proces
         s.panes[pi].tabs[ti].dirty = false
         s.contents.insert(tp.clone(), tt)
         s.index_dirty = true
+        refresh_file_stamps(mut s)
         if ok {
             s.git_dirty = true
             s.status = "Saved ${tp}"
@@ -983,6 +994,7 @@ pub fn open_note_raw(mut s: App, path: str) needs { std.sys.Fs } {
                 s.sel_anchor = s.panes[pi].tabs[ti].cursor
                 s.sel_drag = false
                 s.tab_scroll_auto = true
+                reveal_active(mut s)
                 return
             }
         }
@@ -1004,6 +1016,29 @@ pub fn open_note_raw(mut s: App, path: str) needs { std.sys.Fs } {
     if active_tab_index(s) is .Some(ti) { s.sel_anchor = s.panes[active_pane(s)].tabs[ti].cursor }
     s.sel_drag = false
     if s.index_dirty { rebuild_index(mut s) }
+    reveal_active(mut s)
+}
+
+/// Expands every collapsed ancestor of the active note and moves the explorer
+/// window so its row is visible. No-op unless auto-reveal is enabled.
+pub fn reveal_active(mut s: App) {
+    if !s.auto_reveal { return }
+    let p = current_tab(s) ?? ""
+    if p.len() == 0u64 { return }
+    let parts = p.split("/")
+    let pref = ""
+    for i in 0u64..parts.len() - 1u64 {
+        pref = if pref.len() == 0u64 { parts[i].clone() } else { "${pref}/${parts[i]}" }
+        if s.collapsed.lookup(pref.clone()) ?? false { s.collapsed.insert(pref.clone(), false) }
+    }
+    let all = amethyst.tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode, s.file_stamps.clone())
+    let rows = amethyst.explorer_filter_rows(all, s.explorer_query.clone())
+    for i in 0..rows.len() {
+        if rows[i].path == p {
+            s.explorer_scroll = if i > 3u64 { i - 3u64 } else { 0u64 }
+            return
+        }
+    }
 }
 
 pub fn close_tab(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs, std.sys.Process } {
@@ -1111,7 +1146,7 @@ pub fn cycle_mode(mut s: App) needs { std.sys.Env, std.sys.Fs } {
 pub fn save_ui_state(s: App) needs { std.sys.Env, std.sys.Fs } {
     let last = current_tab(s) ?? ""
     let m: u8 = match s.mode { .Preview => 3u8, .Source => 1u8, .Split => 2u8 }
-    let cfg = amethyst.vault.Config { vault: s.vault.clone(), theme_dark: s.dark, last_note: last, mode: m, sidebar: s.sidebar, sidebar_w: s.sidebar_w, right_w: s.right_w, sync_url: s.sync_url.clone(), sync_token: s.sync_token.clone(), recent_vaults: s.recent_vaults.clone() }
+    let cfg = amethyst.vault.Config { vault: s.vault.clone(), theme_dark: s.dark, last_note: last, mode: m, sidebar: s.sidebar, sidebar_w: s.sidebar_w, right_w: s.right_w, sync_url: s.sync_url.clone(), sync_token: s.sync_token.clone(), recent_vaults: s.recent_vaults.clone(), sort_mode: s.sort_mode }
     let _ = amethyst.vault.save_config(cfg)
 }
 

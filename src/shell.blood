@@ -466,10 +466,12 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             v.spacer("sd-grow", .Fill, .Fixed(1.0))
         })
         // Explorer header actions.
+        let sort_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, amethyst.fonts.REGULAR) })
         v.row("shead", ui.Box { gap: 2.0, h: .Fixed(34.0), align: .Center, pad: ui.Insets { left: 8.0, right: 8.0, top: 4.0, bottom: 2.0, specified: true } }, |mut v| {
             icon_button_wh(mut v, "s-new", "new-note", p, false, 28.0, 24.0, .NewNoteOpen)
             icon_button_wh(mut v, "s-folder", "folder-plus", p, false, 28.0, 24.0, .NewFolderOpen)
             icon_button_wh(mut v, "s-sort", "sort", p, s.sort_mode != 0u64, 28.0, 24.0, .CycleSort)
+            v.text("s-sort-label", "Sort: ${amethyst.sort_mode_short(s.sort_mode)}", sort_st)
             icon_button_wh(mut v, "s-reveal", "target", p, s.auto_reveal, 28.0, 24.0, .ToggleAutoReveal)
             icon_button_wh(mut v, "s-collapse-all", if s.collapse_all { "chevrons-up-down" } else { "chevrons-down-up" }, p, s.collapse_all, 28.0, 24.0, .ToggleCollapseAll)
             v.spacer("g", .Fill, .Fixed(1.0))
@@ -483,12 +485,14 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             })
         }
         v.scroll("file-scroll", ui.Box { h: .Fill, w: .Fill, gap: 2.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 24.0, specified: true } }, |mut v| {
-            let all_rows = tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode)
+            let all_rows = tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode, s.file_stamps.clone())
             let rows = explorer_filter_rows(all_rows, s.explorer_query.clone())
             if rows.len() == 0u64 {
                 v.text("none", "No notes here yet.\nClick the new-note icon to create one.", very_muted)
             }
-            for i in 0..rows.len() {
+            let start = if s.explorer_scroll < rows.len() { s.explorer_scroll } else { 0u64 }
+            let guide_st = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(p.text, 0.12)) })
+            for i in start..rows.len() {
                 let r = rows[i].clone()
                 let renaming = s.explorer_rename && s.explorer_rename_path == r.path
                 let active = if r.dir { false } else { cur_path == r.path }
@@ -498,12 +502,23 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 let dragged = s.explorer_drag_active && s.explorer_drag.contains(r.path.clone())
                 let bg = if drop_hi { p.accent_soft } else if multi { p.selected } else if active { p.hover } else { ui.Color.clear() }
                 let ink = if drop_hi { p.accent } else if multi || active { p.text } else if dragged { p.faint } else { p.muted }
-                let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_M, border: .Some(p.focus_border), border_w: if focused { 2.0 } else { 0.0 }, pad: ui.Insets { left: 24.0 + (r.depth * 16u64).to_f32(), right: 8.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
+                let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_M, border: .Some(p.focus_border), border_w: if focused { 2.0 } else { 0.0 }, pad: ui.Insets { left: 24.0, right: 8.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
                 let name_st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
                 let row_path = r.path.clone()
                 let row_dir = r.dir
                 let row_collapsed = r.collapsed
                 v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(25.0), align: .Center }, |mut v| {
+                    if r.depth > 0u64 {
+                        let gw = (r.depth * 16u64).to_f32() - 4.0
+                        v.row("guides", ui.Box { w: .Fixed(gw), h: .Fill, gap: 0.0, align: .Center }, |mut v| {
+                            for g in 0..r.depth {
+                                let slot_w = if g + 1u64 == r.depth { 12.0 } else { 16.0 }
+                                v.col("g-${g}", ui.Box { w: .Fixed(slot_w), h: .Fill, align: .Start }, |mut v| {
+                                    v.rect("guide", ui.Box { w: .Fixed(1.0), h: .Fill, style: guide_st })
+                                })
+                            }
+                        })
+                    }
                     if r.dir {
                         tiny_icon(mut v, "chev", if row_collapsed { "chevron-right" } else { "chevron-down" }, if drop_hi { p.accent } else { p.faint }, 10.0)
                     }
@@ -1584,7 +1599,7 @@ fn settings_section_matches(s: App, ci: u64, q: str) -> bool {
             || settings_matches(q.clone(), "Explorer filter", "Show a filter box above the file tree.")
     }
     if ci == 1u64 {
-        return settings_matches(q.clone(), "Sort files alphabetically", "Folders first, then notes A to Z.")
+        return settings_matches(q.clone(), "Sort files", "Folders first, then notes by the active sort order.")
             || settings_matches(q.clone(), "Collapse all folders", "Collapse every folder in the file explorer.")
             || settings_matches(q.clone(), "Open today's daily note", "Jump to the note for today's date.")
     }
@@ -1632,8 +1647,8 @@ fn draw_settings_section(ci: u64, s: App, q: str, mut v: ui.View<Msg>, p: amethy
         }
     } else if ci == 1u64 {
         v.text("sec-files", "Files and links", head_st)
-        if settings_matches(q.clone(), "Sort files alphabetically", "Folders first, then notes A to Z.") {
-            settings_toggle_row(mut v, "row-sort", "Sort files alphabetically", "Folders first, then notes A to Z.", if s.sort_mode == 1u64 { "A to Z" } else { "Folders first" }, p, s.sort_mode == 1u64, .CycleSort)
+        if settings_matches(q.clone(), "Sort files", "Folders first, then notes by the active sort order.") {
+            settings_toggle_row(mut v, "row-sort", "Sort files", "Folders first, then notes by the active sort order.", amethyst.sort_mode_label(s.sort_mode), p, s.sort_mode != 0u64, .CycleSort)
         }
         if settings_matches(q.clone(), "Collapse all folders", "Collapse every folder in the file explorer.") {
             settings_toggle_row(mut v, "row-collapse", "Collapse all folders", "Collapse every folder in the file explorer.", if s.collapse_all { "On" } else { "Off" }, p, s.collapse_all, .ToggleCollapseAll)

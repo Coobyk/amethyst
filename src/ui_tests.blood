@@ -2415,7 +2415,7 @@ test "vault switcher opens a menu and switches vaults" {
         assert !app.files.contains("Alpha.md".clone())
         assert app.recent_vaults.len() == 2u64
         assert app.recent_vaults[0u64] == root_b
-        let cfg0 = amethyst.vault.Config { vault: root_b.clone(), theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: 300.0, right_w: 300.0, sync_url: "", sync_token: "", recent_vaults: app.recent_vaults.clone() }
+        let cfg0 = amethyst.vault.Config { vault: root_b.clone(), theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: 300.0, right_w: 300.0, sync_url: "", sync_token: "", recent_vaults: app.recent_vaults.clone(), sort_mode: 0u64 }
         let round = amethyst.vault.parse_config(amethyst.vault.format_config(cfg0))
         assert round.recent_vaults.len() == 2u64 && round.recent_vaults[0u64] == root_b
         assert amethyst.palette_commands().contains("App: Open vault".clone())
@@ -2801,4 +2801,146 @@ test "double-clicking the pane divider resets pane_ratio" {
         w.input_with(mut app, .Up { x: cx, y: cy }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.pane_ratio == 0.5
     }
+}
+
+test "explorer name sort is numeric-aware" {
+    let files: Vec<str> = ["Note 10.md".clone(), "Note 2.md".clone(), "Note 1.md".clone()]
+    let folders: Vec<str> = []
+    let collapsed = Map.new<str, bool>()
+    let rows = amethyst.tree_rows(files.clone(), folders.clone(), collapsed.clone(), 0u64, Map.new())
+    assert rows.len() == 3u64
+    assert rows[0u64].name == "Note 1.md"
+    assert rows[1u64].name == "Note 2.md"
+    assert rows[2u64].name == "Note 10.md"
+    let desc = amethyst.tree_rows(files, folders, collapsed, 1u64, Map.new())
+    assert desc[0u64].name == "Note 10.md"
+    assert desc[2u64].name == "Note 1.md"
+    let frows = amethyst.tree_rows(Vec.new<str>(), ["Dir 10".clone(), "Dir 2".clone()], Map.new(), 0u64, Map.new())
+    assert frows[0u64].name == "Dir 2"
+    assert frows[1u64].name == "Dir 10"
+}
+
+test "explorer sort cycle orders by modified and created timestamps" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-sort-stamps")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let _ = amethyst.vault.write(root, "C.md", "c\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.file_stamps.insert("A.md".clone(), amethyst.FileStamp { modified: 200i64, created: 300i64 })
+        app.file_stamps.insert("B.md".clone(), amethyst.FileStamp { modified: 300i64, created: 100i64 })
+        app.file_stamps.insert("C.md".clone(), amethyst.FileStamp { modified: 100i64, created: 200i64 })
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert sort_order_names(app) == ["A.md".clone(), "B.md".clone(), "C.md".clone()]
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleSort, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sort_mode == 1u64
+        assert sort_order_names(app) == ["C.md".clone(), "B.md".clone(), "A.md".clone()]
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleSort, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sort_mode == 2u64
+        assert sort_order_names(app) == ["B.md".clone(), "A.md".clone(), "C.md".clone()]
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleSort, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sort_mode == 3u64
+        assert sort_order_names(app) == ["C.md".clone(), "A.md".clone(), "B.md".clone()]
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleSort, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sort_mode == 4u64
+        assert sort_order_names(app) == ["A.md".clone(), "C.md".clone(), "B.md".clone()]
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleSort, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sort_mode == 5u64
+        assert sort_order_names(app) == ["B.md".clone(), "C.md".clone(), "A.md".clone()]
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleSort, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sort_mode == 0u64
+    }
+}
+
+test "explorer sort label reflects the active sort mode" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-sort-label")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "note\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let label = ui.key("root").child("body").child("sidebar").child("shead").child("s-sort-label")
+        assert w.slab.shown.find(label.clone()) is .Some(_)
+        assert amethyst.sort_mode_label(0u64) == "File name (A to Z)"
+        assert amethyst.sort_mode_label(1u64) == "File name (Z to A)"
+        assert amethyst.sort_mode_label(2u64) == "Modified time (new to old)"
+        assert amethyst.sort_mode_label(3u64) == "Modified time (old to new)"
+        assert amethyst.sort_mode_label(4u64) == "Created time (new to old)"
+        assert amethyst.sort_mode_label(5u64) == "Created time (old to new)"
+        assert amethyst.sort_mode_short(0u64) == "Name A→Z"
+        assert amethyst.sort_mode_short(5u64) == "Created oldest"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleSort, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sort_mode == 1u64
+        assert amethyst.sort_mode_label(app.sort_mode) == "File name (Z to A)"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(label) is .Some(_)
+    }
+}
+
+test "auto-reveal expands collapsed ancestors and scrolls to the active row" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-auto-reveal")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Projects/Alpha/Deep.md", "deep\n")
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.collapsed.insert("Projects".clone(), true)
+        app.collapsed.insert("Projects/Alpha".clone(), true)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleAutoReveal, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.auto_reveal
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenPath("Projects/Alpha/Deep.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.collapsed.lookup("Projects".clone()) == .Some(false)
+        assert app.collapsed.lookup("Projects/Alpha".clone()) == .Some(false)
+        let rows = amethyst.tree_rows(app.files.clone(), app.folders.clone(), app.collapsed, app.sort_mode, app.file_stamps.clone())
+        let target = 0u64
+        let found = false
+        for i in 0..rows.len() {
+            if rows[i].path == "Projects/Alpha/Deep.md" { target = i; found = true }
+        }
+        assert found
+        assert app.explorer_scroll <= target
+        assert target - app.explorer_scroll < 24u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("sidebar").child("file-scroll")
+        assert w.slab.shown.find(scroll.index(target).child("name")) is .Some(_)
+    }
+}
+
+test "explorer renders indent guides for nested rows" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-indent-guide")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Folder/Inside.md", "inside\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("sidebar").child("file-scroll")
+        assert w.slab.shown.find(scroll.index(0u64).child("guides")) is .None
+        assert w.slab.shown.find(scroll.index(1u64).child("guides").child("g-0").child("guide")) is .Some(_)
+    }
+}
+
+fn sort_order_names(s: amethyst.App) -> Vec<str> {
+    let rs = amethyst.tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode, s.file_stamps.clone())
+    let out: Vec<str> = []
+    for r in rs { out.push(r.name.clone()) }
+    out
 }
