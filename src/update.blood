@@ -1509,6 +1509,14 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                         s.canvas_connect = ""
                         canvas_commit(mut s, pi, ti)
                     } else if s.canvas_drag.len() > 0u64 {
+                        let id = s.canvas_drag.clone()
+                        let ixs = amethyst.canvas.find(s.panes[pi].tabs[ti].canvas, id.clone())
+                        if ixs != u64.MAX {
+                            let nd = s.panes[pi].tabs[ti].canvas.nodes[ixs]
+                            let sx = std.f64.floor((nd.x + 5.0) / 10.0) * 10.0
+                            let sy = std.f64.floor((nd.y + 5.0) / 10.0) * 10.0
+                            s.panes[pi].tabs[ti].canvas.move_card(id.clone(), sx - nd.x, sy - nd.y)
+                        }
                         s.canvas_drag = ""
                         s.status = "Moved card"
                         s.status_ok = true
