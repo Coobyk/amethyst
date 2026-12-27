@@ -38,31 +38,70 @@ fn overlay_query_id(s: App) -> ui.Id {
     base.child("qs-card").child("qs-query")
 }
 
+fn recent_rank(s: App, path: str) -> u64 {
+    let i = 0u64
+    for r in s.recent {
+        if r == path { return i }
+        i += 1u64
+    }
+    u64.MAX
+}
+
 fn refresh_overlay(mut s: App) {
     s.results = []
     s.result_lines = []
     s.result_snips = []
     s.result_counts = []
     s.result_more = []
+    s.result_alias = []
+    s.result_create = []
     s.selected = 0u64
     if s.overlay is .QuickSwitcher {
         let q = s.query.trim()
         if q.len() == 0u64 {
+            // Empty query: recents only (newest first), never the whole vault.
             for r in s.recent {
-                let exists = false
-                for f in s.files { if f == r { exists = true; break } }
-                if exists && s.results.len() < 20u64 { s.results.push(r.clone()) }
-            }
-            for f in s.files {
-                if s.results.len() >= 20u64 { break }
-                let seen = false
-                for r in s.results { if r == f { seen = true; break } }
-                if !seen { s.results.push(f.clone()) }
+                if s.files.contains(r.clone()) && s.results.len() < 20u64 {
+                    s.results.push(r.clone())
+                    s.result_alias.push("".clone())
+                    s.result_create.push(false)
+                }
             }
         } else {
-            let hits = amethyst.search.fuzzy(s.query, s.files)
-            for h in hits {
-                if s.results.len() < 20u64 { s.results.push(h.path.clone()) }
+            let rows: Vec<amethyst.search.QuickHit> = []
+            let idx = 0u64
+            for f in s.files {
+                let fs = amethyst.search.quick_score(q.clone(), f.clone())
+                if fs > 0u64 {
+                    rows.push(amethyst.search.QuickHit { path: f.clone(), alias: "", score: fs, idx })
+                }
+                if f.ends_with(".md") {
+                    let text = s.contents.lookup(f.clone()) ?? ""
+                    for a in aliases_of(text) {
+                        let score = amethyst.search.quick_score(q.clone(), a.clone())
+                        if score > 0u64 {
+                            rows.push(amethyst.search.QuickHit { path: f.clone(), alias: a.clone(), score, idx })
+                        }
+                    }
+                }
+                idx += 1u64
+            }
+            rows.sort_by { a, b =>
+                std.Ord.cmp(recent_rank(s, a.path.clone()), recent_rank(s, b.path.clone()))
+                    .then(std.Ord.cmp(b.score, a.score))
+                    .then(std.Ord.cmp(a.idx, b.idx))
+            }
+            for r in rows {
+                if s.results.len() >= 20u64 { break }
+                s.results.push(r.path.clone())
+                s.result_alias.push(r.alias.clone())
+                s.result_create.push(false)
+            }
+            if s.results.len() == 0u64 {
+                // No matches: offer an unresolved create row for the typed name.
+                s.results.push(q.clone())
+                s.result_alias.push("".clone())
+                s.result_create.push(true)
             }
         }
     } else if s.overlay is .Search {
@@ -550,10 +589,27 @@ fn unfold_all(mut s: App) {
     }
 }
 
+fn switcher_create_note(mut s: App) needs { std.sys.Env, std.sys.Fs } {
+    if s.vault.len() == 0u64 { return }
+    let nm = amethyst.util.sanitize_note_name(s.query.trim().clone())
+    let rel = amethyst.vault.create_note(s.vault, "", nm)
+    s.files = amethyst.vault.scan(s.vault)
+    s.contents.insert(rel.clone(), "")
+    rebuild_index(mut s)
+    open_note(mut s, rel)
+    s.overlay = .None
+    s.query = ""
+    s.status = "Created note"
+    s.status_ok = true
+    save_ui_state(s)
+}
+
 fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if s.results.len() == 0u64 || i >= s.results.len() { return }
     let name = s.results[i].clone()
-    if s.overlay is .LinkSuggest {
+    if s.overlay is .QuickSwitcher && i < s.result_create.len() && s.result_create[i] {
+        switcher_create_note(mut s)
+    } else if s.overlay is .LinkSuggest {
         let target = amethyst.util.stem(name.clone())
         if active_tab_index(s) is .Some(ti) {
             let pi = active_pane(s)
@@ -708,6 +764,8 @@ fn wikilink_before(text: str, cursor: u64) -> Option<(u64, str)> {
 
 fn refresh_link_suggest(mut s: App) {
     s.results = []
+    s.result_alias = []
+    s.result_create = []
     let q = s.link_query.trim()
     if q.len() == 0u64 {
         for r in s.recent {
@@ -1582,6 +1640,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.result_snips = []
             s.result_counts = []
             s.result_more = []
+            s.result_alias = []
+            s.result_create = []
             cmds.focus(focus_id(s))
         },
         .SetQuery(q) => {
@@ -2968,37 +3028,55 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .SwitcherNewTab => {
             if s.results.len() > 0u64 && s.selected < s.results.len() {
-                let p = s.results[s.selected].clone()
-                open_in_new_tab(mut s, p)
-                save_ui_state(s)
+                if s.selected < s.result_create.len() && s.result_create[s.selected] {
+                    switcher_create_note(mut s)
+                } else {
+                    let p = s.results[s.selected].clone()
+                    open_in_new_tab(mut s, p)
+                    save_ui_state(s)
+                }
                 cmds.focus(focus_id(s))
             }
         },
         .SwitcherSplit => {
             if s.results.len() > 0u64 && s.selected < s.results.len() {
-                let p = s.results[s.selected].clone()
-                if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
-                split_pane(mut s)
-                open_note(mut s, p)
-                save_ui_state(s)
+                if s.selected < s.result_create.len() && s.result_create[s.selected] {
+                    switcher_create_note(mut s)
+                } else {
+                    let p = s.results[s.selected].clone()
+                    if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+                    split_pane(mut s)
+                    open_note(mut s, p)
+                    save_ui_state(s)
+                }
                 cmds.focus(focus_id(s))
             }
         },
         .SwitcherCreate => {
             if s.vault.len() > 0u64 {
-                let nm = s.query.trim().clone()
-                if nm.len() == 0u64 { nm = "Untitled".clone() }
-                let rel = amethyst.vault.create_note(s.vault, "", nm)
-                s.files = amethyst.vault.scan(s.vault)
-                s.contents.insert(rel.clone(), "")
-                rebuild_index(mut s)
-                open_note(mut s, rel)
-                s.overlay = .None
-                s.query = ""
-                s.status = "Created note"
-                s.status_ok = true
-                save_ui_state(s)
+                switcher_create_note(mut s)
                 cmds.focus(focus_id(s))
+            }
+        },
+        .SwitcherHover(i) => {
+            if i < s.results.len() && s.selected != i { s.selected = i }
+        },
+        .SwitcherComplete => {
+            if s.results.len() > 0u64 && s.selected < s.results.len() {
+                let is_create = s.selected < s.result_create.len() && s.result_create[s.selected]
+                if !is_create {
+                    let r = s.results[s.selected].clone()
+                    let alias = if s.selected < s.result_alias.len() { s.result_alias[s.selected].clone() } else { "" }
+                    let comp = if alias.len() > 0u64 {
+                        alias
+                    } else if r.ends_with(".md") {
+                        r[..r.len() - 3u64].clone()
+                    } else {
+                        r.clone()
+                    }
+                    s.query = comp
+                    refresh_overlay(mut s)
+                }
             }
         },
         .OverlayTyping(key, mods) => {
@@ -3020,15 +3098,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     }
                 } else if mods.shift {
                     if s.vault.len() > 0u64 && s.query.trim().len() > 0u64 {
-                        let nm = s.query.trim().clone()
-                        let rel = amethyst.vault.create_note(s.vault, "", nm)
-                        s.files = amethyst.vault.scan(s.vault)
-                        s.contents.insert(rel.clone(), "")
-                        rebuild_index(mut s)
-                        open_note(mut s, rel)
-                        s.overlay = .None
-                        s.query = ""
-                        save_ui_state(s)
+                        switcher_create_note(mut s)
                     }
                 }
             }
@@ -3407,6 +3477,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .SwitcherNewTab)
             v.key(ui.KeyIn.Enter, ui.Mods { cmd: true, opt: true }, .SwitcherSplit)
             v.key(ui.KeyIn.Enter, ui.Mods { shift: true }, .SwitcherCreate)
+            v.key(ui.KeyIn.Tab, ui.Mods {}, .SwitcherComplete)
         }
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
             if rib_w > 0.0 { draw_ribbon(s, mut v, p) }
