@@ -1604,6 +1604,35 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .CanvasEditText(t) => { s.canvas_edit_text = t.clone() },
         .CanvasEditSave => { canvas_edit_save(mut s) },
+
+        .CycleTab(dir) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let n = s.panes[pi].tabs.len()
+                if n > 1u64 {
+                    let cur = ti.to_i64()
+                    let mut_n = (cur + dir) % n.to_i64()
+                    if mut_n < 0i64 { mut_n += n.to_i64() }
+                    s.panes[pi].active = mut_n.to_u64()
+                    s.overlay = .None
+                }
+            }
+        },
+        .Bold => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                let cur = s.panes[pi].tabs[ti].cursor
+                let a = if s.sel_anchor < cur { s.sel_anchor } else { cur }
+                let b = if s.sel_anchor < cur { cur } else { s.sel_anchor }
+                let at = text.floor_char_boundary(a)
+                let bt = text.floor_char_boundary(b)
+                let sel = text[at..bt].clone()
+                let next = "${text[..at]}**${sel}**${text[bt..]}"
+                commit_text(mut s, pi, ti, text, next, bt + 4u64, true)
+                s.sel_anchor = bt + 4u64
+            }
+        },
         .CycleMode => {
             cycle_mode(mut s)
             cmds.focus(focus_id(s))
@@ -1862,7 +1891,14 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { cmd: true }, .NewNoteOpen)
         v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, .Save)
         v.key(ui.KeyIn.Char { ch: 101u32 }, ui.Mods { cmd: true }, .CycleMode)
-        v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, .ToggleSidebar)
+        v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, .Bold)
+        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true }, .CycleTab(1i64))
+        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true, shift: true }, .CycleTab(-1i64))
+        v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 0u64))
+        v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 1u64))
+        v.key(ui.KeyIn.Char { ch: 51u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 2u64))
+        v.key(ui.KeyIn.Char { ch: 52u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 3u64))
+        v.key(ui.KeyIn.Char { ch: 53u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 4u64))
         v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, .SetView(.Graph))
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)

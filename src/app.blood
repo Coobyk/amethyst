@@ -95,6 +95,8 @@ pub enum Msg {
     Save
     Quit
     CycleMode
+    CycleTab(i64)
+    Bold
     ToggleTask(str)
     Undo
     Redo
