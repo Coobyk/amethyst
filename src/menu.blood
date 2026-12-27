@@ -1,0 +1,155 @@
+namespace amethyst.menu
+
+/// Which surface opened the context menu.
+@derive(Copy, Eq) pub enum MenuKind { None, File, Tab, Canvas, CanvasCard }
+
+/// Anchor position (window points) plus the item the context menu targets.
+pub struct MenuTarget {
+    pub kind: MenuKind
+    pub path: str
+    pub pane: u64
+    pub index: u64
+    pub x: f32
+    pub y: f32
+    pub wx: f64
+    pub wy: f64
+}
+
+pub fn none() -> MenuTarget {
+    MenuTarget { kind: .None, path: "", pane: 0u64, index: 0u64, x: 0.0, y: 0.0, wx: 0.0, wy: 0.0 }
+}
+
+pub fn for_file(path: str, x: f32, y: f32) -> MenuTarget {
+    MenuTarget { kind: .File, path: path.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: 0.0, wy: 0.0 }
+}
+
+pub fn for_tab(pane: u64, index: u64, path: str, x: f32, y: f32) -> MenuTarget {
+    MenuTarget { kind: .Tab, path: path.clone(), pane: pane, index: index, x: x, y: y, wx: 0.0, wy: 0.0 }
+}
+
+pub fn for_canvas(x: f32, y: f32, wx: f64, wy: f64) -> MenuTarget {
+    MenuTarget { kind: .Canvas, path: "", pane: 0u64, index: 0u64, x: x, y: y, wx: wx, wy: wy }
+}
+
+pub fn for_card(id: str, x: f32, y: f32, wx: f64, wy: f64) -> MenuTarget {
+    MenuTarget { kind: .CanvasCard, path: id.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: wx, wy: wy }
+}
+
+pub struct MenuItem {
+    pub label: str
+    pub shortcut: str
+    pub danger: bool
+    pub msg: amethyst.Msg
+}
+
+fn item(label: str, shortcut: str, move msg: amethyst.Msg) -> MenuItem {
+    MenuItem { label: label.clone(), shortcut: shortcut.clone(), danger: false, msg: msg }
+}
+
+fn danger_item(label: str, move msg: amethyst.Msg) -> MenuItem {
+    MenuItem { label: label.clone(), shortcut: "", danger: true, msg: msg }
+}
+
+/// Builds the context-menu entries for `t`, each wired to an existing Msg handler.
+pub fn items(t: MenuTarget) -> Vec<MenuItem> {
+    let out: Vec<MenuItem> = []
+    if t.kind is .File {
+        if t.path.len() > 0u64 {
+            out.push(item("Open", "", amethyst.Msg.OpenPath(t.path.clone())))
+            out.push(item("Open in new tab", "", amethyst.Msg.OpenPathNewTab(t.path.clone())))
+            out.push(item("Rename", "F2", amethyst.Msg.RenamePath(t.path.clone())))
+            out.push(danger_item("Delete", amethyst.Msg.DeletePath(t.path.clone())))
+        }
+    } else if t.kind is .Tab {
+        out.push(item("Close", "Ctrl+W", amethyst.Msg.CloseTab(t.pane, t.index)))
+        out.push(item("Close others", "", amethyst.Msg.CloseOtherTabs(t.pane, t.index)))
+        out.push(item("Close tabs to the right", "", amethyst.Msg.CloseTabsRight(t.pane, t.index)))
+        out.push(item("Close all", "", amethyst.Msg.CloseAllTabs(t.pane)))
+        out.push(item("New tab", "Ctrl+T", amethyst.Msg.NewTab))
+        out.push(item("Split right", "", amethyst.Msg.SplitPane))
+        out.push(item("Split down", "", amethyst.Msg.SplitPaneDown))
+        if t.path.len() > 0u64 {
+            out.push(item("Rename", "F2", amethyst.Msg.RenamePath(t.path.clone())))
+        }
+    } else if t.kind is .Canvas {
+        out.push(item("Add card", "", amethyst.Msg.CanvasAddCardAt(t.wx, t.wy)))
+        out.push(item("Zoom in", "", amethyst.Msg.CanvasZoomBtn(1.18)))
+        out.push(item("Zoom out", "", amethyst.Msg.CanvasZoomBtn(0.85)))
+        out.push(item("Reset zoom", "", amethyst.Msg.CanvasReset))
+    } else if t.kind is .CanvasCard {
+        out.push(item("Edit card", "", amethyst.Msg.CanvasEditSel))
+        out.push(danger_item("Delete card", amethyst.Msg.CanvasDeleteSel))
+    }
+    out
+}
+
+pub const MENU_W: f32 = 220.0
+pub const MENU_ROW_H: f32 = 28.0
+pub const MENU_PAD: f32 = 6.0
+pub const MENU_GAP: f32 = 2.0
+pub const MENU_MARGIN: f32 = 8.0
+
+fn clampf(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn menu_height(n: u64) -> f32 {
+    if n == 0u64 { return 0.0 }
+    MENU_PAD * 2.0 + MENU_ROW_H * n.to_f32() + MENU_GAP * (n - 1u64).to_f32()
+}
+
+/// Clamps the popup's left edge so it stays inside a viewport `vw` wide.
+pub fn anchor_x(x: f32, vw: f32) -> f32 {
+    let max = vw - MENU_W - MENU_MARGIN
+    let hi = if max < MENU_MARGIN { MENU_MARGIN } else { max }
+    clampf(x, MENU_MARGIN, hi)
+}
+
+/// Clamps the popup's top edge so it stays inside a viewport `vh` tall.
+pub fn anchor_y(y: f32, vh: f32, height: f32) -> f32 {
+    let max = vh - height - MENU_MARGIN
+    let hi = if max < MENU_MARGIN { MENU_MARGIN } else { max }
+    clampf(y, MENU_MARGIN, hi)
+}
+
+/// Draws the context-menu popup layer over the whole window: a full-window backdrop
+/// that dismisses on click, plus the anchored surface panel (border, radius 6, hover rows).
+pub fn draw(s: amethyst.App, mut v: ui.View<amethyst.Msg>, p: amethyst.theme.Palette) {
+    if s.menu.kind is .None { return }
+    let entries = items(s.menu)
+    if entries.len() == 0u64 { return }
+    let vp = v.vp()
+    let ax = anchor_x(s.menu.x, vp.w)
+    let ay = anchor_y(s.menu.y, vp.h, menu_height(entries.len()))
+    let clear_ink = ui.Color.clear()
+    let backdrop_st = v.style(ui.Style { bg: .Some(clear_ink) })
+    let panel_st = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 6.0, shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.24, pad: ui.Insets.all(MENU_PAD), fade_enter: true, animate: true })
+    let row_st = v.style(ui.Style { bg: .Some(clear_ink), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0), animate: true })
+    let row_sel_st = v.style(ui.Style { bg: .Some(p.hover), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0), animate: true })
+    let label_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+    let danger_st = v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+    let key_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR) })
+    v.stack("ctx-layer", ui.Box { h: .Fill, w: .Fill }, |mut v| {
+        v.row("ctx-backdrop", ui.Box { h: .Fill, w: .Fill, style: backdrop_st }, |mut v| {
+            v.on_click(.MenuClose)
+        })
+        v.row("ctx-anchor", ui.Box { h: .Fill, w: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: ax, top: ay, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+            v.col("ctx-menu", ui.Box { w: .Fixed(MENU_W), gap: MENU_GAP, style: panel_st }, |mut v| {
+                for i in 0..entries.len() {
+                    let it = entries[i].clone()
+                    let lbl = it.label.clone()
+                    let sc = it.shortcut.clone()
+                    let danger = it.danger
+                    let selected = s.menu_index >= 0i64 && i == s.menu_index.to_u64()
+                    let rst = if selected { row_sel_st } else { row_st }
+                    v.row_ix(i, ui.Box { gap: 8.0, h: .Fixed(MENU_ROW_H), w: .Fill, align: .Center, style: rst }, |mut v| {
+                        v.on_click(move it.msg)
+                        v.text("label", lbl.clone(), if danger { danger_st } else { label_st })
+                        v.spacer("grow", .Fill, .Fixed(1.0))
+                        if sc.len() > 0u64 { v.text("key", sc.clone(), key_st) }
+                    })
+                }
+            })
+        })
+    })
+}

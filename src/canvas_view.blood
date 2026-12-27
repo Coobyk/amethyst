@@ -2,10 +2,19 @@ namespace amethyst
 
 fn canvas_event(e: ui.InputEvent, cv: amethyst.canvas.Canvas) -> ui.Reply<Msg> {
     match e.kind {
-        .Down { clicks, .. } => {
+        .Down { button, clicks } => {
             let z = if cv.zoom.to_f32() > 0.01 { cv.zoom.to_f32() } else { 1.0 }
             let wx = cv.view_x + (e.x / z).to_f64()
             let wy = cv.view_y + (e.y / z).to_f64()
+            if button is .Right {
+                let sx = e.rect.x + e.x
+                let sy = e.rect.y + e.y
+                let ix = amethyst.canvas.hit(cv, wx, wy)
+                if ix != u64.MAX {
+                    return .Send(.MenuOpen(amethyst.menu.for_card(cv.nodes[ix].id.clone(), sx, sy, wx, wy)))
+                }
+                return .Send(.MenuOpen(amethyst.menu.for_canvas(sx, sy, wx, wy)))
+            }
             let port = amethyst.canvas.port_hit(cv, wx, wy, (18.0 / z).to_f64())
             if port.len() > 0u64 { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 2u8)) }
             if amethyst.canvas.hit(cv, wx, wy) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 1u8)) }

@@ -167,6 +167,7 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             let st = v.style(ui.Style { bg: .Some(if selected { p.tab_active } else { ui.Color.clear() }), hover_bg: .Some(if selected { p.tab_active } else { p.hover }), pressed_bg: .Some(p.hover), radii: .Some(ui.CornerRadii.new(10.0, 10.0, 0.0, 0.0)), pad: ui.Insets { left: 10.0, right: 6.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
             let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.faint }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
             let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.selected), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: amethyst.theme.RADIUS_S, animate: true })
+            let tab_path = t.path.clone()
             v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(29.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center }, |mut v| {
                 v.on_click(.SwitchTab(api, i))
                 if t.path.ends_with(".canvas") {
@@ -178,6 +179,14 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                     v.on_click(.CloseTab(api, i))
                 }
             })
+            v.on_input { move e => match e.kind {
+                .Down { button, .. } => {
+                    if button is .Right {
+                        .Send(.MenuOpen(amethyst.menu.for_tab(api, i, tab_path.clone(), e.rect.x + e.x, e.rect.y + e.y)))
+                    } else { .Pass }
+                }
+                _ => .Pass
+            } }
         }
         icon_button_wh(mut v, "tb-new", "plus", p, false, 28.0, 28.0, .NewNoteOpen)
         v.spacer("grow", .Fill, .Fixed(1.0))
@@ -272,6 +281,8 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 let selected = if r.dir { false } else { cur_path == r.path }
                 let st = v.style(ui.Style { bg: .Some(if selected { p.hover } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_M, pad: ui.Insets { left: 24.0 + (r.depth * 16u64).to_f32(), right: 8.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
                 let name_st = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                let row_path = r.path.clone()
+                let row_dir = r.dir
                 v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(25.0), align: .Center }, |mut v| {
                     v.on_click(if r.dir { .ToggleFolder(r.path.clone()) } else { .OpenPath(r.path.clone()) })
                     if r.dir {
@@ -284,6 +295,17 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                     let shown = if r.dir { r.name.clone() } else { amethyst.util.stem(r.name.clone()) }
                     v.text("name", "${shown}${if dirty { "  •" } else { "" }}", name_st)
                 })
+                if !row_dir {
+                    let mp = row_path.clone()
+                    v.on_input { move e => match e.kind {
+                        .Down { button, .. } => {
+                            if button is .Right {
+                                .Send(.MenuOpen(amethyst.menu.for_file(mp.clone(), e.rect.x + e.x, e.rect.y + e.y)))
+                            } else { .Pass }
+                        }
+                        _ => .Pass
+                    } }
+                }
             }
         })
         // Vault profile footer.

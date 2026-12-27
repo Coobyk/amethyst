@@ -1,0 +1,170 @@
+namespace amethyst.menu_tests
+
+test "context menu entries map to handlers" {
+    let f = amethyst.menu.for_file("Notes.md".clone(), 40.0, 80.0)
+    let fi = amethyst.menu.items(f)
+    assert fi.len() == 4u64
+    assert fi[0u64].label == "Open"
+    assert fi[1u64].label == "Open in new tab"
+    assert fi[2u64].label == "Rename" && fi[2u64].shortcut == "F2"
+    assert fi[3u64].label == "Delete" && fi[3u64].danger
+
+    let t = amethyst.menu.for_tab(0u64, 1u64, "Notes.md".clone(), 10.0, 10.0)
+    let ti = amethyst.menu.items(t)
+    assert ti.len() == 8u64
+    assert ti[0u64].label == "Close"
+    assert ti[1u64].label == "Close others"
+    assert ti[2u64].label == "Close tabs to the right"
+    assert ti[3u64].label == "Close all"
+    assert ti[4u64].label == "New tab"
+    assert ti[5u64].label == "Split right"
+    assert ti[6u64].label == "Split down"
+    assert ti[7u64].label == "Rename"
+
+    let c = amethyst.menu.for_canvas(20.0, 30.0, 100.0, 200.0)
+    let ci = amethyst.menu.items(c)
+    assert ci.len() == 4u64
+    assert ci[0u64].label == "Add card"
+    assert ci[1u64].label == "Zoom in" && ci[2u64].label == "Zoom out"
+    assert ci[3u64].label == "Reset zoom"
+
+    let card = amethyst.menu.for_card("n1".clone(), 20.0, 30.0, 100.0, 200.0)
+    let cardi = amethyst.menu.items(card)
+    assert cardi.len() == 2u64
+    assert cardi[0u64].label == "Edit card"
+    assert cardi[1u64].label == "Delete card" && cardi[1u64].danger
+
+    assert amethyst.menu.items(amethyst.menu.none()).len() == 0u64
+}
+
+test "context menu anchors stay inside the viewport" {
+    assert amethyst.menu.anchor_x(4.0, 800.0) == 8.0
+    assert amethyst.menu.anchor_x(900.0, 800.0) == 800.0 - 220.0 - 8.0
+    assert amethyst.menu.anchor_x(10.0, 120.0) == 8.0
+    let h = amethyst.menu.menu_height(4u64)
+    assert h == 6.0 * 2.0 + 28.0 * 4.0 + 2.0 * 3.0
+    assert amethyst.menu.anchor_y(700.0, 600.0, h) == 600.0 - h - 8.0
+    assert amethyst.menu.anchor_y(4.0, 600.0, h) == 8.0
+}
+
+test "file context menu opens, renders, acts and closes" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-menu")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let _ = amethyst.vault.write(root, "Gamma.md", "gamma\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(amethyst.menu.for_file("Beta.md".clone(), 120.0, 90.0)), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .File
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("ctx-layer")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("ctx-layer").child("ctx-anchor").child("ctx-menu")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenPath("Beta.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("ctx-layer")) is .None
+        assert app.panes[0u64].tabs[app.panes[0u64].active].path == "Beta.md"
+    }
+}
+
+test "context menu renames, opens tabs and closes others" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-menu2")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RenamePath("Beta.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Rename && app.rename_name == "Beta"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetRenameName("Delta".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ConfirmRename, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .None
+        assert app.files.contains("Delta.md")
+        assert !app.files.contains("Beta.md")
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenPathNewTab("Delta.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 2u64
+        assert app.panes[0u64].tabs[1u64].path == "Delta.md"
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CloseOtherTabs(0u64, 1u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 1u64
+        assert app.panes[0u64].tabs[0u64].path == "Delta.md"
+        assert app.panes[0u64].active == 0u64
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenPathNewTab("Delta.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenPathNewTab("Delta.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 3u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CloseTabsRight(0u64, 0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CloseAllTabs(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 0u64
+    }
+}
+
+test "canvas context menus target empty space and cards" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-menu3")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let board = "{\n  \"nodes\": [\n    {\"id\": \"n1\", \"type\": \"text\", \"text\": \"One\", \"x\": 0, \"y\": 0, \"width\": 260, \"height\": 100}\n  ],\n  \"edges\": []\n}\n"
+        let _ = amethyst.vault.write(root, "Board.canvas", board)
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(amethyst.menu.for_canvas(200.0, 160.0, 400.0, 300.0)), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .Canvas
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasAddCardAt(400.0, 300.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        assert app.overlay is .CanvasText
+        assert app.panes[0u64].tabs[0u64].canvas.nodes.len() == 2u64
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CloseOverlay, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(amethyst.menu.for_card("n1".clone(), 90.0, 40.0, 100.0, 50.0)), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .CanvasCard
+        assert app.panes[0u64].tabs[0u64].canvas.sel == "n1"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("ctx-layer")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDeleteSel, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        assert app.panes[0u64].tabs[0u64].canvas.nodes.len() == 1u64
+    }
+}
+
+test "context menu keyboard navigation accepts an item" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-menu4")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(amethyst.menu.for_file("Beta.md".clone(), 60.0, 60.0)), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu_index == -1i64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuMove(0i64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu_index == 0i64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        assert app.panes[0u64].tabs[app.panes[0u64].active].path == "Beta.md"
+    }
+}

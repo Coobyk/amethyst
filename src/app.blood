@@ -154,6 +154,17 @@ pub enum Msg {
     OverlayTyping(ui.KeyIn, ui.Mods)
     GraphToggleFilters
     OpenHeading(u64)
+    MenuOpen(amethyst.menu.MenuTarget)
+    MenuClose
+    MenuMove(i64)
+    MenuAccept
+    OpenPathNewTab(str)
+    RenamePath(str)
+    DeletePath(str)
+    CloseOtherTabs(u64, u64)
+    CloseTabsRight(u64, u64)
+    CloseAllTabs(u64)
+    CanvasAddCardAt(f64, f64)
 }
 
 pub struct App {
@@ -252,6 +263,9 @@ pub struct App {
     pub help_open: bool
     pub nav_history: Vec<str>
     pub nav_index: u64
+    pub menu: amethyst.menu.MenuTarget
+    pub menu_index: i64
+    pub rename_target: str
 }
 
 pub fn fresh_app() -> App {
@@ -351,6 +365,9 @@ pub fn fresh_app() -> App {
         help_open: false
         nav_history: []
         nav_index: 0u64
+        menu: amethyst.menu.none()
+        menu_index: -1i64
+        rename_target: ""
     }
 }
 
