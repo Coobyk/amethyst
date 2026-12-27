@@ -300,6 +300,12 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         new_empty_tab(mut s)
     } else if cname == "Close current tab" {
         if active_tab_index(s) is .Some(ti) { close_tab(mut s, active_pane(s), ti); save_ui_state(s) }
+    } else if cname == "Reopen closed tab" {
+        reopen_closed_tab(mut s)
+    } else if cname == "Toggle stacked tabs" || cname == "Stack tabs" || cname == "Unstack tabs" {
+        s.stacked_tabs = !s.stacked_tabs
+        s.status = if s.stacked_tabs { "Stacked tabs" } else { "Unstacked tabs" }
+        s.status_ok = true
     } else if cname == "Add file property" {
         s.overlay = .Property
         s.prop_key = ""
@@ -1429,6 +1435,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.active_pane = pi
                 s.panes[pi].active = ti
                 s.panes[pi].view = s.panes[pi].tabs[ti].view
+                s.tab_scroll_auto = true
             }
             cmds.focus(focus_id(s))
         },
@@ -2667,6 +2674,30 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             new_empty_tab(mut s)
             cmds.focus(focus_id(s))
         },
+        .ReopenClosedTab => {
+            reopen_closed_tab(mut s)
+            cmds.focus(focus_id(s))
+        },
+        .ToggleStackedTabs => {
+            s.stacked_tabs = !s.stacked_tabs
+            s.status = if s.stacked_tabs { "Stacked tabs" } else { "Unstacked tabs" }
+            s.status_ok = true
+        },
+        .TabScroll(pos) => {
+            s.tab_scroll = pos
+            s.tab_scroll_auto = false
+        },
+        .TabDown(pi, ti, abs_x, abs_y, tab_w, center_x, center_w) => {
+            tab_pointer_down(mut s, pi, ti, abs_x, abs_y, tab_w, center_x, center_w)
+        },
+        .TabMove(pi, abs_x, abs_y) => {
+            tab_pointer_move(mut s, pi, abs_x, abs_y)
+        },
+        .TabUp(pi, abs_x, abs_y) => {
+            tab_pointer_up(mut s, pi, abs_x, abs_y)
+            cmds.focus(focus_id(s))
+        },
+        .TabCancel => { tab_drag_clear(mut s) },
         .CycleTab(delta) => {
             if s.panes.len() > 0u64 {
                 let pi = active_pane(s)
@@ -2681,6 +2712,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     }
                     s.panes[pi].active = next
                     s.panes[pi].view = s.panes[pi].tabs[next].view
+                    s.tab_scroll_auto = true
                     save_ui_state(s)
                     cmds.focus(focus_id(s))
                 }
@@ -2696,6 +2728,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                         save_tab(mut s, pi, s.panes[pi].active)
                         s.panes[pi].active = target
                         s.panes[pi].view = s.panes[pi].tabs[target].view
+                        s.tab_scroll_auto = true
                         save_ui_state(s)
                         cmds.focus(focus_id(s))
                     }
@@ -2801,6 +2834,158 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
     }
 }
 
+fn tab_drag_clear(mut s: App) {
+    s.tab_drag_pane = u64.MAX
+    s.tab_drag_index = 0u64
+    s.tab_drag_active = false
+    s.tab_drop_index = 0u64
+    s.tab_drop_split = 0u8
+}
+
+fn tab_pointer_down(mut s: App, pi: u64, ti: u64, abs_x: f32, abs_y: f32, tab_w: f32, center_x: f32, center_w: f32) {
+    if pi >= s.panes.len() || ti >= s.panes[pi].tabs.len() {
+        tab_drag_clear(mut s)
+        return
+    }
+    s.tab_drag_pane = pi
+    s.tab_drag_index = ti
+    s.tab_drag_active = false
+    s.tab_drag_x0 = abs_x
+    s.tab_drag_y0 = abs_y
+    s.tab_drag_w = if tab_w > 24.0 { tab_w } else { 120.0 }
+    s.tab_drag_center_x = center_x
+    s.tab_drag_center_w = center_w
+    s.tab_drop_index = ti
+    s.tab_drop_split = 0u8
+}
+
+fn tab_pointer_move(mut s: App, pi: u64, abs_x: f32, abs_y: f32) {
+    if s.tab_drag_pane != pi || pi >= s.panes.len() { return }
+    let n = s.panes[pi].tabs.len()
+    if n == 0u64 { return }
+    let dx = abs_x - s.tab_drag_x0
+    let dy = abs_y - s.tab_drag_y0
+    if !s.tab_drag_active {
+        if dx <= 5.0 && dx >= -5.0 && dy <= 5.0 && dy >= -5.0 { return }
+        s.tab_drag_active = true
+    }
+    if abs_y > amethyst.theme.HEADER_H + 8.0 {
+        let rel = abs_x - s.tab_drag_center_x
+        let half = if s.tab_drag_center_w > 0.0 { s.tab_drag_center_w * 0.5 } else { 0.0 }
+        s.tab_drop_split = if rel < half { 1u8 } else { 2u8 }
+        s.tab_drop_index = s.tab_drag_index
+    } else {
+        s.tab_drop_split = 0u8
+        let step = if s.tab_drag_w > 24.0 { s.tab_drag_w } else { 120.0 }
+        let delta = std.f32.round(dx / step).to_i64()
+        let raw = s.tab_drag_index.to_i64() + delta
+        let hi = n.to_i64() - 1i64
+        let clamped = if raw < 0i64 { 0i64 } else if raw > hi { hi } else { raw }
+        s.tab_drop_index = clamped.to_u64()
+    }
+}
+
+fn tab_reorder(mut s: App, pi: u64, from: u64, to: u64) {
+    if pi >= s.panes.len() || from >= s.panes[pi].tabs.len() || to >= s.panes[pi].tabs.len() { return }
+    if from == to { return }
+    let tabs = s.panes[pi].tabs.clone()
+    let moved = tabs[from].clone()
+    let rest: Vec<Tab> = []
+    for i in 0..tabs.len() {
+        if i != from { rest.push(tabs[i].clone()) }
+    }
+    let placed: Vec<Tab> = []
+    let at = if to >= rest.len() { rest.len() } else { to }
+    for i in 0..rest.len() + 1u64 {
+        if i == at { placed.push(moved.clone()) }
+        if i < rest.len() { placed.push(rest[i].clone()) }
+    }
+    s.panes[pi].tabs = placed
+    s.panes[pi].active = at
+    s.panes[pi].view = s.panes[pi].tabs[at].view
+    s.tab_scroll_auto = true
+    s.status = "Reordered tabs"
+    s.status_ok = true
+}
+
+fn tab_split_out(mut s: App, src_pi: u64, src_ti: u64, side: u8) {
+    if src_pi >= s.panes.len() || src_ti >= s.panes[src_pi].tabs.len() { return }
+    let moved = s.panes[src_pi].tabs[src_ti].clone()
+    let kept: Vec<Tab> = []
+    for i in 0..s.panes[src_pi].tabs.len() {
+        if i != src_ti { kept.push(s.panes[src_pi].tabs[i].clone()) }
+    }
+    s.panes[src_pi].tabs = kept
+    if s.panes[src_pi].active > src_ti { s.panes[src_pi].active -= 1u64 }
+    if s.panes[src_pi].active >= s.panes[src_pi].tabs.len() && s.panes[src_pi].tabs.len() > 0u64 { s.panes[src_pi].active = s.panes[src_pi].tabs.len() - 1u64 }
+    if s.panes[src_pi].tabs.len() == 0u64 { s.panes[src_pi].active = 0u64 }
+    let at = if side == 1u8 { src_pi } else { src_pi + 1u64 }
+    let view = moved.view
+    s.panes.push(Pane { tabs: [], active: 0u64, view: .Note })
+    let last = s.panes.len() - 1u64
+    let k = last
+    while k > at {
+        s.panes[k] = s.panes[k - 1u64].clone()
+        k -= 1u64
+    }
+    s.panes[at] = Pane { tabs: [], active: 0u64, view }
+    s.panes[at].tabs.push(moved)
+    s.panes[at].active = 0u64
+    s.panes[at].view = view
+    s.active_pane = at
+    s.pane_axis = 0u8
+    s.tab_scroll_auto = true
+    s.status = "Moved tab to new pane"
+    s.status_ok = true
+}
+
+fn tab_pointer_up(mut s: App, pi: u64, abs_x: f32, abs_y: f32) {
+    let _ = abs_x
+    let _ = abs_y
+    if s.tab_drag_pane != pi || pi >= s.panes.len() {
+        tab_drag_clear(mut s)
+        return
+    }
+    let ti = s.tab_drag_index
+    let active = s.tab_drag_active
+    let split = s.tab_drop_split
+    let drop = s.tab_drop_index
+    tab_drag_clear(mut s)
+    if ti >= s.panes[pi].tabs.len() { return }
+    if !active {
+        if s.panes[pi].active != ti || s.active_pane != pi {
+            s.active_pane = pi
+            s.panes[pi].active = ti
+            s.panes[pi].view = s.panes[pi].tabs[ti].view
+            s.tab_scroll_auto = true
+        }
+        return
+    }
+    if split == 1u8 || split == 2u8 {
+        tab_split_out(mut s, pi, ti, split)
+        return
+    }
+    if drop != ti { tab_reorder(mut s, pi, ti, drop) }
+}
+
+fn reopen_closed_tab(mut s: App) needs { std.sys.Fs } {
+    let opened = false
+    while s.closed_tabs.len() > 0u64 {
+        let p = try { s.closed_tabs.pop()? } catch { std.NotFound { .. } => "".clone() }
+        if p.len() > 0u64 {
+            open_in_new_tab(mut s, p.clone())
+            s.status = "Reopened ${p}"
+            s.status_ok = true
+            opened = true
+            break
+        }
+    }
+    if !opened {
+        s.status = "No closed tab to reopen"
+        s.status_ok = false
+    }
+}
+
 fn new_empty_tab(mut s: App) needs { std.sys.Env, std.sys.Fs } {
     ensure_pane(mut s)
     let pi = active_pane(s)
@@ -2810,6 +2995,7 @@ fn new_empty_tab(mut s: App) needs { std.sys.Env, std.sys.Fs } {
     s.overlay = .None
     s.sel_anchor = 0u64
     s.sel_drag = false
+    s.tab_scroll_auto = true
     s.status = "New tab"
     s.status_ok = true
     save_ui_state(s)
@@ -2832,6 +3018,7 @@ fn open_in_new_tab(mut s: App, path: str) needs { std.sys.Fs } {
     s.overlay = .None
     s.sel_anchor = end_at
     s.sel_drag = false
+    s.tab_scroll_auto = true
 }
 
 fn copy_to_clipboard(text: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -2923,6 +3110,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     let handle_l = if sw > 0.0 { 4.0 } else { 0.0 }
     let handle_r = if rw > 0.0 { 4.0 } else { 0.0 }
     let center_w = if width - rib_w - sw - rw - handle_l - handle_r > 320.0 { width - rib_w - sw - rw - handle_l - handle_r } else { 320.0 }
+    let center_x = rib_w + sw + handle_l
     v.stack("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .PaletteOpen)
@@ -2945,6 +3133,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods { cmd: true }, .SelectAll)
         v.key(ui.KeyIn.Char { ch: 119u32 }, ui.Mods { cmd: true }, .CloseCurrentTab)
         v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true }, .NewTab)
+        v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true, shift: true }, .ReopenClosedTab)
         v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods { cmd: true }, .SelectTab(0u64))
         v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods { cmd: true }, .SelectTab(1u64))
         v.key(ui.KeyIn.Char { ch: 51u32 }, ui.Mods { cmd: true }, .SelectTab(2u64))
@@ -3001,7 +3190,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
                 draw_sidebar(s, mut v, p)
                 sidebar_resize_handle(mut v, "sb-resize", p, true, width, vp.h, rib_w, s.sidebar_w)
             }
-            draw_center(s, mut v, p, center_w)
+            draw_center(s, mut v, p, center_w, center_x)
             if rw > 0.0 {
                 sidebar_resize_handle(mut v, "right-resize", p, false, width, vp.h, rib_w, s.right_w)
                 draw_right(s, mut v, p)
