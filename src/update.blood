@@ -334,7 +334,7 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.status_ok = true
         save_ui_state(s)
     } else if cname == "New note in new pane" {
-        if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+        s.pane_axis = 0u8
         split_pane(mut s)
         let folder = amethyst.util.dirname(current_tab(s) ?? "")
         let rel = amethyst.vault.create_note(s.vault, folder, "")
@@ -403,10 +403,10 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.workspace_name = ""
         s.workspaces = amethyst.features.load_workspaces()
     } else if cname == "Split pane" || cname == "Split right" {
-        if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+        s.pane_axis = 0u8
         split_pane(mut s)
     } else if cname == "Split pane down" || cname == "Split down" {
-        if s.panes.len() <= 1u64 { s.pane_axis = 1u8 }
+        s.pane_axis = 1u8
         split_pane(mut s)
     } else if cname == "Rename note" || cname == "Rename file" {
         if current_tab(s) is .Some(p) { s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
@@ -1805,12 +1805,18 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             cmds.focus(focus_id(s))
         },
         .SplitPane => {
-            if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+            s.pane_axis = 0u8
             split_pane(mut s)
         },
         .SplitPaneDown => {
-            if s.panes.len() <= 1u64 { s.pane_axis = 1u8 }
+            s.pane_axis = 1u8
             split_pane(mut s)
+        },
+        .ResizePanes(r) => {
+            s.pane_ratio = clamp_pane_ratio(r)
+        },
+        .ResetPaneRatio => {
+            s.pane_ratio = 0.5
         },
         .ClosePane(pi) => {
             close_pane(mut s, pi)
@@ -3565,7 +3571,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     switcher_create_note(mut s)
                 } else {
                     let p = s.results[s.selected].clone()
-                    if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+                    s.pane_axis = 0u8
                     split_pane(mut s)
                     open_note(mut s, p)
                     save_ui_state(s)
@@ -3606,7 +3612,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     if mods.opt {
                         if s.results.len() > 0u64 && s.selected < s.results.len() {
                             let p = s.results[s.selected].clone()
-                            if s.panes.len() <= 1u64 { s.pane_axis = 0u8 }
+                            s.pane_axis = 0u8
                             split_pane(mut s)
                             open_note(mut s, p)
                             save_ui_state(s)

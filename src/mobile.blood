@@ -9,6 +9,41 @@ fn mobile_title(s: App) -> str {
     if v.len() > 0u64 { v } else { "Amethyst".clone() }
 }
 
+fn pane_divider(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palette, side_by_side: bool, origin: f32, span: f32) {
+    let hover_ink = ui.Color.with_alpha(p.accent, 0.45)
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(hover_ink), pressed_bg: .Some(hover_ink), animate: true })
+    let line_ink = p.border
+    if side_by_side {
+        let h = v.vp().h
+        v.canvas_static_styled(key, ui.Size { w: 4.0, h }, st, |mut c: ui.canvas.Ctx| {
+            c.line(ui.canvas.Pt.new(2.0, 0.0), ui.canvas.Pt.new(2.0, h), ui.canvas.StrokeStyle { width: 1.0, ink: line_ink })
+        })
+    } else {
+        let w = span + 4.0
+        v.canvas_static_styled(key, ui.Size { w, h: 4.0 }, st, |mut c: ui.canvas.Ctx| {
+            c.line(ui.canvas.Pt.new(0.0, 2.0), ui.canvas.Pt.new(w, 2.0), ui.canvas.StrokeStyle { width: 1.0, ink: line_ink })
+        })
+    }
+    v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+        match ev.kind {
+            .Move => {
+                let pos = if side_by_side { ev.x } else { ev.y }
+                let raw = (pos - origin) / span
+                .Some(.ResizePanes(amethyst.clamp_pane_ratio(raw)))
+            }
+            _ => .None
+        }
+    })
+    v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
+        match ev.kind {
+            .Down { button, clicks } => {
+                if button is .Left && clicks >= 2u32 { .Send(.ResetPaneRatio) } else { .Pass }
+            }
+            _ => .Pass
+        }
+    })
+}
+
 fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w: f32, center_x: f32) {
     let vp = v.vp()
     let center_st = v.style(ui.Style { animate: true })
@@ -29,7 +64,39 @@ fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
             draw_pane(s, 0u64, mut v, p, center_w, false)
         } else {
             let np = s.panes.len()
-            if s.pane_axis == 1u8 {
+            if np == 2u64 {
+                let ratio = amethyst.clamp_pane_ratio(s.pane_ratio)
+                if s.pane_axis == 1u8 {
+                    let ch0 = vp.h - 63.0
+                    let ch = if ch0 < 200.0 { 200.0 } else { ch0 }
+                    let avail = ch - 4.0
+                    let h0 = avail * ratio
+                    let h1 = avail - h0
+                    let y0 = if s.mobile { 46.0 } else if s.ready { amethyst.theme.HEADER_H } else { 0.0 }
+                    v.col("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+                        v.row("pane-0", ui.Box { h: .Fixed(h0), w: .Fill }, |mut v| {
+                            draw_pane(s, 0u64, mut v, p, center_w - 10.0, true)
+                        })
+                        pane_divider(mut v, "pane-divider", p, false, y0, avail)
+                        v.row("pane-1", ui.Box { h: .Fixed(h1), w: .Fill }, |mut v| {
+                            draw_pane(s, 1u64, mut v, p, center_w - 10.0, true)
+                        })
+                    })
+                } else {
+                    let avail = center_w - 4.0
+                    let w0 = avail * ratio
+                    let w1 = avail - w0
+                    v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+                        v.col("pane-0", ui.Box { h: .Fill, w: .Fixed(w0) }, |mut v| {
+                            draw_pane(s, 0u64, mut v, p, w0 - 10.0, true)
+                        })
+                        pane_divider(mut v, "pane-divider", p, true, center_x, avail)
+                        v.col("pane-1", ui.Box { h: .Fill, w: .Fixed(w1) }, |mut v| {
+                            draw_pane(s, 1u64, mut v, p, w1 - 10.0, true)
+                        })
+                    })
+                }
+            } else if s.pane_axis == 1u8 {
                 let ch0 = vp.h - 63.0
                 let ch = if ch0 < 200.0 { 200.0 } else { ch0 }
                 let ph = ch / np.to_f32()
