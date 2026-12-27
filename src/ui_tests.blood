@@ -1051,3 +1051,35 @@ test "sidebar resize handles adjust and clamp both sidebars" {
         w.input_with(mut app, .Up { x: 50.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
     }
 }
+
+test "explorer keyboard navigation, range select, and open" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-explorer-nav")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let _ = amethyst.vault.write(root, "Sub/Gamma.md", "gamma\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerKey(ui.KeyIn.Down, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus.len() > 0u64
+        assert app.explorer_selected.len() == 1u64
+        let first = app.explorer_focus.clone()
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerKey(ui.KeyIn.Down, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus != first
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerKey(ui.KeyIn.Down, ui.Mods { shift: true }), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() >= 2u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerKey(ui.KeyIn.Escape, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 0u64
+        app.explorer_focus = "Alpha.md"
+        app.explorer_selected = ["Alpha.md"]
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerKey(ui.KeyIn.Enter, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let opened = false
+        for t in app.panes[0u64].tabs.clone() { if t.path == "Alpha.md" { opened = true } }
+        assert opened
+    }
+}
