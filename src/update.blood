@@ -610,7 +610,7 @@ fn valid_file_name(name: str) -> bool {
 }
 
 fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let p = current_tab(s) ?? ""
+    let p = if s.rename_target.len() > 0u64 { s.rename_target.clone() } else { current_tab(s) ?? "" }
     let name = s.rename_name.trim().clone()
     if p.len() == 0u64 { s.overlay = .None; return }
     if name.len() == 0u64 {
@@ -677,6 +677,7 @@ fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     s.overlay = .None
     s.status = "Renamed to ${name}"
     s.status_ok = true
+    s.rename_target = ""
 }
 
 fn do_delete(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -704,8 +705,120 @@ fn do_delete(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
 }
 
 pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
+    // Any interaction other than the context menu's own messages dismisses it.
+    if !(msg is .MenuOpen(_) | .MenuClose | .MenuMove(_) | .MenuAccept) {
+        s.menu = amethyst.menu.none()
+        s.menu_index = -1i64
+    }
     match move msg {
         .Noop => {},
+        .MenuOpen(target) => {
+            s.menu = target
+            s.menu_index = -1i64
+            if s.menu.kind is .CanvasCard {
+                if active_tab_index(s) is .Some(ti) {
+                    let pi = active_pane(s)
+                    if s.panes[pi].tabs[ti].view is .Canvas {
+                        s.panes[pi].tabs[ti].canvas.sel = s.menu.path.clone()
+                    }
+                }
+            }
+        },
+        .MenuClose => {
+            s.menu = amethyst.menu.none()
+            s.menu_index = -1i64
+        },
+        .MenuMove(delta) => {
+            let n = amethyst.menu.items(s.menu).len()
+            if n > 0u64 {
+                let cur = s.menu_index
+                if delta >= 0i64 {
+                    s.menu_index = if cur + 1i64 >= n.to_i64() { 0i64 } else { cur + 1i64 }
+                } else {
+                    s.menu_index = if cur <= 0i64 { n.to_i64() - 1i64 } else { cur - 1i64 }
+                }
+            }
+        },
+        .MenuAccept => {
+            if s.menu_index >= 0i64 {
+                let entries = amethyst.menu.items(s.menu)
+                let idx = s.menu_index.to_u64()
+                if idx < entries.len() {
+                    let it = entries[idx].clone()
+                    s.menu = amethyst.menu.none()
+                    s.menu_index = -1i64
+                    cmds.send(move it.msg)
+                }
+            }
+        },
+        .OpenPathNewTab(path) => {
+            open_in_new_tab(mut s, path)
+            save_ui_state(s)
+            cmds.focus(focus_id(s))
+        },
+        .RenamePath(path) => {
+            if path.len() > 0u64 {
+                s.rename_target = path.clone()
+                s.rename_name = amethyst.util.stem(path)
+                s.overlay = .Rename
+            }
+        },
+        .DeletePath(path) => {
+            if path.len() > 0u64 {
+                s.rename_name = path.clone()
+                s.overlay = .Delete
+            }
+        },
+        .CloseOtherTabs(pi, ti) => {
+            if pi < s.panes.len() && ti < s.panes[pi].tabs.len() {
+                let k = s.panes[pi].tabs.len()
+                while k > 0u64 {
+                    k -= 1u64
+                    if k != ti { close_tab(mut s, pi, k) }
+                }
+                s.panes[pi].active = 0u64
+                if pi == active_pane(s) && s.panes[pi].tabs.len() > 0u64 { s.panes[pi].view = s.panes[pi].tabs[0u64].view }
+                save_ui_state(s)
+            }
+        },
+        .CloseTabsRight(pi, ti) => {
+            if pi < s.panes.len() && ti < s.panes[pi].tabs.len() {
+                let k = s.panes[pi].tabs.len()
+                while k > ti + 1u64 {
+                    k -= 1u64
+                    close_tab(mut s, pi, k)
+                }
+                if pi == active_pane(s) && s.panes[pi].tabs.len() > 0u64 {
+                    if s.panes[pi].active >= s.panes[pi].tabs.len() { s.panes[pi].active = s.panes[pi].tabs.len() - 1u64 }
+                    s.panes[pi].view = s.panes[pi].tabs[s.panes[pi].active].view
+                }
+                save_ui_state(s)
+            }
+        },
+        .CloseAllTabs(pi) => {
+            if pi < s.panes.len() {
+                let k = s.panes[pi].tabs.len()
+                while k > 0u64 {
+                    k -= 1u64
+                    close_tab(mut s, pi, k)
+                }
+                save_ui_state(s)
+            }
+        },
+        .CanvasAddCardAt(wx, wy) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let n = s.panes[pi].tabs[ti].canvas.nodes.len()
+                    let off = 18.0 * (n % 6u64).to_f64()
+                    let id = s.panes[pi].tabs[ti].canvas.add_card(wx - 125.0 + off, wy - 30.0 + off, "New card".clone())
+                    s.canvas_edit_id = id
+                    s.canvas_edit_text = "New card".clone()
+                    s.overlay = .CanvasText
+                    canvas_commit(mut s, pi, ti)
+                }
+            }
+        },
         .OpenPath(path) => {
             open_note(mut s, path)
             s.overlay = .None
@@ -1315,7 +1428,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
         },
         .RenameOpen => {
-            if current_tab(s) is .Some(p) { s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
+            if current_tab(s) is .Some(p) { s.rename_target = p.clone(); s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
         },
         .DeleteOpen => {
             if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone() }
@@ -1951,6 +2064,11 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.F { n: 1u8 }, ui.Mods {}, .OpenHelp)
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .OpenSettings)
         v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
+        if s.menu.kind != .None {
+            v.key(ui.KeyIn.Down, ui.Mods {}, .MenuMove(1i64))
+            v.key(ui.KeyIn.Up, ui.Mods {}, .MenuMove(-1i64))
+            v.key(ui.KeyIn.Enter, ui.Mods {}, .MenuAccept)
+        }
         if s.overlay != .None {
             v.key(ui.KeyIn.Enter, ui.Mods {}, .OverlayAccept)
             v.key(ui.KeyIn.Down, ui.Mods {}, .OverlayMove(1i64))
@@ -1970,6 +2088,9 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.row("status-layer", ui.Box { h: .Fill, w: .Fill, align: .End, justify: .End }, |mut v| {
             draw_status(s, mut v, p)
         })
+        if s.menu.kind != .None {
+            amethyst.menu.draw(s, mut v, p)
+        }
     })
 }
 
