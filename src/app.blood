@@ -198,6 +198,9 @@ pub enum Msg {
     GraphGroupSetQuery(u64, str)
     GraphGroupSetColor(u64, str)
     OpenHeading(u64)
+    ToggleOutline(u64)
+    ToggleBacklinkGroup(str)
+    SelectAllProp(str)
     MenuOpen(amethyst.menu.MenuTarget)
     MenuClose
     MenuMove(i64)
@@ -345,6 +348,9 @@ pub struct App {
     pub delete_paths: Vec<str>
     pub collapse_all: bool
     pub backlinks_query: str
+    pub backlinks_collapsed: Map<str, bool>
+    pub outline_collapsed: Map<str, bool>
+    pub all_props_key: str
     pub live_preview: bool
     pub palette_pins: Vec<str>
     pub palette_recent: Vec<str>
@@ -514,6 +520,9 @@ pub fn fresh_app() -> App {
         delete_paths: []
         collapse_all: false
         backlinks_query: ""
+        backlinks_collapsed: Map.new()
+        outline_collapsed: Map.new()
+        all_props_key: ""
         live_preview: true
         palette_pins: []
         palette_recent: []

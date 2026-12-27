@@ -708,6 +708,7 @@ test "right sidebar switches between backlinks outline and properties" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let right = ui.key("root").child("body").child("right")
         assert w.slab.shown.find(right.child("r-tabs").child("rt-backlinks")) is .Some(_)
+        assert w.slab.shown.find(right.child("r-tabs").child("rt-allprops")) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetRightTab(1u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.right_tab == 1u64
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
@@ -1433,7 +1434,7 @@ test "backlinks link button inserts wikilink and refreshes backlinks" {
         let backs: Vec<str> = app.index.backlinks.lookup("Target.md".clone()) ?? []
         assert backs.contains("Source.md".clone())
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w.slab.shown.find(scroll.child("bl-l0").child("bl-n")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("bl-l0").child("bl-head").child("bl-n")) is .Some(_)
         assert w.slab.shown.find(scroll.child("bl-un0")) is .None
     }
 }
@@ -1726,5 +1727,151 @@ test "audio and PDF embeds render player controls and open attachment tab" {
         assert amethyst.current_tab(app) == .Some("doc.pdf")
         let pi = app.panes[0u64].active
         assert app.panes[0u64].tabs[pi].view is .Attachment
+    }
+}
+
+test "outline collapses headings and jumps cursor to heading offset" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-outline")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let text = "# Alpha\n\nintro\n\n## Beta\n\nbody\n\n## Gamma\n\nmore\n"
+        let _ = amethyst.vault.write(root, "Note.md", text.clone())
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Note.md")
+        app.right = true
+        app.right_tab = 1u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("right").child("right-scroll")
+        assert w.slab.shown.find(scroll.child("ol-row").index(0u64).child("ol-t")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ol-row").index(1u64).child("ol-t")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ol-row").index(2u64).child("ol-t")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ol-row").index(0u64).child("ol-chev")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ol-row").index(2u64).child("ol-chev")) is .None
+
+        let chev_ix = w.slab.shown.find(scroll.child("ol-row").index(0u64).child("ol-chev")) ?? u64.MAX
+        assert chev_ix != u64.MAX
+        let cr = w.slab.shown.presented[chev_ix]
+        w.input_with(mut app, .Down { x: cr.x + cr.w * 0.5, y: cr.y + cr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: cr.x + cr.w * 0.5, y: cr.y + cr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.outline_collapsed.lookup("Note.md#0".clone()) == .Some(true)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("ol-row").index(0u64).child("ol-t")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ol-row").index(1u64).child("ol-t")) is .None
+        assert w.slab.shown.find(scroll.child("ol-row").index(2u64).child("ol-t")) is .None
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleOutline(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("ol-row").index(2u64).child("ol-t")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenHeading(2u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let want = try { text.find("## Gamma")? } catch { std.NotFound { .. } => u64.MAX }
+        assert want != u64.MAX
+        assert app.panes[0u64].tabs[0u64].cursor == want
+        assert app.sel_anchor == want
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorClick(want + 3u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let gamma_ix = w.slab.shown.find(scroll.child("ol-row").index(2u64)) ?? u64.MAX
+        let alpha_ix = w.slab.shown.find(scroll.child("ol-row").index(0u64)) ?? u64.MAX
+        assert gamma_ix != u64.MAX && alpha_ix != u64.MAX
+        let sel = amethyst.theme.th(true).selected
+        assert w.slab.shown.style[gamma_ix].bg == .Some(sel)
+        assert w.slab.shown.style[alpha_ix].bg != .Some(sel)
+    }
+}
+
+test "all properties lists vault keys and clicking filters notes" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-allprops")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "---\ntitle: Alpha\n---\nbody\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "---\ntitle: Beta\nauthor: Bob\n---\nbody\n")
+        let _ = amethyst.vault.write(root, "Gamma.md", "no properties here\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Alpha.md")
+        app.right = true
+        app.right_tab = 3u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("right").child("right-scroll")
+        assert w.slab.shown.find(scroll.child("ap-heading")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ap-row").index(0u64).child("title")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ap-row").index(1u64).child("author")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ap-row").index(2u64)) is .None
+        assert w.slab.shown.find(scroll.child("ap-notes-h")) is .None
+
+        let row_ix = w.slab.shown.find(scroll.child("ap-row").index(1u64)) ?? u64.MAX
+        assert row_ix != u64.MAX
+        let rr = w.slab.shown.presented[row_ix]
+        w.input_with(mut app, .Down { x: rr.x + rr.w * 0.5, y: rr.y + rr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: rr.x + rr.w * 0.5, y: rr.y + rr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.all_props_key == "author"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("ap-notes-h")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ap-note").index(0u64).child("ap-n")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ap-note").index(0u64).child("Beta.md")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("ap-note").index(1u64)) is .None
+
+        let note_ix = w.slab.shown.find(scroll.child("ap-note").index(0u64)) ?? u64.MAX
+        assert note_ix != u64.MAX
+        let nr = w.slab.shown.presented[note_ix]
+        w.input_with(mut app, .Down { x: nr.x + nr.w * 0.5, y: nr.y + nr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: nr.x + nr.w * 0.5, y: nr.y + nr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("Beta.md")
+    }
+}
+
+test "backlinks group multiple mentions per file and collapse" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-backlinks-group")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Target.md", "Target note\n")
+        let _ = amethyst.vault.write(root, "Source.md", "See [[Target]] here.\nAlso [[Target|the target]] again.\n")
+        let _ = amethyst.vault.write(root, "Other.md", "Just [[Target]] once.\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Target.md")
+        app.right = true
+        app.right_tab = 0u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("right").child("right-scroll")
+        let backs: Vec<str> = app.index.backlinks.lookup("Target.md".clone()) ?? []
+        let si = if backs.len() > 0u64 && backs[0u64] == "Source.md" { 0u64 } else { 1u64 }
+        let oi = if si == 0u64 { 1u64 } else { 0u64 }
+        let sg = scroll.child("bl-l${si}")
+        let og = scroll.child("bl-l${oi}")
+        assert w.slab.shown.find(sg.child("bl-head").child("bl-n")) is .Some(_)
+        assert w.slab.shown.find(sg.child("bl-head").child("bl-c")) is .Some(_)
+        assert w.slab.shown.find(sg.child("bl-m0")) is .Some(_)
+        assert w.slab.shown.find(sg.child("bl-m1")) is .Some(_)
+        assert w.slab.shown.find(og.child("bl-head").child("bl-c")) is .None
+        assert w.slab.shown.find(og.child("bl-m0")) is .Some(_)
+
+        let bchev_ix = w.slab.shown.find(sg.child("bl-head").child("bl-chev")) ?? u64.MAX
+        assert bchev_ix != u64.MAX
+        let bcr = w.slab.shown.presented[bchev_ix]
+        w.input_with(mut app, .Down { x: bcr.x + bcr.w * 0.5, y: bcr.y + bcr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: bcr.x + bcr.w * 0.5, y: bcr.y + bcr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.backlinks_collapsed.lookup("Source.md".clone()) == .Some(true)
+        assert amethyst.current_tab(app) == .Some("Target.md")
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(sg.child("bl-m0")) is .None
+        assert w.slab.shown.find(sg.child("bl-m1")) is .None
+        assert w.slab.shown.find(sg.child("bl-head").child("bl-n")) is .Some(_)
+        assert w.slab.shown.find(og.child("bl-m0")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleBacklinkGroup("Source.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(sg.child("bl-m1")) is .Some(_)
     }
 }

@@ -2996,24 +2996,28 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
                 let text = s.panes[pi].tabs[ti].text.clone()
-                let headings = amethyst.markdown.heading_texts(text.clone())
-                if idx < headings.len() {
-                    let h = headings[idx]
-                    // Find the line that starts with the heading's hashes.
-                    let lines = text.lines()
-                    let off = 0u64
-                    for i in 0..lines.len() {
-                        let l = lines[i].trim()
-                        if l.starts_with("#") && l.ends_with(h.text.clone()) {
-                            s.panes[pi].tabs[ti].cursor = off
-                            s.sel_anchor = off
-                            break
-                        }
-                        off += lines[i].len() + 1u64
-                    }
+                let items = amethyst.markdown.heading_items(text)
+                if idx < items.len() {
+                    let off = items[idx].offset
+                    s.panes[pi].tabs[ti].cursor = off
+                    s.sel_anchor = off
                     cmds.focus(focus_id(s))
                 }
             }
+        },
+        .ToggleOutline(idx) => {
+            if current_tab(s) is .Some(p) {
+                let k = "${p}#${idx}"
+                let cur = s.outline_collapsed.lookup(k.clone()) ?? false
+                s.outline_collapsed.insert(k, !cur)
+            }
+        },
+        .ToggleBacklinkGroup(f) => {
+            let cur = s.backlinks_collapsed.lookup(f.clone()) ?? false
+            s.backlinks_collapsed.insert(f, !cur)
+        },
+        .SelectAllProp(key) => {
+            if s.all_props_key == key && key.len() > 0u64 { s.all_props_key = "" } else { s.all_props_key = key.clone() }
         },
         .SwitcherNewTab => {
             if s.results.len() > 0u64 && s.selected < s.results.len() {
