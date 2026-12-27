@@ -180,6 +180,11 @@ pub enum Msg {
     CloseTabsRight(u64, u64)
     CloseAllTabs(u64)
     CanvasAddCardAt(f64, f64)
+    ExplorerDown(str, u8, f32)
+    ExplorerMove(str, f32, f32)
+    ExplorerUp(str)
+    ExplorerCancel
+    ExplorerKey(ui.KeyIn, ui.Mods)
 }
 
 pub struct App {
@@ -269,6 +274,17 @@ pub struct App {
     pub auto_reveal: bool
     pub explorer_query: str
     pub explorer_search: bool
+    pub explorer_focus: str
+    pub explorer_selected: Vec<str>
+    pub explorer_anchor: str
+    pub explorer_drag: Vec<str>
+    pub explorer_drag_active: bool
+    pub explorer_drag_y0: f32
+    pub explorer_drag_index: u64
+    pub explorer_drag_rows: Vec<str>
+    pub explorer_drop: str
+    pub explorer_drop_valid: bool
+    pub delete_paths: Vec<str>
     pub collapse_all: bool
     pub live_preview: bool
     pub palette_pins: Vec<str>
@@ -388,6 +404,17 @@ pub fn fresh_app() -> App {
         auto_reveal: false
         explorer_query: ""
         explorer_search: false
+        explorer_focus: ""
+        explorer_selected: []
+        explorer_anchor: ""
+        explorer_drag: []
+        explorer_drag_active: false
+        explorer_drag_y0: 0.0
+        explorer_drag_index: 0u64
+        explorer_drag_rows: []
+        explorer_drop: ""
+        explorer_drop_valid: false
+        delete_paths: []
         collapse_all: false
         live_preview: true
         palette_pins: []

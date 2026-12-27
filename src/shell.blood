@@ -357,34 +357,47 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             }
             for i in 0..rows.len() {
                 let r = rows[i].clone()
-                let selected = if r.dir { false } else { cur_path == r.path }
-                let st = v.style(ui.Style { bg: .Some(if selected { p.hover } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_M, pad: ui.Insets { left: 24.0 + (r.depth * 16u64).to_f32(), right: 8.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
-                let name_st = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                let active = if r.dir { false } else { cur_path == r.path }
+                let multi = s.explorer_selected.contains(r.path.clone())
+                let focused = s.explorer_focus == r.path && s.overlay == .None
+                let drop_hi = s.explorer_drag_active && s.explorer_drop == r.path && r.dir
+                let dragged = s.explorer_drag_active && s.explorer_drag.contains(r.path.clone())
+                let bg = if drop_hi { p.accent_soft } else if multi { p.selected } else if active { p.hover } else { ui.Color.clear() }
+                let ink = if drop_hi { p.accent } else if multi || active { p.text } else if dragged { p.faint } else { p.muted }
+                let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_M, border: .Some(p.focus_border), border_w: if focused { 2.0 } else { 0.0 }, pad: ui.Insets { left: 24.0 + (r.depth * 16u64).to_f32(), right: 8.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
+                let name_st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
                 let row_path = r.path.clone()
                 let row_dir = r.dir
+                let row_collapsed = r.collapsed
                 v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(25.0), align: .Center }, |mut v| {
-                    v.on_click(if r.dir { .ToggleFolder(r.path.clone()) } else { .OpenPath(r.path.clone()) })
                     if r.dir {
-                        tiny_icon(mut v, "chev", if r.collapsed { "chevron-right" } else { "chevron-down" }, p.faint, 10.0)
+                        tiny_icon(mut v, "chev", if row_collapsed { "chevron-right" } else { "chevron-down" }, if drop_hi { p.accent } else { p.faint }, 10.0)
                     }
                     let dirty = if r.dir { false } else { dirty_path(s, r.path.clone()) }
                     if !r.dir && r.path.ends_with(".canvas") {
-                        tiny_icon(mut v, "fic", "canvas", p.muted, 14.0)
+                        tiny_icon(mut v, "fic", "canvas", ink, 14.0)
                     }
                     let shown = if r.dir { r.name.clone() } else { amethyst.util.stem(r.name.clone()) }
                     v.text("name", "${shown}${if dirty { "  •" } else { "" }}", name_st)
                 })
-                if !row_dir {
-                    let mp = row_path.clone()
-                    v.on_input { move e => match e.kind {
-                        .Down { button, .. } => {
-                            if button is .Right {
-                                .Send(.MenuOpen(amethyst.menu.for_file(mp.clone(), e.rect.x + e.x, e.rect.y + e.y)))
-                            } else { .Pass }
+                let ep = row_path.clone()
+                v.on_input { move e => match e.kind {
+                    .Down { button, .. } => {
+                        if button is .Right {
+                            if row_dir { .Pass }
+                            else { .Send(.MenuOpen(amethyst.menu.for_file(ep.clone(), e.rect.x + e.x, e.rect.y + e.y))) }
+                        } else if button is .Middle {
+                            if row_dir { .Pass } else { .Send(.OpenPathNewTab(ep.clone())) }
+                        } else {
+                            let mb = (if e.mods.shift { 1u8 } else { 0u8 }) | (if e.mods.cmd || e.mods.ctrl { 2u8 } else { 0u8 }) | (if e.mods.opt { 4u8 } else { 0u8 })
+                            .Send(.ExplorerDown(ep.clone(), mb, e.rect.y + e.y))
                         }
-                        _ => .Pass
-                    } }
-                }
+                    },
+                    .Move => .Send(.ExplorerMove(ep.clone(), e.rect.x + e.x, e.rect.y + e.y)),
+                    .Up { .. } => .Send(.ExplorerUp(ep.clone())),
+                    .Cancel => .Send(.ExplorerCancel),
+                    _ => .Pass
+                } }
             }
         })
         // Vault profile footer.
