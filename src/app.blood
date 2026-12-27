@@ -170,6 +170,9 @@ pub enum Msg {
     CanvasEditSel
     CanvasEditText(str)
     CanvasEditSave
+    CanvasInlineEdit(ui.FieldChange)
+    CanvasInlineCommit
+    CanvasToggleNames
     CanvasCopy
     CanvasCut
     CanvasPaste
@@ -352,6 +355,10 @@ pub struct App {
     pub canvas_edit_id: str
     pub canvas_edit_text: str
     pub canvas_edit_edge: u64
+    pub canvas_inline: bool
+    pub canvas_inline_prev: str
+    pub canvas_inline_field: ui.TextField
+    pub canvas_show_names: bool
     pub canvas_pick_aw: f32
     pub canvas_pick_ah: f32
     pub mobile: bool
@@ -536,6 +543,10 @@ pub fn fresh_app() -> App {
         canvas_edit_id: ""
         canvas_edit_text: ""
         canvas_edit_edge: u64.MAX
+        canvas_inline: false
+        canvas_inline_prev: ""
+        canvas_inline_field: ui.TextField {}
+        canvas_show_names: true
         canvas_pick_aw: 0.0
         canvas_pick_ah: 0.0
         mobile: false

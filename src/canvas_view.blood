@@ -129,7 +129,7 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
             continue
         }
         let name = canvas_card_name(nd.clone())
-        if name.len() > 0u64 {
+        if s.canvas_show_names && name.len() > 0u64 {
             let nfsize = if 12.0 * zoom < 6.0 { 6.0 } else if 12.0 * zoom > 20.0 { 20.0 } else { 12.0 * zoom }
             let nfont = ui.Font.sized(nfsize, amethyst.fonts.REGULAR)
             let label = canvas_fit_line(mut v, name, nfont, sw)
@@ -146,15 +146,18 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
         let font = ui.Font.sized(fsize, if is_sel { amethyst.fonts.MEDIUM } else { amethyst.fonts.REGULAR })
         let lh = fsize * 1.45
         let body = if is_file && nd.file.len() > 0u64 { nd.file.clone() } else { nd.text.clone() }
+        let editing = s.canvas_inline && s.canvas_edit_id == nd.id
         let li = 0u64
-        for raw in body.lines() {
-            let ty = sy + 10.0 + li.to_f32() * lh
-            if ty + lh > sy + sh - 2.0 { break }
-            let ln = canvas_fit_line(mut v, raw.clone(), font, sw - 20.0)
-            v.row("ct${i}_${li}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: sx + 10.0, top: ty, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
-                v.text("t", ln.clone(), v.style(ui.Style { color: .Some(ink), font }))
-            })
-            li += 1u64
+        if !editing {
+            for raw in body.lines() {
+                let ty = sy + 10.0 + li.to_f32() * lh
+                if ty + lh > sy + sh - 2.0 { break }
+                let ln = canvas_fit_line(mut v, raw.clone(), font, sw - 20.0)
+                v.row("ct${i}_${li}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: sx + 10.0, top: ty, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+                    v.text("t", ln.clone(), v.style(ui.Style { color: .Some(ink), font }))
+                })
+                li += 1u64
+            }
         }
     }
     if zoom < amethyst.canvas.CONTENT_ZOOM_MIN { return }
@@ -180,6 +183,33 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
             })
         })
     }
+}
+
+fn canvas_inline_editor(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p: amethyst.theme.Palette, cw: f32, ch: f32, zoom: f32, vx: f32, vy: f32) {
+    if !s.canvas_inline { return }
+    if zoom < amethyst.canvas.CONTENT_ZOOM_MIN { return }
+    let i = amethyst.canvas.find(cv, s.canvas_edit_id.clone())
+    if i == u64.MAX { return }
+    let nd = cv.nodes[i]
+    let sx = ((nd.x - vx.to_f64()) * zoom.to_f64()).to_f32()
+    let sy = ((nd.y - vy.to_f64()) * zoom.to_f64()).to_f32()
+    let sw = (nd.w * zoom.to_f64()).to_f32()
+    let sh = (nd.h * zoom.to_f64()).to_f32()
+    if sx + sw < 0.0 || sx > cw || sy + sh < 0.0 || sy > ch { return }
+    let fw = if sw - 16.0 > 24.0 { sw - 16.0 } else { 24.0 }
+    let fh0 = if sh - 12.0 > 22.0 { sh - 12.0 } else { 22.0 }
+    let fh = if fh0 > 34.0 { 34.0 } else { fh0 }
+    let st = v.style(ui.Style { bg: .Some(p.bg), border_w: 1.0, border: .Some(p.accent), radius: 4.0, pad: ui.Insets.xy(4.0, 2.0), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+    let fspec = ui.FieldSpec { w: .Fixed(fw), h: .Fixed(fh), font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)), style: st }
+    v.row("c-inline", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: sx + 8.0, top: sy + 6.0, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+        v.text_field("c-inline-field", "Card text", s.canvas_inline_field, fspec, |move ch| .CanvasInlineEdit(move ch))
+        v.on_key(ui.KeyIn.Escape, ui.Mods {}, .CanvasInlineCommit)
+        v.on_key(ui.KeyIn.Enter, ui.Mods {}, .CanvasInlineCommit)
+        v.on_input { move e => match e.kind {
+            .Blur => .Send(.CanvasInlineCommit),
+            _ => .Pass
+        } }
+    })
 }
 
 fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
@@ -268,13 +298,14 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                     let sw = (nd.w * zoom.to_f64()).to_f32()
                     let sh = (nd.h * zoom.to_f64()).to_f32()
                     if sx + sw < -2.0 || sx > cw + 2.0 || sy + sh < -2.0 || sy > ch + 2.0 { continue }
-                    let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone())
-                    let single_sel = (cv.sel_ids.len() == 1u64 && cv.sel_ids[0] == nd.id) || (cv.sel_ids.len() == 0u64 && cv.sel == nd.id)
                     let is_hov = s.canvas_hover == nd.id
+                    let border = amethyst.canvas.card_border(cv, nd.id.clone(), is_hov)
+                    let is_sel = border is .Selected
+                    let single_sel = (cv.sel_ids.len() == 1u64 && cv.sel_ids[0] == nd.id) || (cv.sel_ids.len() == 0u64 && cv.sel == nd.id)
                     let fill = if is_sel { ui.Color.mix_srgb(p.surface, p.accent, 0.16) } else { p.surface }
                     canvas_fill(mut c, sx, sy, sw, sh, fill)
-                    let bw = if is_sel { 2.0 } else if is_hov { 1.5 } else { 1.0 }
-                    let bink = if is_sel { accent_ink } else if is_hov { ui.Color.with_alpha(p.accent, 0.6) } else { p.border }
+                    let bw = if border is .Selected { 2.0 } else if border is .Hover { 1.5 } else { 1.0 }
+                    let bink = if border is .Selected { accent_ink } else if border is .Hover { ui.Color.with_alpha(p.accent, 0.6) } else { p.border }
                     canvas_frame(mut c, sx, sy, sw, sh, ui.canvas.StrokeStyle { width: bw, ink: bink })
                     if is_sel || is_hov {
                         let pr = 3.5
@@ -322,6 +353,7 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                 }
             })
             canvas_paint_text(s, cv.clone(), mut v, p, cw, ch, zoom, vx, vy)
+            canvas_inline_editor(s, cv.clone(), mut v, p, cw, ch, zoom, vx, vy)
             // Upper-right control stack: settings, zoom to fit, undo/redo, help.
             v.row("c-top-wrap", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .End, pad: ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 26.0, specified: true } }, |mut v| {
                 v.col("c-top", ui.Box { gap: 2.0, h: .Hug, w: .Hug, align: .Center, style: ctl_st }, |mut v| {

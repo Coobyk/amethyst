@@ -531,3 +531,84 @@ test "canvas wheel pan, modifier zoom and zoom breakpoint placeholders" {
         assert w.slab.shown.find(cv_root.clone().child("cph0")) is .None
     }
 }
+
+test "canvas inline card edit, names toggle and selection border" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-canvas-inline")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let board = "{\n  \"nodes\": [\n    {\"id\": \"n1\", \"type\": \"text\", \"text\": \"One\", \"x\": 0, \"y\": 0, \"width\": 260, \"height\": 100},\n    {\"id\": \"n2\", \"type\": \"file\", \"file\": \"Note.md\", \"x\": 300, \"y\": 120, \"width\": 200, \"height\": 100}\n  ],\n  \"edges\": []\n}\n"
+        let _ = amethyst.vault.write(root, "Board.canvas", board)
+        let _ = amethyst.vault.write(root, "Note.md", "Hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let cv_root = ui.key("root").child("body").child("center").child("pane").child("canvas-view")
+
+        // Card names are shown by default.
+        assert app.canvas_show_names
+        assert w.slab.shown.find(cv_root.clone().child("canvas-area").child("ch1")) is .Some(_)
+
+        // Selection takes precedence over hover for the card border state.
+        let c = amethyst.canvas.parse(board.clone())
+        c.select_only("n1".clone())
+        assert amethyst.canvas.card_border(c, "n1".clone(), false) is .Selected
+        assert amethyst.canvas.card_border(c, "n2".clone(), true) is .Hover
+        c.clear_selection()
+        assert amethyst.canvas.card_border(c, "n1".clone(), true) is .Hover
+        assert amethyst.canvas.card_border(c, "n1".clone(), false) is .Idle
+
+        // Double-clicking a text card enters inline editing instead of opening a modal.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 2u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.canvas_inline
+        assert app.overlay is .None
+        assert app.canvas_edit_id == "n1"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let field_id = cv_root.clone().child("canvas-area").child("c-inline").child("c-inline-field")
+        assert w.slab.shown.find(field_id) is .Some(_)
+        assert w.focused() == field_id
+
+        // Typing updates the card text live in the canvas model.
+        w.input_with(mut app, .Commit { text: "X".clone() }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].text == "XOne"
+
+        // Esc commits the edit and pushes one undo entry.
+        w.input_with(mut app, .Key { key: .Escape, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.canvas_inline
+        let hist = app.undo_stacks.lookup("Board.canvas".clone()) ?? []
+        assert hist.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].text == "One"
+
+        // Clicking outside the inline field also commits the edit.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 2u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Commit { text: "Y".clone() }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].text == "YOne"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(700.0, 500.0, 1u8, 0u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(700.0, 500.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.canvas_inline
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].text == "YOne"
+        let hist2 = app.undo_stacks.lookup("Board.canvas".clone()) ?? []
+        assert hist2.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].text == "One"
+
+        // The show-card-names setting toggles the header labels.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasToggleNames, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.canvas_show_names
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(cv_root.clone().child("canvas-area").child("ch1")) is .None
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasToggleNames, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.canvas_show_names
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(cv_root.clone().child("canvas-area").child("ch1")) is .Some(_)
+
+        // Double-clicking a file card still opens the file.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(350.0, 150.0, 2u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 2u64
+        assert app.panes[0u64].tabs[1u64].path == "Note.md"
+    }
+}

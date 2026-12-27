@@ -38,6 +38,10 @@ fn overlay_query_id(s: App) -> ui.Id {
     base.child("qs-card").child("qs-query")
 }
 
+fn canvas_inline_focus_id(s: App) -> ui.Id {
+    pane_root(s).child("canvas-view").child("canvas-area").child("c-inline").child("c-inline-field")
+}
+
 fn recent_rank(s: App, path: str) -> u64 {
     let i = 0u64
     for r in s.recent {
@@ -1686,6 +1690,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
         },
         .CloseOverlay => {
+            if s.canvas_inline { canvas_inline_commit(mut s) }
             s.overlay = .None
             s.prop_error = ""
             s.lightbox_path = ""
@@ -2567,6 +2572,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
                 if s.panes[pi].tabs[ti].view is .Canvas {
+                    if s.canvas_inline { canvas_inline_commit(mut s) }
                     let cv = s.panes[pi].tabs[ti].canvas.clone()
                     let zoom = cv.zoom.to_f32()
                     let wx = cv.view_x + (x / zoom).to_f64()
@@ -2609,6 +2615,11 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                                 s.panes[pi].tabs[ti].canvas.select_only(nd.id.clone())
                                 if nd.kind == "file" && nd.file.len() > 0u64 {
                                     open_note(mut s, nd.file.clone())
+                                } else if nd.kind == "text" {
+                                    let frac = if nd.w > 1.0 { (wx - nd.x) / nd.w } else { 1.0 }
+                                    let at = amethyst.canvas.click_offset(nd.text.clone(), frac)
+                                    canvas_begin_inline(mut s, nd.clone(), at)
+                                    cmds.focus(canvas_inline_focus_id(s))
                                 } else {
                                     s.canvas_edit_id = nd.id.clone()
                                     s.canvas_edit_text = nd.text.clone()
@@ -2928,16 +2939,42 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     let cv = s.panes[pi].tabs[ti].canvas.clone()
                     let i = amethyst.canvas.find(cv, cv.sel.clone())
                     if i != u64.MAX {
-                        s.canvas_edit_id = cv.sel.clone()
-                        s.canvas_edit_text = cv.nodes[i].text.clone()
-                        s.canvas_edit_edge = u64.MAX
-                        s.overlay = .CanvasText
+                        let nd = cv.nodes[i]
+                        if nd.kind == "text" {
+                            canvas_begin_inline(mut s, nd.clone(), nd.text.len())
+                            cmds.focus(canvas_inline_focus_id(s))
+                        } else {
+                            s.canvas_edit_id = cv.sel.clone()
+                            s.canvas_edit_text = cv.nodes[i].text.clone()
+                            s.canvas_edit_edge = u64.MAX
+                            s.overlay = .CanvasText
+                        }
                     }
                 }
             }
         },
         .CanvasEditText(t) => { s.canvas_edit_text = t.clone() },
         .CanvasEditSave => { canvas_edit_save(mut s) },
+        .CanvasInlineEdit(change) => {
+            let _ = s.canvas_inline_field.apply_change(change);
+            s.canvas_edit_text = s.canvas_inline_field.value.clone();
+            if s.canvas_inline && active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let id = s.canvas_edit_id.clone()
+                    if s.panes[pi].tabs[ti].canvas.set_text(id, s.canvas_edit_text.clone()) {
+                        let enc = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
+                        s.panes[pi].tabs[ti].text = enc
+                    }
+                }
+            }
+        },
+        .CanvasInlineCommit => { canvas_inline_commit(mut s) },
+        .CanvasToggleNames => {
+            s.canvas_show_names = !s.canvas_show_names
+            s.status = if s.canvas_show_names { "Card names shown" } else { "Card names hidden" }
+            s.status_ok = true
+        },
         .CanvasCopy => {
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
@@ -3552,6 +3589,43 @@ fn copy_to_clipboard(text: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys
     try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
 }
 
+fn canvas_begin_inline(mut s: App, nd: amethyst.canvas.CNode, at: u64) {
+    s.canvas_inline = true
+    s.canvas_edit_id = nd.id.clone()
+    s.canvas_edit_text = nd.text.clone()
+    s.canvas_edit_edge = u64.MAX
+    let pos = if at > nd.text.len() { nd.text.len() } else { at }
+    s.canvas_inline_field = ui.TextField { value: nd.text.clone(), selection: ui.FieldSelection { anchor: pos, caret: pos } }
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        s.canvas_inline_prev = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
+    }
+}
+
+fn canvas_inline_commit(mut s: App) needs { std.sys.Fs } {
+    if !s.canvas_inline { return }
+    s.canvas_inline = false
+    let prev = s.canvas_inline_prev.clone()
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        if s.panes[pi].tabs[ti].view is .Canvas {
+            let id = s.canvas_edit_id.clone()
+            let txt = s.canvas_inline_field.value.clone()
+            let _ = s.panes[pi].tabs[ti].canvas.set_text(id, txt)
+            let enc = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
+            if enc != prev {
+                canvas_commit(mut s, pi, ti, prev)
+                s.status = "Card updated"
+                s.status_ok = true
+            }
+        }
+    }
+    s.canvas_edit_id = ""
+    s.canvas_edit_text = ""
+    s.canvas_inline_field = ui.TextField {}
+    s.canvas_inline_prev = ""
+}
+
 fn canvas_edit_save(mut s: App) needs { std.sys.Fs } {
     if active_tab_index(s) is .Some(ti) {
         let pi = active_pane(s)
@@ -3596,7 +3670,7 @@ fn save_tab_if_dirty(mut s: App) needs { std.sys.Fs, std.sys.Process } {
 }
 
 fn canvas_active(s: App) -> bool {
-    if s.overlay != .None || s.menu.kind != .None { return false }
+    if s.overlay != .None || s.menu.kind != .None || s.canvas_inline { return false }
     if active_tab_index(s) is .Some(ti) {
         let pi = active_pane(s)
         return s.panes[pi].tabs[ti].view is .Canvas
