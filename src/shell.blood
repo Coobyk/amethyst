@@ -481,7 +481,7 @@ fn graph_event(e: ui.InputEvent, positions: Vec<(f32, f32)>, nodes: Vec<amethyst
 fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
     let layout = s.graph
     let vp = v.vp()
-    let gw = if width > 360.0 { width - 32.0 } else { 320.0 }
+    let gw = if width > 360.0 { width - 40.0 } else { 320.0 }
     let gh = if vp.h > 500.0 { vp.h - 150.0 } else if vp.h > 280.0 { vp.h - 116.0 } else { 220.0 }
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
     let head = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(18.0, amethyst.fonts.SEMIBOLD) })
@@ -495,7 +495,7 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
     let positions = amethyst.graph.project(layout, gw, gh, 46.0, zoom)
     let cur_path = current_tab(s) ?? ""
     let n = layout.nodes.len()
-    let muted_line = ui.Color.with_alpha(p.muted, 0.5)
+    let muted_line = ui.Color.with_alpha(p.muted, 0.45)
     let accent_ink = p.accent
     let hov_on = s.graph_hover != u64.MAX && s.graph_hover < n
     v.col("graph", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets.all(14.0) }, |mut v| {
@@ -516,7 +516,7 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                     let a = positions[pr.0]
                     let b = positions[pr.1]
                     let incident = hov_on && (pr.0 == s.graph_hover || pr.1 == s.graph_hover)
-                    let ink = if incident { accent_ink } else if hov_on { ui.Color.with_alpha(p.muted, 0.12) } else { muted_line }
+                    let ink = if incident { accent_ink } else if hov_on { ui.Color.with_alpha(p.muted, 0.16) } else { muted_line }
                     let w = 1.0 * s.graph_link_thickness * (if incident { 1.6 } else { 1.0 })
                     c.line(ui.canvas.Pt.new(a.0, a.1), ui.canvas.Pt.new(b.0, b.1), ui.canvas.StrokeStyle { width: w, ink })
                     if s.graph_arrows && zoom > 0.3 && incident {
@@ -539,13 +539,13 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                     let is_hov = s.graph_hover == i
                     let rad = nd.r * s.graph_node_size
                     let center = ui.canvas.Pt.new(pt.0, pt.1)
+                    let dim = hov_on && !is_hov
                     if is_cur || is_hov {
                         c.arc(center, rad + 5.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.with_alpha(p.accent, 0.3) })
                     }
-                    let ring_alpha = if is_cur || is_hov { 0.95 } else { 0.42 }
-                    c.arc(center, rad + 1.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 1.2, ink: ui.Color.with_alpha(p.accent, ring_alpha) })
-                    let dim = hov_on && !is_hov
-                    let fill = if is_cur || is_hov { p.accent } else if dim { ui.Color.with_alpha(p.accent, 0.35) } else { ui.Color.with_alpha(p.accent, 0.8) }
+                    let ring_ink = if is_cur || is_hov { ui.Color.with_alpha(p.accent, 0.95) } else if dim { ui.Color.with_alpha(p.muted, 0.3) } else { ui.Color.with_alpha(p.muted, 0.75) }
+                    c.arc(center, rad + 1.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 1.2, ink: ring_ink })
+                    let fill = if is_cur || is_hov { p.accent } else if dim { ui.Color.with_alpha(p.muted, 0.35) } else { p.muted }
                     let inner = rad - 0.2
                     if inner > 0.1 { c.arc(center, inner, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: inner * 2.0, ink: fill }) }
                 }

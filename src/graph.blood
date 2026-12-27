@@ -61,10 +61,12 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
 
     let xs: Vec<f32> = []
     let ys: Vec<f32> = []
+    let mx = w * 0.08
+    let my = h * 0.08
     for i in 0..n {
         let h1 = hash_str(paths[i])
         let a = 6.2831853 * unit(h1)
-        let rad = 0.12 + 0.30 * unit(h1 ^ 0x9e3779b97f4a7c15u64)
+        let rad = 0.12 + 0.26 * unit(h1 ^ 0x9e3779b97f4a7c15u64)
         xs.push(w * (0.5 + rad * std.f32.cos(a)))
         ys.push(h * (0.5 + rad * std.f32.sin(a)))
     }
@@ -123,10 +125,10 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
                     xs[i] += dx * step
                     ys[i] += dy * step
                 }
-                if xs[i] < 0.0 { xs[i] = 0.0 }
-                if xs[i] > w { xs[i] = w }
-                if ys[i] < 0.0 { ys[i] = 0.0 }
-                if ys[i] > h { ys[i] = h }
+                if xs[i] < mx { xs[i] = mx }
+                if xs[i] > w - mx { xs[i] = w - mx }
+                if ys[i] < my { ys[i] = my }
+                if ys[i] > h - my { ys[i] = h - my }
             }
             it += 1u64
         }
@@ -147,8 +149,10 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
 
     let nodes: Vec<Node> = []
     for i in 0..n {
-        let nx = if spanx > 0.001 { 0.12 + 0.76 * (xs[i] - minx) / spanx } else { 0.5 }
-        let ny = if spany > 0.001 { 0.12 + 0.76 * (ys[i] - miny) / spany } else { 0.5 }
+        let ux = if spanx > 0.001 { (xs[i] - minx) / spanx } else { 0.5 }
+        let uy = if spany > 0.001 { (ys[i] - miny) / spany } else { 0.5 }
+        let nx = 0.1 + ux * 0.8
+        let ny = 0.1 + uy * 0.8
         let deg = degree[i]
         let r = if maxd > 0u64 { 4.5 + 5.5 * (deg.to_f32() / maxd.to_f32()) } else { 4.5 }
         nodes.push(Node { path: paths[i].clone(), x: nx, y: ny, r, degree: deg })
@@ -158,12 +162,22 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
 
 pub fn project(layout: Layout, w: f32, h: f32, pad: f32, zoom: f32) -> Vec<(f32, f32)> {
     let out: Vec<(f32, f32)> = []
+    let maxr = if layout.nodes.len() == 0u64 { 10.0 } else {
+        let m = layout.nodes[0u64].r
+        for nd in layout.nodes { if nd.r > m { m = nd.r } }
+        m
+    }
+    let top = pad + maxr + 6.0
+    let bottom = pad + maxr + 22.0
+    let side = pad + maxr + 24.0
+    let uw0 = w - side * 2.0
+    let uh0 = h - top - bottom
+    let uw = if uw0 < 20.0 { 20.0 } else { uw0 }
+    let uh = if uh0 < 20.0 { 20.0 } else { uh0 }
     let cx = w * 0.5
-    let cy = h * 0.5
-    let rw = (w - pad * 2.0) * zoom * 0.5
-    let rh = (h - pad * 2.0) * zoom * 0.5
+    let cy = top + uh * 0.5
     for nd in layout.nodes {
-        out.push((cx + (nd.x - 0.5) * rw * 2.0, cy + (nd.y - 0.5) * rh * 2.0))
+        out.push((cx + (nd.x - 0.5) * uw * zoom, cy + (nd.y - 0.5) * uh * zoom))
     }
     out
 }

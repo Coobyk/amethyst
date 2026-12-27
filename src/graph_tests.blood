@@ -50,3 +50,22 @@ test "graph projection scales around the center" {
     let d2 = (p2[0u64].0 - 400.0) * (p2[0u64].0 - 400.0) + (p2[0u64].1 - 300.0) * (p2[0u64].1 - 300.0)
     assert d2 > d1
 }
+
+test "graph layout settles inside the viewport with padding" {
+    let paths: Vec<str> = []
+    for i in 0..8u64 { paths.push("note${i}.md".clone()) }
+    let edges: Vec<amethyst.index.GraphEdge> = []
+    edges.push(amethyst.index.GraphEdge { from: "note0.md".clone(), to: "note1.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "note1.md".clone(), to: "note2.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "note2.md".clone(), to: "note3.md".clone() })
+    let l = amethyst.graph.build(paths, edges, 1000.0, 620.0)
+    for nd in l.nodes {
+        assert nd.x >= 0.09 && nd.x <= 0.91
+        assert nd.y >= 0.09 && nd.y <= 0.91
+    }
+    let p = amethyst.graph.project(l, 800.0, 600.0, 40.0, 1.0)
+    for q in p {
+        assert q.0 >= 60.0 && q.0 <= 740.0
+        assert q.1 >= 50.0 && q.1 <= 550.0
+    }
+}
