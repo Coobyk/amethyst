@@ -86,9 +86,10 @@ pub fn items(t: MenuTarget) -> Vec<MenuItem> {
         out.push(item("New tab", "Ctrl+T", amethyst.Msg.NewTab))
     } else if t.kind is .Canvas {
         out.push(item("Add card", "", amethyst.Msg.CanvasAddCardAt(t.wx, t.wy)))
-        out.push(item("Zoom in", "", amethyst.Msg.CanvasZoomBtn(1.18)))
-        out.push(item("Zoom out", "", amethyst.Msg.CanvasZoomBtn(0.85)))
+        out.push(item("Zoom in", "", amethyst.Msg.CanvasZoomBtn(amethyst.canvas.ZOOM_STEP_IN)))
+        out.push(item("Zoom out", "", amethyst.Msg.CanvasZoomBtn(amethyst.canvas.ZOOM_STEP_OUT)))
         out.push(item("Reset zoom", "", amethyst.Msg.CanvasReset))
+        out.push(item("Snap to grid", "", amethyst.Msg.CanvasToggleSnap))
     } else if t.kind is .CanvasCard {
         out.push(item("Edit card", "", amethyst.Msg.CanvasEditSel))
         out.push(danger_item("Delete card", amethyst.Msg.CanvasDeleteSel))

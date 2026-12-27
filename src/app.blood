@@ -140,9 +140,10 @@ pub enum Msg {
     SetSyncToken(str)
     SyncNow
     CanvasDown(f32, f32, u8, u8, u8)
-    CanvasMove(f32, f32)
+    CanvasMove(f32, f32, u8)
     CanvasUp(f32, f32)
     CanvasWheel(f32, f32, f32)
+    CanvasPan(f32, f32)
     CanvasZoomBtn(f32)
     CanvasReset
     CanvasZoomFit(f32, f32)
@@ -153,6 +154,11 @@ pub enum Msg {
     CanvasEditSel
     CanvasEditText(str)
     CanvasEditSave
+    CanvasCopy
+    CanvasCut
+    CanvasPaste
+    CanvasNudge(f64, f64)
+    CanvasToggleSnap
     CopyCode(str)
     SetRightTab(u64)
     ToggleRibbon
@@ -268,6 +274,21 @@ pub struct App {
     pub canvas_drag: str
     pub canvas_drag_prev: str
     pub canvas_drag_moved: bool
+    pub canvas_drag_x0: f32
+    pub canvas_drag_y0: f32
+    pub canvas_drag_mod: bool
+    pub canvas_resize: str
+    pub canvas_resize_corner: u8
+    pub canvas_resize_prev: str
+    pub canvas_resize_x0: f64
+    pub canvas_resize_y0: f64
+    pub canvas_resize_w0: f64
+    pub canvas_resize_h0: f64
+    pub canvas_resize_px: f32
+    pub canvas_resize_py: f32
+    pub canvas_resize_moved: bool
+    pub canvas_clip: amethyst.canvas.Canvas
+    pub canvas_paste_seq: u64
     pub canvas_pan: bool
     pub canvas_marquee: bool
     pub canvas_marquee_add: bool
@@ -413,6 +434,21 @@ pub fn fresh_app() -> App {
         canvas_drag: ""
         canvas_drag_prev: ""
         canvas_drag_moved: false
+        canvas_drag_x0: 0.0
+        canvas_drag_y0: 0.0
+        canvas_drag_mod: false
+        canvas_resize: ""
+        canvas_resize_corner: 0u8
+        canvas_resize_prev: ""
+        canvas_resize_x0: 0.0
+        canvas_resize_y0: 0.0
+        canvas_resize_w0: 0.0
+        canvas_resize_h0: 0.0
+        canvas_resize_px: 0.0
+        canvas_resize_py: 0.0
+        canvas_resize_moved: false
+        canvas_clip: amethyst.canvas.empty()
+        canvas_paste_seq: 0u64
         canvas_pan: false
         canvas_marquee: false
         canvas_marquee_add: false

@@ -1,12 +1,27 @@
 namespace amethyst
 
+fn canvas_mods(m: ui.Mods) -> u8 {
+    (if m.shift { 1u8 } else { 0u8 }) | (if m.cmd || m.ctrl { 2u8 } else { 0u8 }) | (if m.opt { 4u8 } else { 0u8 })
+}
+
+fn canvas_wheel_msg(x: f32, y: f32, dx: f32, dy: f32, mods: ui.Mods) -> Msg {
+    if mods.cmd || mods.ctrl {
+        let d = if dy != 0.0 { dy } else { dx }
+        .CanvasWheel(x, y, if d < 0.0 { 1.12 } else { 0.9 })
+    } else if mods.shift {
+        .CanvasPan(dy, 0.0)
+    } else {
+        .CanvasPan(dx, dy)
+    }
+}
+
 fn canvas_event(e: ui.InputEvent, cv: amethyst.canvas.Canvas) -> ui.Reply<Msg> {
     match e.kind {
         .Down { button, clicks } => {
             let z = if cv.zoom.to_f32() > 0.01 { cv.zoom.to_f32() } else { 1.0 }
             let wx = cv.view_x + (e.x / z).to_f64()
             let wy = cv.view_y + (e.y / z).to_f64()
-            let mb = (if e.mods.shift { 1u8 } else { 0u8 }) | (if e.mods.cmd || e.mods.ctrl { 2u8 } else { 0u8 }) | (if e.mods.opt { 4u8 } else { 0u8 })
+            let mb = canvas_mods(e.mods)
             if button is .Right {
                 let sx = e.rect.x + e.x
                 let sy = e.rect.y + e.y
@@ -17,15 +32,17 @@ fn canvas_event(e: ui.InputEvent, cv: amethyst.canvas.Canvas) -> ui.Reply<Msg> {
                 return .Send(.MenuOpen(amethyst.menu.for_canvas(sx, sy, wx, wy)))
             }
             if button is .Middle { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 3u8, mb)) }
+            let handle = amethyst.canvas.resize_handle_at(cv, wx, wy, z.to_f64())
+            if handle != amethyst.canvas.NO_HANDLE { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 5u8 + handle, mb)) }
             let port = amethyst.canvas.port_hit(cv, wx, wy, (18.0 / z).to_f64())
             if port.len() > 0u64 { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 2u8, mb)) }
             if amethyst.canvas.hit(cv, wx, wy) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 1u8, mb)) }
             if amethyst.canvas.edge_hit(cv, wx, wy, (24.0 / z).to_f64()) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 4u8, mb)) }
             .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 0u8, mb))
         },
-        .Move => .Send(.CanvasMove(e.x, e.y)),
+        .Move => .Send(.CanvasMove(e.x, e.y, canvas_mods(e.mods))),
         .Up { .. } => .Send(.CanvasUp(e.x, e.y)),
-        .Wheel { dy, .. } => .Send(.CanvasWheel(e.x, e.y, if dy < 0.0 { 1.12 } else { 0.9 })),
+        .Wheel { dx, dy, .. } => .Send(canvas_wheel_msg(e.x, e.y, dx, dy, e.mods)),
         _ => .Pass
     }
 }
@@ -102,19 +119,26 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
         if sx + sw < 0.0 || sx > cw || sy + sh < 0.0 || sy > ch || sw < 30.0 || sh < 16.0 { continue }
         let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone())
         let is_file = nd.kind == "file"
-        if zoom >= 0.308 {
-            let name = canvas_card_name(nd.clone())
-            if name.len() > 0u64 {
-                let nfsize = if 12.0 * zoom < 6.0 { 6.0 } else if 12.0 * zoom > 20.0 { 20.0 } else { 12.0 * zoom }
-                let nfont = ui.Font.sized(nfsize, amethyst.fonts.REGULAR)
-                let label = canvas_fit_line(mut v, name, nfont, sw)
-                let nlh = nfsize * 1.35
-                let nty = sy - nlh - 2.0
-                if nty > -2.0 {
-                    v.row("ch${i}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: sx + 2.0, top: nty, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
-                        v.text("l", label, v.style(ui.Style { color: .Some(ui.Color.with_alpha(p.muted, 0.95)), font: nfont }))
-                    })
-                }
+        if zoom < amethyst.canvas.CONTENT_ZOOM_MIN {
+            let bar_w = if sw - 20.0 > 12.0 { sw - 20.0 } else { 12.0 }
+            let bar_h = if sh * 0.14 > 3.0 { sh * 0.14 } else { 3.0 }
+            let ph_st = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(p.muted, 0.38)), radius: 2.0 })
+            v.row("cph${i}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: sx + 10.0, top: sy + 10.0, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+                v.rect("cphb", ui.Box { w: .Fixed(bar_w * 0.62), h: .Fixed(bar_h), style: ph_st })
+            })
+            continue
+        }
+        let name = canvas_card_name(nd.clone())
+        if name.len() > 0u64 {
+            let nfsize = if 12.0 * zoom < 6.0 { 6.0 } else if 12.0 * zoom > 20.0 { 20.0 } else { 12.0 * zoom }
+            let nfont = ui.Font.sized(nfsize, amethyst.fonts.REGULAR)
+            let label = canvas_fit_line(mut v, name, nfont, sw)
+            let nlh = nfsize * 1.35
+            let nty = sy - nlh - 2.0
+            if nty > -2.0 {
+                v.row("ch${i}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: sx + 2.0, top: nty, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+                    v.text("l", label, v.style(ui.Style { color: .Some(ui.Color.with_alpha(p.muted, 0.95)), font: nfont }))
+                })
             }
         }
         let ink = if is_file { p.link } else if is_sel { p.text } else { ui.Color.with_alpha(p.text, 0.92) }
@@ -133,6 +157,7 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
             li += 1u64
         }
     }
+    if zoom < amethyst.canvas.CONTENT_ZOOM_MIN { return }
     for ei in 0..cv.edges.len() {
         let e = cv.edges[ei].clone()
         if e.label.len() == 0u64 { continue }
@@ -244,6 +269,7 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                     let sh = (nd.h * zoom.to_f64()).to_f32()
                     if sx + sw < -2.0 || sx > cw + 2.0 || sy + sh < -2.0 || sy > ch + 2.0 { continue }
                     let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone())
+                    let single_sel = (cv.sel_ids.len() == 1u64 && cv.sel_ids[0] == nd.id) || (cv.sel_ids.len() == 0u64 && cv.sel == nd.id)
                     let is_hov = s.canvas_hover == nd.id
                     let fill = if is_sel { ui.Color.mix_srgb(p.surface, p.accent, 0.16) } else { p.surface }
                     canvas_fill(mut c, sx, sy, sw, sh, fill)
@@ -256,6 +282,19 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                         c.arc(ui.canvas.Pt.new(sx, sy + sh * 0.5), pr, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: pr * 2.0, ink: ui.Color.with_alpha(accent_ink, 0.9) })
                         c.arc(ui.canvas.Pt.new(sx + sw * 0.5, sy), pr, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: pr * 2.0, ink: ui.Color.with_alpha(accent_ink, 0.9) })
                         c.arc(ui.canvas.Pt.new(sx + sw * 0.5, sy + sh), pr, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: pr * 2.0, ink: ui.Color.with_alpha(accent_ink, 0.9) })
+                    }
+                    if is_sel && single_sel {
+                        let hs = 4.0
+                        let hst = ui.canvas.StrokeStyle { width: 1.0, ink: accent_ink }
+                        let hfill = ui.Color.mix_srgb(p.surface, p.accent, 0.25)
+                        canvas_fill(mut c, sx - hs, sy - hs, hs * 2.0, hs * 2.0, hfill)
+                        canvas_frame(mut c, sx - hs, sy - hs, hs * 2.0, hs * 2.0, hst)
+                        canvas_fill(mut c, sx + sw - hs, sy - hs, hs * 2.0, hs * 2.0, hfill)
+                        canvas_frame(mut c, sx + sw - hs, sy - hs, hs * 2.0, hs * 2.0, hst)
+                        canvas_fill(mut c, sx + sw - hs, sy + sh - hs, hs * 2.0, hs * 2.0, hfill)
+                        canvas_frame(mut c, sx + sw - hs, sy + sh - hs, hs * 2.0, hs * 2.0, hst)
+                        canvas_fill(mut c, sx - hs, sy + sh - hs, hs * 2.0, hs * 2.0, hfill)
+                        canvas_frame(mut c, sx - hs, sy + sh - hs, hs * 2.0, hs * 2.0, hst)
                     }
                 }
                 if s.canvas_marquee {
@@ -307,9 +346,9 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                         icon_button(mut v, "c-edit", "pencil", p, false, 30.0, .CanvasEditSel)
                         icon_button(mut v, "c-del", "trash", p, false, 30.0, .CanvasDeleteSel)
                     }
-                    icon_button(mut v, "c-zo", "zoom-out", p, false, 30.0, .CanvasZoomBtn(0.85))
+                    icon_button(mut v, "c-zo", "zoom-out", p, false, 30.0, .CanvasZoomBtn(amethyst.canvas.ZOOM_STEP_OUT))
                     v.text("c-zoom", "${(zoom * 100.0).to_u64()}%", zoom_st)
-                    icon_button(mut v, "c-zi", "zoom-in", p, false, 30.0, .CanvasZoomBtn(1.18))
+                    icon_button(mut v, "c-zi", "zoom-in", p, false, 30.0, .CanvasZoomBtn(amethyst.canvas.ZOOM_STEP_IN))
                     icon_button(mut v, "c-reset", "locate", p, false, 30.0, .CanvasReset)
                     icon_button(mut v, "c-add", "plus", p, false, 30.0, .CanvasAddCard(cw, ch))
                 })
