@@ -682,3 +682,63 @@ test "quick switcher opens a result in a new tab" {
         assert amethyst.current_tab(app) == .Some("Beta.md")
     }
 }
+
+test "settings modal has categories, search and working toggles" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-settings")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let base = ui.key("root").child("body").child("center").child("overlay").child("settings-card")
+        let body = base.child("settings-body")
+        let pane = body.child("settings-pane")
+        assert w.slab.shown.find(base) is .Some(_)
+        assert w.slab.shown.find(body.child("settings-nav")) is .Some(_)
+        assert w.slab.shown.find(pane.child("settings-search")) is .Some(_)
+        assert w.focused() == pane.child("settings-search")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(2u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(pane.child("settings-scroll").child("row-theme")) is .Some(_)
+        let before = app.dark
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleTheme, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.dark != before
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsQuery("theme".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(pane.child("settings-scroll").child("row-theme")) is .Some(_)
+        assert w.slab.shown.find(pane.child("settings-scroll").child("row-mode")) is .None
+    }
+}
+
+test "search view groups matches per file with counts and operator hints" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-search-view")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "one\ntwo needle\nthree\nneedle four\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "nothing here\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("needle".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.results.len() == 1u64 && app.results[0u64] == "Alpha.md"
+        assert app.result_lines[0u64] == 2u64
+        assert app.result_counts[0u64] == 2u64
+        assert amethyst.search_total(app) == 2u64
+        let base = ui.key("root").child("body").child("center").child("overlay").child("search-card")
+        assert w.slab.shown.find(base.child("search-query")) is .Some(_)
+        assert w.slab.shown.find(base.child("search-ops")) is .Some(_)
+        assert w.slab.shown.find(base.child("search-count-row")) is .Some(_)
+        assert w.slab.shown.find(base.child("search-results")) is .Some(_)
+    }
+}

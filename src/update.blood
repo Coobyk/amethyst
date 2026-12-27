@@ -28,6 +28,8 @@ fn overlay_query_id(s: App) -> ui.Id {
     let base = ui.key("root").child("body").child("center").child("overlay")
     if s.overlay is .Palette { return base.child("pal-card").child("pal-query") }
     if s.overlay is .Template { return base.child("tpl-card").child("tpl-query") }
+    if s.overlay is .Search { return base.child("search-card").child("search-query") }
+    if s.overlay is .Settings { return base.child("settings-card").child("settings-body").child("settings-pane").child("settings-search") }
     base.child("qs-card").child("qs-query")
 }
 
@@ -35,6 +37,8 @@ fn refresh_overlay(mut s: App) {
     s.results = []
     s.result_lines = []
     s.result_snips = []
+    s.result_counts = []
+    s.result_more = []
     s.selected = 0u64
     if s.overlay is .QuickSwitcher {
         let q = s.query.trim()
@@ -64,6 +68,8 @@ fn refresh_overlay(mut s: App) {
                 s.results.push(h.path.clone())
                 s.result_lines.push(h.line)
                 s.result_snips.push(h.snippet.clone())
+                s.result_counts.push(h.count)
+                s.result_more.push(h.more.clone())
             }
         }
     } else if s.overlay is .Palette {
@@ -270,6 +276,7 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.prop_value = ""
     } else if cname == "Open settings" {
         s.overlay = .Settings
+        s.settings_query = ""
     } else if cname == "Open help" {
         s.overlay = .Help
     } else if cname == "Navigate back" {
@@ -412,10 +419,31 @@ fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         run_command(mut s, name)
     } else {
         let ov = s.overlay
+        let hit_line = if i < s.result_lines.len() { s.result_lines[i] } else { 0u64 }
         open_note(mut s, name)
-        if ov is .Search { save_ui_state(s) }
+        if ov is .Search {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                s.panes[pi].tabs[ti].cursor = line_start_offset(text, hit_line)
+                s.sel_anchor = s.panes[pi].tabs[ti].cursor
+            }
+            save_ui_state(s)
+        }
         s.overlay = .None
     }
+}
+
+fn line_start_offset(text: str, line: u64) -> u64 {
+    if line <= 1u64 { return 0u64 }
+    let cur = 0u64
+    let off = 0u64
+    for l in text.lines() {
+        cur += 1u64
+        if cur >= line { return off }
+        off += l.len() + 1u64
+    }
+    off
 }
 
 fn record_undo(mut s: App, path: str, prev: str) {
@@ -793,11 +821,19 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.results = []
             s.result_lines = []
             s.result_snips = []
+            s.result_counts = []
+            s.result_more = []
             cmds.focus(focus_id(s))
         },
         .SetQuery(q) => {
             s.query = q.clone()
             refresh_overlay(mut s)
+        },
+        .SetSettingsCat(i) => {
+            s.settings_cat = i
+        },
+        .SetSettingsQuery(q) => {
+            s.settings_query = q.clone()
         },
         .EditProp(key) => {
             s.overlay = .Property
@@ -1599,7 +1635,11 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .StatusProperties => { s.right = true; s.right_tab = 2u64; save_ui_state(s) },
         .StatusCycleMode => { cycle_mode(mut s); cmds.focus(focus_id(s)) },
         .OpenHelp => { s.overlay = .Help },
-        .OpenSettings => { s.overlay = .Settings },
+        .OpenSettings => {
+            s.overlay = .Settings
+            s.settings_query = ""
+            cmds.focus(overlay_query_id(s))
+        },
         .NavBack => {
             if s.nav_index > 1u64 {
                 s.nav_index -= 1u64

@@ -282,3 +282,31 @@ test "search token matching and operators" {
     let fuzzy = amethyst.search.fuzzy("alpha note", files.clone())
     assert fuzzy.len() == 1u64 && fuzzy[0u64].path == "Alpha Note.md"
 }
+
+test "search reports first matching line, counts and grouped snippets" {
+    let paths: Vec<str> = ["multi.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("multi.md".clone(), "one\nneedle two\nthree\nneedle four\nneedle five\n".clone())
+    let hits = amethyst.search.search("needle", paths, contents)
+    assert hits.len() == 1u64
+    assert hits[0u64].line == 2u64
+    assert hits[0u64].count == 3u64
+    assert hits[0u64].snippet == "needle two"
+    assert hits[0u64].more.len() == 2u64
+}
+
+test "search line numbers stay off the file length for operator queries" {
+    let paths: Vec<str> = ["notes/todo.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("notes/todo.md".clone(), "alpha\nbeta\n#alpha gamma\ndelta\n".clone())
+    let hits = amethyst.search.search("file:todo", paths.clone(), contents.clone())
+    assert hits.len() == 1u64 && hits[0u64].line == 1u64
+    let hits2 = amethyst.search.search("path:notes", paths.clone(), contents.clone())
+    assert hits2.len() == 1u64 && hits2[0u64].line == 1u64
+    let hits3 = amethyst.search.search("beta", paths, contents.clone())
+    assert hits3.len() == 1u64 && hits3[0u64].line == 2u64
+    let hits4 = amethyst.search.search("content:gamma", paths.clone(), contents.clone())
+    assert hits4.len() == 1u64 && hits4[0u64].line == 3u64
+    let hits5 = amethyst.search.search("tag:#alpha", paths, contents)
+    assert hits5.len() == 1u64 && hits5[0u64].line == 3u64
+}
