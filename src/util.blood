@@ -110,3 +110,22 @@ pub fn join_path(base: str, child: str) -> str {
 pub fn pad2(n: u64) -> str {
     "${n}"
 }
+
+/// Sanitize a typed quick-switcher name into a safe vault-root note name.
+/// Strips a typed `.md` extension, replaces path separators and reserved
+/// filename characters, and falls back to "Untitled" when nothing remains.
+pub fn sanitize_note_name(raw: str) -> str {
+    let nm = raw.trim()
+    let base = if nm.len() > 3u64 && ends_with_ci(nm.clone(), ".md") {
+        nm[..nm.len() - 3u64].trim().clone()
+    } else {
+        nm.clone()
+    }
+    let out = base.replace("/", " ").replace("\\", " ").replace(":", " ").replace("*", "").replace("?", "").replace("\"", "").replace("<", "").replace(">", "").replace("|", "").trim().clone()
+    let clean = out
+    while clean.starts_with(".") && clean.len() > 1u64 {
+        clean = clean[1u64..].trim().clone()
+    }
+    if clean.len() == 0u64 || clean == "." || clean == ".." { return "Untitled" }
+    clean
+}

@@ -483,7 +483,7 @@ test "ctrl+o opens the quick switcher and ctrl+k does not" {
         assert app.overlay is .None
         w.input_with(mut app, .Key { key: .Char { ch: 111u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay is .QuickSwitcher
-        assert app.results.len() == 2u64
+        assert app.results.len() == 1u64 && app.results[0u64] == "Alpha.md"
     }
 }
 
@@ -1873,5 +1873,121 @@ test "backlinks group multiple mentions per file and collapse" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleBacklinkGroup("Source.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert w.slab.shown.find(sg.child("bl-m1")) is .Some(_)
+    }
+}
+
+test "quick switcher empty query shows only recent files" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-qs-recents")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let _ = amethyst.vault.write(root, "C.md", "c\n")
+        let _ = amethyst.vault.write(root, "D.md", "d\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "C.md")
+        amethyst.open_note(mut app, "B.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 3u64
+        assert app.results[0u64] == "B.md"
+        assert app.results[1u64] == "C.md"
+        assert app.results[2u64] == "A.md"
+        assert !app.results.contains("D.md".clone())
+    }
+}
+
+test "quick switcher matches and highlights frontmatter aliases" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-qs-alias")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "---\naliases: [Secret Alias]\n---\nbody\n")
+        let _ = amethyst.vault.write(root, "Zeta.md", "z\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("secret".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64
+        assert app.results[0u64] == "Note.md"
+        assert app.result_alias.len() == 1u64 && app.result_alias[0u64] == "Secret Alias"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let row = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-results").index(0u64).child("qs-r-row")
+        assert w.slab.shown.find(row.child("qs-r")) is .Some(_)
+        assert w.slab.shown.find(row.child("qs-a")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("zeta".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64 && app.results[0u64] == "Zeta.md"
+        assert app.result_alias[0u64] == ""
+    }
+}
+
+test "quick switcher create row creates a sanitized root note" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-qs-create")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "a\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("Brand New".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64
+        assert app.results[0u64] == "Brand New"
+        assert app.result_create.len() == 1u64 && app.result_create[0u64]
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let row = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-results").index(0u64)
+        assert w.slab.shown.find(row.child("qs-r-row").child("qs-create")) is .Some(_)
+        w.input_with(mut app, .Key { key: .Enter, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert amethyst.current_tab(app) == .Some("Brand New.md")
+        assert amethyst.vault.exists("${root}/Brand New.md")
+        assert app.files.contains("Brand New.md".clone())
+        // A path-ish typed name is sanitized to a vault-root note.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("Dir/Evil:Name.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.result_create.len() == 1u64 && app.result_create[0u64]
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Key { key: .Enter, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("Dir Evil Name.md")
+        assert amethyst.vault.exists("${root}/Dir Evil Name.md")
+    }
+}
+
+test "quick switcher tab completes the top match and hover selects" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-qs-tab")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "a\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("bet".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64 && app.results[0u64] == "Beta.md"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Key { key: .Tab, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.query == "Beta"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("a".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.results.len() == 2u64
+        assert app.selected == 0u64
+        let row1 = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-results").index(1u64)
+        let r1 = w.rect_of(row1) ?? ui.Rect.new(0.0, 0.0, 1.0, 1.0)
+        w.input_with(mut app, .Move { x: r1.x + 8.0, y: r1.y + 8.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.selected == 1u64
     }
 }

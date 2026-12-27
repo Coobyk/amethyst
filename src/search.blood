@@ -14,6 +14,15 @@ pub struct FuzzyHit {
     pub score: u64
 }
 
+/// A single quick-switcher row. `alias` is empty for plain file rows;
+/// `idx` is the index in the vault file list used as a deterministic tie-breaker.
+pub struct QuickHit {
+    pub path: str
+    pub alias: str
+    pub score: u64
+    pub idx: u64
+}
+
 fn token_score(query: str, text: str) -> u64 {
     let toks = query.trim().split(" ")
     let any = false
@@ -1079,6 +1088,13 @@ pub fn matched_indices(query: str, text: str) -> Vec<u64> {
     out
 }
 
+/// Score a single candidate string for the quick switcher. Token matches
+/// outrank fuzzy subsequence matches; returns 0 when the query does not match.
+pub fn quick_score(query: str, text: str) -> u64 {
+    let ts = token_score(query.clone(), text.clone())
+    if ts > 0u64 { 10000u64 + ts } else { fuzzy_score(query.clone(), text.clone()) }
+}
+
 pub fn fuzzy(query: str, paths: Vec<str>) -> Vec<FuzzyHit> {
     let out: Vec<FuzzyHit> = []
     let q = query.trim()
@@ -1087,8 +1103,7 @@ pub fn fuzzy(query: str, paths: Vec<str>) -> Vec<FuzzyHit> {
         return out
     }
     for p in paths.clone() {
-        let ts = token_score(q.clone(), p.clone())
-        let s = if ts > 0u64 { 10000u64 + ts } else { fuzzy_score(q.clone(), p.clone()) }
+        let s = quick_score(q.clone(), p.clone())
         if s > 0u64 { out.push(FuzzyHit { path: p.clone(), score: s }) }
     }
     out.sort_by { a, b => std.Ord.cmp(b.score, a.score) }

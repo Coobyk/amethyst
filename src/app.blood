@@ -186,6 +186,8 @@ pub enum Msg {
     SwitcherNewTab
     SwitcherSplit
     SwitcherCreate
+    SwitcherHover(u64)
+    SwitcherComplete
     OverlayTyping(ui.KeyIn, ui.Mods)
     GraphToggleFilters
     GraphReset
@@ -251,6 +253,8 @@ pub struct App {
     pub search_explain: bool
     pub search_recent: Vec<str>
     pub search_copy_text: str
+    pub result_alias: Vec<str>
+    pub result_create: Vec<bool>
     pub settings_cat: u64
     pub settings_query: str
     pub selected: u64
@@ -423,6 +427,8 @@ pub fn fresh_app() -> App {
         search_explain: false
         search_recent: []
         search_copy_text: ""
+        result_alias: []
+        result_create: []
         settings_cat: 0u64
         settings_query: ""
         selected: 0u64

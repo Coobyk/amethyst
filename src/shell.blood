@@ -1844,6 +1844,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     v.on_click(.CloseOverlay)
                 })
                 v.field("qs-query", "Find or create a note...", s.query, fspec, |move x| .SetQuery(x))
+                v.on_key(ui.KeyIn.Tab, ui.Mods {}, .SwitcherComplete)
                 v.scroll("qs-results", ui.Box { h: .Fill, w: .Fill, gap: 1.0, max_h: 340.0 }, |mut v| {
                     if s.results.len() == 0u64 {
                         v.text("qs-none", if s.query.len() == 0u64 { "Start typing..." } else { "No notes found. Enter to create a new one." }, hint_st)
@@ -1851,18 +1852,37 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     for i in 0..s.results.len() {
                         let r = s.results[i].clone()
                         let row_style = if i == s.selected { row_sel } else { ui.StyleId.none() }
+                        let is_create = i < s.result_create.len() && s.result_create[i]
+                        let alias = if i < s.result_alias.len() { s.result_alias[i].clone() } else { "" }
                         v.col_ix(i, ui.Box { gap: 1.0, pad: ui.Insets.xy(8.0, 5.0), style: row_style }, |mut v| {
                             v.on_click(.ClickResult(i))
-                            let dirp = amethyst.util.dirname(r.clone())
-                            v.row("qs-r-row", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
-                                tiny_icon(mut v, "qs-ic", if r.ends_with(".canvas") { "canvas" } else { "file" }, p.muted, 12.0)
-                                highlight_title(mut v, "qs-r", amethyst.util.stem(amethyst.util.basename(r.clone())), s.query.clone(), item_st, qs_hi_st)
-                                if dirp.len() > 0u64 { v.text("qs-path", dirp.clone(), sub_st) }
-                            })
+                            if is_create {
+                                v.row("qs-r-row", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+                                    tiny_icon(mut v, "qs-ic", "plus", p.accent, 12.0)
+                                    v.text("qs-create", "Create \"${r}\"", item_st)
+                                })
+                            } else if alias.len() > 0u64 {
+                                v.row("qs-r-row", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+                                    tiny_icon(mut v, "qs-ic", "arrow-right", p.accent, 12.0)
+                                    highlight_title(mut v, "qs-r", amethyst.util.stem(amethyst.util.basename(r.clone())), s.query.clone(), item_st, qs_hi_st)
+                                    highlight_title(mut v, "qs-a", alias.clone(), s.query.clone(), sub_st, qs_hi_st)
+                                })
+                            } else {
+                                let dirp = amethyst.util.dirname(r.clone())
+                                v.row("qs-r-row", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+                                    tiny_icon(mut v, "qs-ic", if r.ends_with(".canvas") { "canvas" } else { "file" }, p.muted, 12.0)
+                                    highlight_title(mut v, "qs-r", amethyst.util.stem(amethyst.util.basename(r.clone())), s.query.clone(), item_st, qs_hi_st)
+                                    if dirp.len() > 0u64 { v.text("qs-path", dirp.clone(), sub_st) }
+                                })
+                            }
                         })
+                        v.on_input { move e => match e.kind {
+                            .Move => .Send(.SwitcherHover(i)),
+                            _ => .Pass
+                        } }
                     }
                 })
-                v.text("qs-hints", "↵ open · Ctrl+↵ new tab · Ctrl+Alt+↵ right · Shift+↵ create", hint_st)
+                v.text("qs-hints", "↵ open · Ctrl+↵ new tab · Ctrl+Alt+↵ right · Shift+↵ create · Tab complete", hint_st)
             })
         })
         return
