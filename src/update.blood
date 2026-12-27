@@ -42,7 +42,7 @@ fn find_query_id(s: App) -> ui.Id {
 }
 
 fn overlay_query_id(s: App) -> ui.Id {
-    let base = ui.key("root").child("body").child("center").child("overlay")
+    let base = ui.key("root").child("overlay")
     if s.overlay is .Palette { return base.child("pal-card").child("pal-query") }
     if s.overlay is .Template { return base.child("tpl-card").child("tpl-query") }
     if s.overlay is .Settings { return base.child("settings-card").child("settings-body").child("settings-pane").child("settings-search") }
@@ -4195,6 +4195,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
             v.row("overlay-scrim", ui.Box { h: .Fill, w: .Fill, style: scrim_st }, |mut v| {
                 v.on_click(.CloseOverlay)
             })
+            draw_overlay(s, mut v, p, width)
         }
     })
 }

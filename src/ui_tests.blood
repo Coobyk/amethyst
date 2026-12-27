@@ -593,7 +593,7 @@ test "quick switcher focuses its search field on open" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let qid = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-query")
+        let qid = ui.key("root").child("overlay").child("qs-card").child("qs-query")
         assert w.slab.shown.find(qid) is .Some(_)
         assert w.focused() == qid
     }
@@ -775,10 +775,13 @@ test "settings modal has categories, search and working toggles" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let base = ui.key("root").child("body").child("center").child("overlay").child("settings-card")
+        let base = ui.key("root").child("overlay").child("settings-card")
         let body = base.child("settings-body")
         let pane = body.child("settings-pane")
         assert w.slab.shown.find(base) is .Some(_)
+        let ci = w.slab.shown.find(base) ?? u64.MAX
+        let cr = w.slab.shown.presented[ci]
+        assert cr.x + cr.w * 0.5 > 545.0 && cr.x + cr.w * 0.5 < 555.0
         assert w.slab.shown.find(body.child("settings-nav")) is .Some(_)
         assert w.slab.shown.find(pane.child("settings-search")) is .Some(_)
         assert w.focused() == pane.child("settings-search")
@@ -809,7 +812,7 @@ test "settings hotkeys list shows grouped commands and filters by name" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(3u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let scroll = ui.key("root").child("body").child("center").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
+        let scroll = ui.key("root").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
         assert w.slab.shown.find(scroll.child("sec-hotkeys")) is .Some(_)
         assert w.slab.shown.find(scroll.child("hk-cat-0")) is .Some(_)
         assert w.slab.shown.find(scroll.child("hk-row-0")) is .Some(_)
@@ -851,7 +854,7 @@ test "core plugin toggles persist and disable graph and daily notes" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(4u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let scroll = ui.key("root").child("body").child("center").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
+        let scroll = ui.key("root").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
         let ribbon = ui.key("root").child("body").child("ribbon")
         assert w.slab.shown.find(scroll.child("sec-core")) is .Some(_)
         assert w.slab.shown.find(scroll.child("row-plugin-graph")) is .Some(_)
@@ -892,7 +895,7 @@ test "settings about shows app info and spec link with search" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(5u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let scroll = ui.key("root").child("body").child("center").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
+        let scroll = ui.key("root").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
         assert w.slab.shown.find(scroll.child("sec-about")) is .Some(_)
         assert w.slab.shown.find(scroll.child("row-app")) is .Some(_)
         assert w.slab.shown.find(scroll.child("about-desc")) is .Some(_)
@@ -1525,7 +1528,7 @@ test "modal scrim renders for quick switcher palette search settings and help" {
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let scrim = ui.key("root").child("overlay-scrim")
-        let overlay = ui.key("root").child("body").child("center").child("overlay")
+        let overlay = ui.key("root").child("overlay")
 
         ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
@@ -1850,7 +1853,7 @@ test "clicking an inline image opens and closes the lightbox" {
         assert app.overlay is .Lightbox
         assert app.lightbox_path == "pic.png"
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let overlay = ui.key("root").child("body").child("center").child("overlay")
+        let overlay = ui.key("root").child("overlay")
         let card = overlay.child("lightbox-card")
         assert w.slab.shown.find(card) is .Some(_)
         assert w.slab.shown.find(card.child("lightbox-img")) is .Some(_)
@@ -2102,7 +2105,7 @@ test "quick switcher matches and highlights frontmatter aliases" {
         assert app.results[0u64] == "Note.md"
         assert app.result_alias.len() == 1u64 && app.result_alias[0u64] == "Secret Alias"
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let row = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-results").index(0u64).child("qs-r-row")
+        let row = ui.key("root").child("overlay").child("qs-card").child("qs-results").index(0u64).child("qs-r-row")
         assert w.slab.shown.find(row.child("qs-r")) is .Some(_)
         assert w.slab.shown.find(row.child("qs-a")) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("zeta".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
@@ -2128,7 +2131,7 @@ test "quick switcher create row creates a sanitized root note" {
         assert app.results[0u64] == "Brand New"
         assert app.result_create.len() == 1u64 && app.result_create[0u64]
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let row = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-results").index(0u64)
+        let row = ui.key("root").child("overlay").child("qs-card").child("qs-results").index(0u64)
         assert w.slab.shown.find(row.child("qs-r-row").child("qs-create")) is .Some(_)
         w.input_with(mut app, .Key { key: .Enter, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay == .None
@@ -2168,7 +2171,7 @@ test "quick switcher tab completes the top match and hover selects" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert app.results.len() == 2u64
         assert app.selected == 0u64
-        let row1 = ui.key("root").child("body").child("center").child("overlay").child("qs-card").child("qs-results").index(1u64)
+        let row1 = ui.key("root").child("overlay").child("qs-card").child("qs-results").index(1u64)
         let r1 = w.rect_of(row1) ?? ui.Rect.new(0.0, 0.0, 1.0, 1.0)
         w.input_with(mut app, .Move { x: r1.x + 8.0, y: r1.y + 8.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.selected == 1u64
@@ -2363,7 +2366,7 @@ test "remove property works from the edit dialog and context menu" {
         // Edit dialog exposes a Remove action for an existing property.
         ui.dispatch_with(mut w, mut app, amethyst.Msg.EditProp("title".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let card = ui.key("root").child("body").child("center").child("overlay").child("prop-card")
+        let card = ui.key("root").child("overlay").child("prop-card")
         assert w.slab.shown.find(card.child("pr-actions").child("pr-del")) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.RemoveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay == .None
@@ -2504,7 +2507,7 @@ test "manage vaults dialog validates paths and removes recents" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let overlay = ui.key("root").child("body").child("center").child("overlay")
+        let overlay = ui.key("root").child("overlay")
 
         ui.dispatch_with(mut w, mut app, amethyst.Msg.VaultManageOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay is .ManageVaults

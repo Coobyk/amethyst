@@ -84,7 +84,7 @@ test "export dialog opens, options change, and export writes a file" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteRun("Workspace: Export to PDF…".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay is .ExportPdf
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let base = ui.key("root").child("body").child("center").child("overlay").child("exp-card")
+        let base = ui.key("root").child("overlay").child("exp-card")
         assert w.slab.shown.find(base) is .Some(_)
         let pages_row = base.child("exp-pages")
         assert w.slab.shown.find(pages_row) is .Some(_)
