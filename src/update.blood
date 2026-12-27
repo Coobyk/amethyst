@@ -296,6 +296,11 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
     } else if cname == "Toggle right panel" || cname == "Toggle right sidebar" {
         s.right = !s.right
         save_ui_state(s)
+    } else if cname == "Toggle status bar" {
+        s.status_bar = !s.status_bar
+        s.status = if s.status_bar { "Status bar shown" } else { "Status bar hidden" }
+        s.status_ok = true
+        save_ui_state(s)
     } else if cname == "Cycle editor mode" || cname == "Toggle reading view" {
         cycle_mode(mut s)
     } else if cname == "Toggle source mode" {
@@ -1389,6 +1394,12 @@ fn explorer_pointer_move(mut s: App, path: str, abs_x: f32, abs_y: f32) {
 }
 
 pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
+    s.toast_tick += 1u64
+    let kept_toasts: Vec<Toast> = []
+    for t in s.toasts.clone() {
+        if t.expires > s.toast_tick { kept_toasts.push(t.clone()) }
+    }
+    s.toasts = kept_toasts
     // Any interaction other than the context menu's own messages dismisses it.
     if !(msg is .MenuOpen(_) | .MenuClose | .MenuMove(_) | .MenuAccept) {
         s.menu = amethyst.menu.none()
@@ -1396,6 +1407,13 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
     }
     match move msg {
         .Noop => {},
+        .ToastDismiss(i) => {
+            let remain: Vec<Toast> = []
+            for j in 0..s.toasts.len() {
+                if j != i { remain.push(s.toasts[j].clone()) }
+            }
+            s.toasts = remain
+        },
         .MenuOpen(target) => {
             s.menu = target
             s.menu_index = -1i64
@@ -3157,6 +3175,31 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
         }
     }
+    if s.status.len() > 0u64 {
+        let dup = false
+        if s.toasts.len() > 0u64 {
+            let last = s.toasts[s.toasts.len() - 1u64].clone()
+            if last.message == s.status && last.ok == s.status_ok {
+                s.toasts[s.toasts.len() - 1u64].expires = s.toast_tick + 8u64
+                dup = true
+            }
+        }
+        if !dup {
+            s.toasts.push(Toast { message: s.status.clone(), ok: s.status_ok, expires: s.toast_tick + 8u64 })
+        }
+        while s.toasts.len() > 4u64 {
+            let trimmed: Vec<Toast> = []
+            for i in 1..s.toasts.len() { trimmed.push(s.toasts[i].clone()) }
+            s.toasts = trimmed
+        }
+        if !s.status_ok && (s.overlay is .Rename || s.overlay is .Import) {
+            s.dialog_error = s.status.clone()
+        } else if s.overlay is .Rename || s.overlay is .Import {
+            s.dialog_error = ""
+        }
+        s.status = ""
+    }
+    if !(s.overlay is .Rename || s.overlay is .Import) { s.dialog_error = "" }
 }
 
 fn tab_drag_clear(mut s: App) {
@@ -3553,8 +3596,9 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
                 draw_sidebar(s, mut v, p)
             })
         }
-        v.row("status-layer", ui.Box { h: .Fill, w: .Fill, align: .End, justify: .End }, |mut v| {
-            draw_status(s, mut v, p)
+        v.col("status-layer", ui.Box { h: .Fill, w: .Fill, align: .End, justify: .End }, |mut v| {
+            draw_toasts(s, mut v, p)
+            if s.status_bar { draw_status(s, mut v, p) }
         })
         if s.menu.kind != .None {
             amethyst.menu.draw(s, mut v, p)

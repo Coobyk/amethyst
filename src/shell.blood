@@ -53,6 +53,7 @@ pub fn palette_commands() -> Vec<str> {
     c.push("App: Open help".clone())
     c.push("App: Toggle left sidebar".clone())
     c.push("App: Toggle right sidebar".clone())
+    c.push("App: Toggle status bar".clone())
     c.push("App: Toggle theme".clone())
     c.push("App: Import vault".clone())
     c.push("Daily notes: Open today's daily note".clone())
@@ -1013,42 +1014,60 @@ pub fn status_counts(s: App) -> (u64, u64) {
 }
 
 fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(8.0, 2.0), radius: 0.0, border_w: 1.0, border: .Some(p.border) })
-    let st = v.style(ui.Style { color: .Some(if s.status_ok { p.muted } else { p.danger }), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+    let card = v.style(ui.Style { bg: .Some(p.panel), radii: .Some(ui.CornerRadii.new(8.0, 0.0, 0.0, 0.0)) })
+    let edge = v.style(ui.Style { bg: .Some(p.border) })
     let stats = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
-    let item = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 3.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
+    let item = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 3.0), radius: 4.0, hover_bg: .Some(p.hover), animate: true })
     let path = current_tab(s) ?? ""
     let (words, chars) = status_counts(s)
     let backs: u64 = if path.len() > 0u64 { (s.index.backlinks.lookup(path.clone()) ?? []).len() } else { 0u64 }
     let props = if path.len() > 0u64 { amethyst.frontmatter.props_of(active_text(s)).len() } else { 0u64 }
     let is_md = path.len() > 0u64 && path.ends_with(".md")
     let mode_icon = if s.mode is .Preview { "book-open" } else if s.mode is .Source { if s.live_preview { "pencil" } else { "code-2" } } else { "columns" }
-    v.row("status", ui.Box { gap: 4.0, style: bg, h: .Fixed(22.0), w: .Hug, align: .Center, justify: .End }, |mut v| {
-        v.spacer("g", .Fill, .Fixed(1.0))
-        if path.len() > 0u64 {
-            v.row("sb-backlinks", ui.Box { gap: 5.0, h: .Hug, align: .Center, style: item }, |mut v| {
-                v.on_click(.StatusBacklinks)
-                v.text("sb-bl", "${amethyst.theme.format_count(backs)} ${amethyst.theme.plural(backs, "backlink", "backlinks")}", stats)
+    v.col("status-card", ui.Box { style: card, h: .Hug, w: .Hug, gap: 0.0, align: .End, justify: .End }, |mut v| {
+        v.row("status-edge", ui.Box { h: .Fixed(1.0), w: .Fill, style: edge }, |mut v| {})
+        v.row("status", ui.Box { gap: 4.0, h: .Hug, w: .Hug, min_h: 18.0, align: .Center, justify: .End, pad: ui.Insets { left: 4.0, top: 4.0, right: 12.0, bottom: 4.0, specified: true } }, |mut v| {
+            if path.len() > 0u64 {
+                v.row("sb-backlinks", ui.Box { gap: 5.0, h: .Hug, align: .Center, style: item }, |mut v| {
+                    v.on_click(.StatusBacklinks)
+                    v.text("sb-bl", "${amethyst.theme.format_count(backs)} ${amethyst.theme.plural(backs, "backlink", "backlinks")}", stats)
+                })
+            }
+            if props > 0u64 {
+                v.row("sb-props", ui.Box { gap: 5.0, h: .Hug, align: .Center, style: item }, |mut v| {
+                    v.on_click(.StatusProperties)
+                    v.text("sb-pr", "${amethyst.theme.format_count(props)} ${amethyst.theme.plural(props, "property", "properties")}", stats)
+                })
+            }
+            if is_md {
+                v.row("sb-mode", ui.Box { gap: 4.0, h: .Hug, align: .Center, style: item }, |mut v| {
+                    v.on_click(.StatusCycleMode)
+                    tiny_icon(mut v, "sb-mode-ic", mode_icon, p.muted, 12.0)
+                })
+            }
+            if is_md || (path.len() > 0u64 && path.ends_with(".txt")) {
+                v.text("words", "${amethyst.theme.format_count(words)} ${amethyst.theme.plural(words, "word", "words")}", stats)
+                v.text("chars", "${amethyst.theme.format_count(chars)} ${amethyst.theme.plural(chars, "character", "characters")}", stats)
+            }
+        })
+    })
+}
+
+fn draw_toasts(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    if s.toasts.len() == 0u64 { return }
+    let msg_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+    v.col("toasts", ui.Box { gap: 6.0, h: .Hug, w: .Hug, align: .End, justify: .End, pad: ui.Insets { top: 0.0, left: 0.0, right: 12.0, bottom: 8.0, specified: true } }, |mut v| {
+        for i in 0..s.toasts.len() {
+            let t = s.toasts[i].clone()
+            let accent = if t.ok { p.success } else { p.danger }
+            let remaining = if t.expires > s.toast_tick { t.expires - s.toast_tick } else { 0u64 }
+            let card_st = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(accent), radius: 6.0, pad: ui.Insets.xy(10.0, 6.0), hover_bg: .Some(p.hover), opacity: if remaining <= 2u64 { 0.6 } else { 1.0 }, fade_enter: true, animate: true })
+            let dot = v.style(ui.Style { bg: .Some(accent), radius: 4.0 })
+            v.row("toast-${i}", ui.Box { gap: 8.0, h: .Hug, style: card_st, align: .Center }, |mut v| {
+                v.on_click(.ToastDismiss(i))
+                v.col("toast-dot-${i}", ui.Box { style: dot, w: .Fixed(8.0), h: .Fixed(8.0) }, |mut _v| {})
+                v.text("toast-msg-${i}", t.message.clone(), msg_st)
             })
-        }
-        if props > 0u64 {
-            v.row("sb-props", ui.Box { gap: 5.0, h: .Hug, align: .Center, style: item }, |mut v| {
-                v.on_click(.StatusProperties)
-                v.text("sb-pr", "${amethyst.theme.format_count(props)} ${amethyst.theme.plural(props, "property", "properties")}", stats)
-            })
-        }
-        if is_md {
-            v.row("sb-mode", ui.Box { gap: 4.0, h: .Hug, align: .Center, style: item }, |mut v| {
-                v.on_click(.StatusCycleMode)
-                tiny_icon(mut v, "sb-mode-ic", mode_icon, p.muted, 12.0)
-            })
-        }
-        if is_md || (path.len() > 0u64 && path.ends_with(".txt")) {
-            v.text("words", "${amethyst.theme.format_count(words)} ${amethyst.theme.plural(words, "word", "words")}", stats)
-            v.text("chars", "${amethyst.theme.format_count(chars)} ${amethyst.theme.plural(chars, "character", "characters")}", stats)
-        }
-        if s.status.len() > 0u64 {
-            v.text("msg", s.status.clone(), st)
         }
     })
 }
@@ -1585,8 +1604,8 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
             v.col("ren-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("rn-title", "Rename note", title_st)
                 v.field("rn-name", "New name", s.rename_name, fspec, |move x| .SetRenameName(x))
-                if !s.status_ok && s.status.len() > 0u64 {
-                    v.text("rn-err", s.status.clone(), v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
+                if s.dialog_error.len() > 0u64 {
+                    v.text("rn-err", s.dialog_error.clone(), v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
                 }
                 v.row("rn-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
                     action_button(mut v, "rn-go", "Rename", p, true, .ConfirmRename)
@@ -1673,8 +1692,8 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     action_button(mut v, "i-go", "Import", p, true, .ImportSubmit)
                     action_button(mut v, "i-cancel", "Cancel", p, false, .CloseOverlay)
                 })
-                if !s.status_ok && s.status.len() > 0u64 {
-                    v.text("i-err", s.status.clone(), v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
+                if s.dialog_error.len() > 0u64 {
+                    v.text("i-err", s.dialog_error.clone(), v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
                 }
             })
         })
