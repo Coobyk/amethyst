@@ -14,6 +14,89 @@ pub struct Layout {
     pub max_degree: u64
 }
 
+@derive(Eq, Copy)
+pub struct Params {
+    pub center: f32
+    pub repel: f32
+    pub link_force: f32
+    pub link_distance: f32
+}
+
+pub fn default_params() -> Params {
+    Params { center: 0.1, repel: 10.0, link_force: 1.0, link_distance: 250.0 }
+}
+
+pub fn clamp_center(v: f32) -> f32 {
+    if !std.f32.is_finite(v) { return 0.1 }
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+pub fn clamp_repel(v: f32) -> f32 {
+    if !std.f32.is_finite(v) { return 10.0 }
+    if v < 0.0 { 0.0 } else if v > 20.0 { 20.0 } else { v }
+}
+
+pub fn clamp_link_force(v: f32) -> f32 {
+    if !std.f32.is_finite(v) { return 1.0 }
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+
+pub fn clamp_link_distance(v: f32) -> f32 {
+    if !std.f32.is_finite(v) { return 250.0 }
+    if v < 30.0 { 30.0 } else if v > 500.0 { 500.0 } else { v }
+}
+
+pub const GROUP_PALETTE: [str; 7] = ["#e05252", "#e59a3a", "#e5c542", "#5fbf6a", "#49a6e0", "#a173e6", "#e06aae"]
+
+pub fn palette_color(ix: u64) -> str {
+    GROUP_PALETTE[ix % 7u64].clone()
+}
+
+fn hex_nibble(b: u8) -> u32 {
+    if b >= 48u8 && b <= 57u8 { (b - 48u8).to_u32() }
+    else if b >= 65u8 && b <= 70u8 { (b - 55u8).to_u32() }
+    else if b >= 97u8 && b <= 102u8 { (b - 87u8).to_u32() }
+    else { 0u32 }
+}
+
+/// Parses `#RRGGBB` (or `RRGGBB`) into a packed `0xRRGGBB` colour, or `0` when malformed.
+pub fn hex_rgb(hex: str) -> u32 {
+    let s = hex.trim().clone()
+    let b: [u8] = s
+    let off = if b.len == 7u64 && b[0] == 35u8 { 1u64 } else if b.len == 6u64 { 0u64 } else { return 0u32 }
+    let r = (hex_nibble(b[off]) << 4u32) | hex_nibble(b[off + 1u64])
+    let g = (hex_nibble(b[off + 2u64]) << 4u32) | hex_nibble(b[off + 3u64])
+    let bl = (hex_nibble(b[off + 4u64]) << 4u32) | hex_nibble(b[off + 5u64])
+    (r << 16u32) | (g << 8u32) | bl
+}
+
+/// First matching colour group wins. An empty query never matches.
+pub fn group_color_for(groups: Vec<(str, str)>, path: str) -> Option<str> {
+    let base = amethyst.util.basename(path.clone())
+    let name = amethyst.util.stem(path.clone())
+    for g in groups {
+        let q = g.0.trim().clone()
+        if q.len() == 0u64 { continue }
+        if amethyst.util.contains_ci(base.clone(), q.clone())
+            || amethyst.util.contains_ci(name.clone(), q.clone())
+            || amethyst.util.contains_ci(path.clone(), q.clone()) {
+            return .Some(g.1.clone())
+        }
+    }
+    .None
+}
+
+/// Packed `0xRRGGBB` colour for a node, if any group matches it.
+pub fn group_rgb(groups: Vec<(str, str)>, path: str) -> Option<u32> {
+    match group_color_for(groups, path) {
+        .Some(hex) => {
+            let rgb = hex_rgb(hex)
+            if rgb == 0u32 { .None } else { .Some(rgb) }
+        },
+        .None => .None
+    }
+}
+
 pub fn empty() -> Layout {
     Layout { nodes: [], edges: [], max_degree: 0u64 }
 }
@@ -34,6 +117,10 @@ fn unit(seed: u64) -> f32 {
 }
 
 pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f32) -> Layout {
+    build_with(paths, links, w, h, default_params())
+}
+
+pub fn build_with(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f32, params: Params) -> Layout {
     let n = paths.len()
     if n == 0u64 { return empty() }
     let index_of = Map.new<str, u64>()
@@ -74,6 +161,10 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
     if n > 1u64 {
         let area = w * h
         let k = std.f32.sqrt(area / n.to_f32())
+        let center_k = clamp_center(params.center) * 0.35
+        let repel_k = clamp_repel(params.repel) / 10.0
+        let link_f = clamp_link_force(params.link_force)
+        let link_k = k * (clamp_link_distance(params.link_distance) / 250.0)
         let iterations = if n > 250u64 { 70u64 } else if n > 100u64 { 110u64 } else { 160u64 }
         let temp0 = w * 0.09
         let it = 0u64
@@ -88,7 +179,7 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
                     let dist2 = dx * dx + dy * dy
                     let d2 = if dist2 < 1.0 { 1.0 } else { dist2 }
                     let dist = std.f32.sqrt(d2)
-                    let force = k * k / d2
+                    let force = k * k / d2 * repel_k
                     let fx = dx * force
                     let fy = dy * force
                     dxs[i] += fx
@@ -103,17 +194,17 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
                 let dist2 = dx * dx + dy * dy
                 let d2 = if dist2 < 1.0 { 1.0 } else { dist2 }
                 let dist = std.f32.sqrt(d2)
-                let force = dist2 / k
-                let fx = dx / dist * force * 0.6
-                let fy = dy / dist * force * 0.6
+                let force = dist2 / link_k
+                let fx = dx / dist * force * 0.6 * link_f
+                let fy = dy / dist * force * 0.6 * link_f
                 dxs[pr.0] -= fx
                 dys[pr.0] -= fy
                 dxs[pr.1] += fx
                 dys[pr.1] += fy
             }
             for i in 0..n {
-                dxs[i] += (w * 0.5 - xs[i]) * 0.035
-                dys[i] += (h * 0.5 - ys[i]) * 0.035
+                dxs[i] += (w * 0.5 - xs[i]) * center_k
+                dys[i] += (h * 0.5 - ys[i]) * center_k
             }
             let temp = temp0 * (1.0 - it.to_f32() / iterations.to_f32())
             for i in 0..n {

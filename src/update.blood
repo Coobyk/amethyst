@@ -2530,6 +2530,66 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .GraphToggleArrows => { s.graph_arrows = !s.graph_arrows },
         .GraphZoomFit => { s.graph_zoom = 1.0 },
         .GraphToggleFilters => { s.graph_filters_open = !s.graph_filters_open },
+        .GraphReset => {
+            let d = amethyst.graph.default_params()
+            s.graph_center = d.center
+            s.graph_repel = d.repel
+            s.graph_link_force = d.link_force
+            s.graph_link_distance = d.link_distance
+            s.graph_node_size = 1.0
+            s.graph_link_thickness = 1.0
+            s.graph_zoom = 1.0
+            rebuild_graph(mut s)
+        },
+        .GraphSetCenter(v) => {
+            s.graph_center = amethyst.graph.clamp_center(v)
+            rebuild_graph(mut s)
+        },
+        .GraphSetRepel(v) => {
+            s.graph_repel = amethyst.graph.clamp_repel(v)
+            rebuild_graph(mut s)
+        },
+        .GraphSetLinkForce(v) => {
+            s.graph_link_force = amethyst.graph.clamp_link_force(v)
+            rebuild_graph(mut s)
+        },
+        .GraphSetLinkDistance(v) => {
+            s.graph_link_distance = amethyst.graph.clamp_link_distance(v)
+            rebuild_graph(mut s)
+        },
+        .GraphGroupAdd => {
+            let ix = s.graph_groups.len()
+            s.graph_groups.push(("".clone(), amethyst.graph.palette_color(ix)))
+        },
+        .GraphGroupRemove(ix) => {
+            if ix < s.graph_groups.len() {
+                let next: Vec<(str, str)> = []
+                for i in 0..s.graph_groups.len() {
+                    if i != ix { next.push(s.graph_groups[i].clone()) }
+                }
+                s.graph_groups = next
+            }
+        },
+        .GraphGroupSetQuery(ix, q) => {
+            if ix < s.graph_groups.len() {
+                let next: Vec<(str, str)> = []
+                for i in 0..s.graph_groups.len() {
+                    if i == ix { next.push((q.clone(), s.graph_groups[i].1.clone())) }
+                    else { next.push(s.graph_groups[i].clone()) }
+                }
+                s.graph_groups = next
+            }
+        },
+        .GraphGroupSetColor(ix, c) => {
+            if ix < s.graph_groups.len() {
+                let next: Vec<(str, str)> = []
+                for i in 0..s.graph_groups.len() {
+                    if i == ix { next.push((s.graph_groups[i].0.clone(), c.clone())) }
+                    else { next.push(s.graph_groups[i].clone()) }
+                }
+                s.graph_groups = next
+            }
+        },
         .PaletteTogglePin(cmd) => {
             let found = false
             let kept: Vec<str> = []

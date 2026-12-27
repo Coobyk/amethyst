@@ -69,3 +69,65 @@ test "graph layout settles inside the viewport with padding" {
         assert q.1 >= 50.0 && q.1 <= 550.0
     }
 }
+
+fn force_positions(center: f32, repel: f32, link_force: f32, link_distance: f32) -> amethyst.graph.Layout {
+    let paths: Vec<str> = []
+    for i in 0..10u64 { paths.push("note${i}.md".clone()) }
+    let edges: Vec<amethyst.index.GraphEdge> = []
+    edges.push(amethyst.index.GraphEdge { from: "note0.md".clone(), to: "note1.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "note1.md".clone(), to: "note2.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "note2.md".clone(), to: "note3.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "note3.md".clone(), to: "note4.md".clone() })
+    amethyst.graph.build_with(paths, edges, 1000.0, 620.0, amethyst.graph.Params { center, repel, link_force, link_distance })
+}
+
+fn layouts_differ(a: amethyst.graph.Layout, b: amethyst.graph.Layout) -> bool {
+    if a.nodes.len() != b.nodes.len() { return true }
+    for i in 0..a.nodes.len() {
+        if std.f32.abs(a.nodes[i].x - b.nodes[i].x) > 0.0001 || std.f32.abs(a.nodes[i].y - b.nodes[i].y) > 0.0001 { return true }
+    }
+    false
+}
+
+test "graph force parameters change the simulation" {
+    let base = force_positions(0.1, 10.0, 1.0, 250.0)
+    let centered = force_positions(1.0, 10.0, 1.0, 250.0)
+    let repelled = force_positions(0.1, 20.0, 1.0, 250.0)
+    let linked = force_positions(0.1, 10.0, 0.1, 250.0)
+    let far = force_positions(0.1, 10.0, 1.0, 500.0)
+    assert layouts_differ(base.clone(), centered.clone())
+    assert layouts_differ(base.clone(), repelled.clone())
+    assert layouts_differ(base.clone(), linked.clone())
+    assert layouts_differ(base.clone(), far.clone())
+    for nd in base.nodes {
+        assert nd.x >= 0.0 && nd.x <= 1.0
+        assert nd.y >= 0.0 && nd.y <= 1.0
+    }
+}
+
+test "graph force clamps keep values in range" {
+    assert amethyst.graph.clamp_center(-1.0) == 0.0
+    assert amethyst.graph.clamp_center(2.0) == 1.0
+    assert amethyst.graph.clamp_repel(-3.0) == 0.0
+    assert amethyst.graph.clamp_repel(99.0) == 20.0
+    assert amethyst.graph.clamp_link_force(-0.5) == 0.0
+    assert amethyst.graph.clamp_link_force(4.0) == 1.0
+    assert amethyst.graph.clamp_link_distance(0.0) == 30.0
+    assert amethyst.graph.clamp_link_distance(900.0) == 500.0
+}
+
+test "graph colour groups match names and paths case-insensitively" {
+    let groups: Vec<(str, str)> = []
+    groups.push(("".clone(), "#e05252".clone()))
+    groups.push(("ALPHA".clone(), "#5fbf6a".clone()))
+    groups.push(("notes/".clone(), "#49a6e0".clone()))
+    assert amethyst.graph.group_rgb(groups.clone(), "Alpha.md") == .Some(0x5fbf6a)
+    assert amethyst.graph.group_rgb(groups.clone(), "Notes/Other.md") == .Some(0x49a6e0)
+    assert amethyst.graph.group_rgb(groups.clone(), "notes/alpha.md") == .Some(0x5fbf6a)
+    assert amethyst.graph.group_rgb(groups.clone(), "Root.md") is .None
+    assert amethyst.graph.hex_rgb("#5fbf6a") == 0x5fbf6au32
+    assert amethyst.graph.hex_rgb("5fbf6a") == 0x5fbf6au32
+    assert amethyst.graph.hex_rgb("bogus") == 0u32
+    assert amethyst.graph.palette_color(0u64) == "#e05252"
+    assert amethyst.graph.palette_color(7u64) == "#e05252"
+}

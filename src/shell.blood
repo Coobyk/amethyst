@@ -593,6 +593,11 @@ fn graph_event(e: ui.InputEvent, positions: Vec<(f32, f32)>, nodes: Vec<amethyst
     }
 }
 
+fn fmt_slider(v: f32) -> str {
+    let r = std.f32.round(v * 100.0) / 100.0
+    "${r}"
+}
+
 fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
     let layout = s.graph
     let vp = v.vp()
@@ -660,7 +665,11 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                     }
                     let ring_ink = if is_cur || is_hov { ui.Color.with_alpha(p.accent, 0.95) } else if dim { ui.Color.with_alpha(p.muted, 0.3) } else { ui.Color.with_alpha(p.muted, 0.75) }
                     c.arc(center, rad + 1.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 1.2, ink: ring_ink })
-                    let fill = if is_cur || is_hov { p.accent } else if dim { ui.Color.with_alpha(p.muted, 0.35) } else { p.muted }
+                    let base_fill = match amethyst.graph.group_rgb(s.graph_groups.clone(), nd.path.clone()) {
+                        .Some(rgb) => ui.Color.from_rgb(rgb, 1.0),
+                        .None => p.muted
+                    }
+                    let fill = if is_cur || is_hov { p.accent } else if dim { ui.Color.with_alpha(p.muted, 0.35) } else { base_fill }
                     let inner = rad - 0.2
                     if inner > 0.1 { c.arc(center, inner, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: inner * 2.0, ink: fill }) }
                 }
@@ -685,12 +694,16 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
             }
             if s.graph_filters_open {
                 let panel = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), radius: amethyst.theme.RADIUS_M, pad: ui.Insets.all(10.0), shadow_blur: 12.0, shadow_dy: 2.0, shadow_alpha: 0.24 })
+                let theme = if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+                let sec_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.SEMIBOLD) })
+                let fst = v.style(ui.Style { bg: .Some(p.surface), radius: 4.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(5.0, 2.0) })
+                let fspec = ui.FieldSpec { w: .Fixed(88.0), h: .Fixed(24.0), style: fst, font: .Some(ui.Font.sized(11.5, amethyst.fonts.REGULAR)) }
                 v.row("g-panel-wrap", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .End, pad: ui.Insets.all(10.0) }, |mut v| {
-                    v.col("g-panel", ui.Box { w: .Fixed(230.0), style: panel, gap: 4.0, h: .Hug }, |mut v| {
+                    v.col("g-panel", ui.Box { w: .Fixed(250.0), style: panel, gap: 5.0, h: .Hug }, |mut v| {
                         v.row("gp-f-h", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
-                            v.text("gp-f-t", "Filters", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.SEMIBOLD) }))
+                            v.text("gp-f-t", "Filters", sec_st)
                             v.spacer("g", .Fill, .Fixed(1.0))
-                            action_button(mut v, "gp-reset", "Reset", p, false, .GraphZoomFit)
+                            action_button(mut v, "gp-reset", "Reset", p, false, .GraphReset)
                         })
                         v.row("gp-tags-row", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }, |mut v| {
                             v.on_click(.GraphToggleTags)
@@ -704,16 +717,55 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                             v.on_click(.GraphToggleOrphans)
                             v.text("gp-orphan", if s.graph_orphans { "☑ Orphans" } else { "☐ Orphans" }, hdr)
                         })
-                        v.row("gp-groups-row", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }, |mut v| {
+                        v.row("gp-arrows-row", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }, |mut v| {
                             v.on_click(.GraphToggleArrows)
                             v.text("gp-arrows", if s.graph_arrows { "☑ Arrows" } else { "☐ Arrows" }, hdr)
                         })
-                        v.text("gp-display-h", "Display", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.SEMIBOLD) }))
+                        v.text("gp-display-h", "Display", sec_st)
                         v.text("gp-node-size", "Node size ${s.graph_node_size}", hdr)
                         v.text("gp-link-thick", "Link thickness ${s.graph_link_thickness}", hdr)
-                        v.text("gp-forces-h", "Forces", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.SEMIBOLD) }))
-                        v.text("gp-forces-v", "Center ${s.graph_center} · Repel ${s.graph_repel}", hdr)
-                        v.text("gp-forces-l", "Link force ${s.graph_link_force} · Distance ${s.graph_link_distance}", hdr)
+                        v.row("gp-groups-h", ui.Box { gap: 4.0, h: .Fixed(24.0), align: .Center }, |mut v| {
+                            v.text("gp-groups-t", "Groups", sec_st)
+                            v.spacer("g", .Fill, .Fixed(1.0))
+                            icon_button(mut v, "gp-add", "plus", p, false, 20.0, .GraphGroupAdd)
+                        })
+                        if s.graph_groups.len() == 0u64 {
+                            v.text("gp-groups-empty", "Add a group to colour matching notes.", hdr)
+                        }
+                        for gi in 0..s.graph_groups.len() {
+                            let gq = s.graph_groups[gi].0.clone()
+                            let gc = s.graph_groups[gi].1.clone()
+                            v.row("gp-group${gi}", ui.Box { gap: 3.0, h: .Hug, align: .Center }, |mut v| {
+                                v.field("gp-gq${gi}", "Group query", gq.clone(), fspec, |move x| .GraphGroupSetQuery(gi, x))
+                                for pi in 0..amethyst.graph.GROUP_PALETTE.len() {
+                                    let hex = amethyst.graph.GROUP_PALETTE[pi].clone()
+                                    let selected = hex == gc
+                                    let sw = v.style(ui.Style {
+                                        bg: .Some(ui.Color.from_rgb(amethyst.graph.hex_rgb(hex.clone()), 1.0))
+                                        radius: 4.0
+                                        border_w: if selected { 1.5 } else { 0.0 }
+                                        border: .Some(if selected { p.text } else { ui.Color.clear() })
+                                        pad: ui.Insets.zero()
+                                    })
+                                    v.col("gsw${pi}", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: sw }, |mut _v| {})
+                                    v.on_click(.GraphGroupSetColor(gi, hex.clone()))
+                                }
+                                let del_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 4.0 })
+                                v.row("gp-gdel${gi}", ui.Box { w: .Fixed(18.0), h: .Fixed(20.0), style: del_st, align: .Center, justify: .Center }, |mut v| {
+                                    v.on_click(.GraphGroupRemove(gi))
+                                    tiny_icon(mut v, "i", "x", p.muted, 10.0)
+                                })
+                            })
+                        }
+                        v.text("gp-forces-h", "Forces", sec_st)
+                        v.text("gp-center-v", "Center ${fmt_slider(s.graph_center)}", hdr)
+                        ui.kit.slider(mut v, "gp-center", "Center force", s.graph_center, ui.kit.SliderSpec { min: 0.0, max: 1.0, step: 0.05, width: 228.0 }, theme, { x => .GraphSetCenter(x) })
+                        v.text("gp-repel-v", "Repel ${fmt_slider(s.graph_repel)}", hdr)
+                        ui.kit.slider(mut v, "gp-repel", "Repel force", s.graph_repel, ui.kit.SliderSpec { min: 0.0, max: 20.0, step: 0.5, width: 228.0 }, theme, { x => .GraphSetRepel(x) })
+                        v.text("gp-link-force-v", "Link force ${fmt_slider(s.graph_link_force)}", hdr)
+                        ui.kit.slider(mut v, "gp-link-force", "Link force", s.graph_link_force, ui.kit.SliderSpec { min: 0.0, max: 1.0, step: 0.05, width: 228.0 }, theme, { x => .GraphSetLinkForce(x) })
+                        v.text("gp-link-distance-v", "Link distance ${fmt_slider(s.graph_link_distance)}", hdr)
+                        ui.kit.slider(mut v, "gp-link-distance", "Link distance", s.graph_link_distance, ui.kit.SliderSpec { min: 30.0, max: 500.0, step: 10.0, width: 228.0 }, theme, { x => .GraphSetLinkDistance(x) })
                     })
                 })
             }

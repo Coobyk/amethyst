@@ -168,6 +168,15 @@ pub enum Msg {
     SwitcherCreate
     OverlayTyping(ui.KeyIn, ui.Mods)
     GraphToggleFilters
+    GraphReset
+    GraphSetCenter(f32)
+    GraphSetRepel(f32)
+    GraphSetLinkForce(f32)
+    GraphSetLinkDistance(f32)
+    GraphGroupAdd
+    GraphGroupRemove(u64)
+    GraphGroupSetQuery(u64, str)
+    GraphGroupSetColor(u64, str)
     OpenHeading(u64)
     MenuOpen(amethyst.menu.MenuTarget)
     MenuClose
@@ -524,8 +533,7 @@ pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, st
     }
     s.index = amethyst.index.build(s.files, s.contents)
     s.index_dirty = false
-    s.graph = amethyst.graph.build(s.files, s.index.edges, 1000.0, 620.0)
-    s.graph_hover = u64.MAX
+    rebuild_graph(mut s)
     scan_all_thumbs(mut s)
     s.bookmarks = amethyst.features.load_bookmarks(s.vault)
     s.workspaces = amethyst.features.load_workspaces()
@@ -544,8 +552,19 @@ pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, st
 
 pub fn rebuild_index(mut s: App) {
     s.index = amethyst.index.build(s.files, s.contents)
-    s.graph = amethyst.graph.build(s.files, s.index.edges, 1000.0, 620.0)
+    rebuild_graph(mut s)
     s.index_dirty = false
+}
+
+pub fn rebuild_graph(mut s: App) {
+    let params = amethyst.graph.Params {
+        center: s.graph_center
+        repel: s.graph_repel
+        link_force: s.graph_link_force
+        link_distance: s.graph_link_distance
+    }
+    s.graph = amethyst.graph.build_with(s.files, s.index.edges, 1000.0, 620.0, params)
+    s.graph_hover = u64.MAX
 }
 
 pub fn active_pane(s: App) -> u64 {

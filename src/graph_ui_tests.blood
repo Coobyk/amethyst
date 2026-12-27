@@ -1,0 +1,82 @@
+namespace amethyst.graph_ui_tests
+
+fn graph_differs(a: amethyst.graph.Layout, b: amethyst.graph.Layout) -> bool {
+    if a.nodes.len() != b.nodes.len() { return true }
+    for i in 0..a.nodes.len() {
+        if std.f32.abs(a.nodes[i].x - b.nodes[i].x) > 0.0001 || std.f32.abs(a.nodes[i].y - b.nodes[i].y) > 0.0001 { return true }
+    }
+    false
+}
+
+test "graph force messages update app state and simulation" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-graph-forces")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "[[B]] and [[C]]\n")
+        let _ = amethyst.vault.write(root, "B.md", "[[C]]\n")
+        let _ = amethyst.vault.write(root, "C.md", "nothing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetView(.Graph), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let before = app.graph.clone()
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetRepel(20.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_repel == 20.0
+        assert graph_differs(before, app.graph)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetRepel(999.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_repel == 20.0
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetCenter(0.9), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_center == 0.9
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetLinkForce(0.05), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_link_force == 0.05
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetLinkDistance(500.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_link_distance == 500.0
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphReset, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_center == 0.1
+        assert app.graph_repel == 10.0
+        assert app.graph_link_force == 1.0
+        assert app.graph_link_distance == 250.0
+    }
+}
+
+test "graph panel renders force sliders and colour groups" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-graph-panel")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "[[Beta]]\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "nothing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.graph_filters_open = true
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetView(.Graph), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphGroupAdd, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_groups.len() == 1u64
+        assert app.graph_groups[0u64].1 == "#e05252"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphGroupSetQuery(0u64, "alpha".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphGroupSetColor(0u64, "#5fbf6a".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let panel = ui.key("root").child("body").child("center").child("pane").child("graph").child("graph-area").child("g-panel-wrap").child("g-panel")
+        assert w.slab.shown.find(panel.child("gp-center")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-repel")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-link-force")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-link-distance")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-groups-h").child("gp-groups-t")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-groups-h").child("gp-add")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-group0")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-group0").child("gp-gq0")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-group0").child("gp-gdel0")) is .Some(_)
+        assert app.graph_groups[0u64].0 == "alpha"
+        assert app.graph_groups[0u64].1 == "#5fbf6a"
+        assert amethyst.graph.group_rgb(app.graph_groups.clone(), "Alpha.md") == .Some(0x5fbf6a)
+        assert amethyst.graph.group_rgb(app.graph_groups.clone(), "Beta.md") is .None
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphGroupRemove(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_groups.len() == 0u64
+    }
+}
