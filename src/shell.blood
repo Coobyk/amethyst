@@ -1348,6 +1348,28 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
     let fit_w = if width > 760.0 { 560.0 } else if width > 200.0 { width - 80.0 } else { 200.0 }
+    if s.overlay is .Lightbox {
+        let vp = v.vp()
+        let lb_title = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.MEDIUM) })
+        let avail_w = if vp.w > 140.0 { vp.w - 140.0 } else { 140.0 }
+        let avail_h = if vp.h > 200.0 { vp.h - 200.0 } else { 120.0 }
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("lightbox-card", ui.Box { gap: 8.0, align: .Center, justify: .Center }, |mut v| {
+                v.on_click(.CloseOverlay)
+                if s.thumbs.lookup(s.lightbox_path.clone()) is .Some(th) {
+                    let (dw, dh) = amethyst.fit_image_size(th.orig_w, th.orig_h, avail_w, avail_h)
+                    v.col("lightbox-img", ui.Box { gap: 0.0, w: .Fixed(dw), h: .Fixed(dh) }, |mut v| {
+                        amethyst.draw_thumb_grid(mut v, th.clone(), dw, dh, "lb-r")
+                    })
+                } else {
+                    v.text("lb-missing", "Image not available", hint_st)
+                }
+                v.text("lb-title", s.lightbox_title.clone(), lb_title)
+                v.text("lb-hint", "Click or press Esc to close", hint_st)
+            })
+        })
+        return
+    }
     if s.overlay is .CanvasText {
         let editing_edge = s.canvas_edit_edge != u64.MAX
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {

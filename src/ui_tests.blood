@@ -1555,3 +1555,136 @@ test "pointer clicks on tab chrome switch tabs and close the active tab" {
         assert amethyst.current_tab(app) == .Some("Beta.md")
     }
 }
+
+test "inline image embeds render parsed sizes and missing fallback" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-embed-img")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "# Note\n\n![[pic.png|120]]\n\n![[pic.png|90x60]]\n\n![alt|80](pic.png)\n\n![[gone.png|100]]\n")
+        let _ = try { std.sys.Fs.copy_file("screenshots/dark_graph.png", "${root}/pic.png")?; true } catch { std.sys.IoError { .. } => false }
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        assert amethyst.embed_image_size(1440.0, 900.0, 120u64, 0u64, 640.0) == (120.0, 75.0)
+        assert amethyst.embed_image_size(1440.0, 900.0, 90u64, 60u64, 640.0) == (90.0, 60.0)
+        assert amethyst.embed_image_size(1440.0, 900.0, 0u64, 0u64, 640.0) == (640.0, 400.0)
+        app.mode = .Preview
+        let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let ix1 = w.slab.shown.find(input.child("b1").child("imgwrap")) ?? u64.MAX
+        assert ix1 != u64.MAX
+        let r1 = w.slab.shown.presented[ix1]
+        assert r1.w > 119.0 && r1.w < 121.0
+        assert r1.h > 74.0 && r1.h < 76.0
+        let ix2 = w.slab.shown.find(input.child("b2").child("imgwrap")) ?? u64.MAX
+        assert ix2 != u64.MAX
+        let r2 = w.slab.shown.presented[ix2]
+        assert r2.w > 89.0 && r2.w < 91.0
+        assert r2.h > 59.0 && r2.h < 61.0
+        let ix3 = w.slab.shown.find(input.child("b3").child("imgwrap")) ?? u64.MAX
+        assert ix3 != u64.MAX
+        let r3 = w.slab.shown.presented[ix3]
+        assert r3.w > 79.0 && r3.w < 81.0
+        assert r3.h > 49.0 && r3.h < 51.0
+        assert w.slab.shown.find(input.child("b4").child("imgwrap")) is .None
+        assert w.slab.shown.find(input.child("b4").child("missing")) is .Some(_)
+
+        // Live Preview renders the embed once the caret is on another line.
+        app.mode = .Source
+        let w2 = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
+        let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let ed = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+        let live_ix = w2.slab.shown.find(ed.index(2u64).child("embed-live").child("imgwrap")) ?? u64.MAX
+        assert live_ix != u64.MAX
+        let lr = w2.slab.shown.presented[live_ix]
+        assert lr.w > 119.0 && lr.w < 121.0
+    }
+}
+
+test "clicking an inline image opens and closes the lightbox" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-lightbox")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "![[pic.png|160]]\n")
+        let _ = try { std.sys.Fs.copy_file("screenshots/dark_graph.png", "${root}/pic.png")?; true } catch { std.sys.IoError { .. } => false }
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.mode = .Preview
+        let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let img = input.child("b0").child("imgwrap")
+        let iid = w.slab.shown.find(img) ?? u64.MAX
+        assert iid != u64.MAX
+        let r = w.slab.shown.presented[iid]
+        w.input_with(mut app, .Down { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Lightbox
+        assert app.lightbox_path == "pic.png"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let overlay = ui.key("root").child("body").child("center").child("overlay")
+        let card = overlay.child("lightbox-card")
+        assert w.slab.shown.find(card) is .Some(_)
+        assert w.slab.shown.find(card.child("lightbox-img")) is .Some(_)
+        assert w.slab.shown.find(card.child("lb-title")) is .Some(_)
+        w.input_with(mut app, .Key { key: .Escape, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        // Reopen and close with a click on the lightbox.
+        let iid2 = w.slab.shown.find(img) ?? u64.MAX
+        assert iid2 != u64.MAX
+        let r2 = w.slab.shown.presented[iid2]
+        w.input_with(mut app, .Down { x: r2.x + r2.w * 0.5, y: r2.y + r2.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: r2.x + r2.w * 0.5, y: r2.y + r2.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Lightbox
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let card2 = overlay.child("lightbox-card")
+        w.input_with(mut app, .Activate { id: card2 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+    }
+}
+
+test "audio and PDF embeds render player controls and open attachment tab" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-embed-media")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "![[clip.mp3]]\n\n![[doc.pdf]]\n\n![[movie.mp4]]\n")
+        let _ = amethyst.vault.write(root, "clip.mp3", "")
+        let _ = amethyst.vault.write(root, "doc.pdf", "%PDF-1.4")
+        let _ = amethyst.vault.write(root, "movie.mp4", "")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.mode = .Preview
+        app.audio_playing = "clip.mp3"
+        app.audio_elapsed = 30u64
+        app.audio_duration = 120u64
+        let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let audio = input.child("b0").child("embed-audio")
+        assert w.slab.shown.find(audio) is .Some(_)
+        assert w.slab.shown.find(audio.child("audio-head").child("audio-meta").child("audio-time")) is .Some(_)
+        assert w.slab.shown.find(audio.child("audio-seek")) is .Some(_)
+        assert w.slab.shown.find(audio.child("audio-seek").child("audio-track").child("audio-fill")) is .Some(_)
+        assert w.slab.shown.find(audio.child("audio-actions").child("audio-stop")) is .Some(_)
+        let pdf = input.child("b1").child("embed-card")
+        assert w.slab.shown.find(pdf) is .Some(_)
+        assert w.slab.shown.find(pdf.child("embed-head").child("embed-meta").child("embed-kind")) is .Some(_)
+        let pdf_open_id = pdf.child("embed-head").child("embed-open")
+        assert w.slab.shown.find(pdf_open_id) is .Some(_)
+        let video = input.child("b2").child("embed-card")
+        assert w.slab.shown.find(video) is .Some(_)
+        assert w.slab.shown.find(video.child("embed-head").child("embed-open")) is .Some(_)
+        w.input_with(mut app, .Activate { id: pdf_open_id }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("doc.pdf")
+        let pi = app.panes[0u64].active
+        assert app.panes[0u64].tabs[pi].view is .Attachment
+    }
+}

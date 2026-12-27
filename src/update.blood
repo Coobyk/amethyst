@@ -1576,6 +1576,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .CloseOverlay => {
             s.overlay = .None
+            s.lightbox_path = ""
+            s.lightbox_title = ""
             s.query = ""
             s.results = []
             s.result_lines = []
@@ -1642,6 +1644,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 let ok = amethyst.audio.play(abs)
                 if ok {
                     s.audio_playing = rel.clone()
+                    s.audio_elapsed = 0u64
+                    s.audio_duration = 0u64
                     s.status = "Playing ${amethyst.util.basename(rel.clone())}"
                     s.status_ok = true
                 } else {
@@ -1654,8 +1658,17 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .StopAudio => {
             let _ = amethyst.audio.stop()
             s.audio_playing = ""
+            s.audio_elapsed = 0u64
             s.status = "Stopped audio"
             s.status_ok = true
+        },
+        .OpenLightbox(path) => {
+            let rel = path.trim().clone()
+            if rel.len() > 0u64 {
+                s.lightbox_path = rel.clone()
+                s.lightbox_title = amethyst.util.basename(rel)
+                s.overlay = .Lightbox
+            }
         },
         .OpenAttachment(path) => {
             let rel = path.trim().clone()

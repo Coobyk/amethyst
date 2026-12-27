@@ -3,6 +3,8 @@ namespace amethyst.thumb
 pub struct Thumb {
     pub w: u64
     pub h: u64
+    pub orig_w: u64
+    pub orig_h: u64
     pub cells: Vec<u32>
 }
 
@@ -58,7 +60,7 @@ pub fn load(path: str) -> Option<Thumb> needs { std.sys.Fs } {
             }
         }
     }
-    .Some(Thumb { w: cols, h: rh, cells })
+    .Some(Thumb { w: cols, h: rh, orig_w: width, orig_h: height, cells })
 }
 
 pub fn cell_color(cell: u32) -> ui.Color {
