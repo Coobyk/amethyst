@@ -76,7 +76,7 @@ pub fn items(t: MenuTarget) -> Vec<MenuItem> {
         if t.path.len() > 0u64 {
             out.push(item("Open", "", amethyst.Msg.OpenPath(t.path.clone())))
             out.push(item("Open in new tab", "", amethyst.Msg.OpenPathNewTab(t.path.clone())))
-            out.push(item("Rename", "F2", amethyst.Msg.RenamePath(t.path.clone())))
+            out.push(item("Rename", "F2", amethyst.Msg.ExplorerRename(t.path.clone())))
             out.push(danger_item("Delete", amethyst.Msg.DeletePath(t.path.clone())))
         }
     } else if t.kind is .Tab {
