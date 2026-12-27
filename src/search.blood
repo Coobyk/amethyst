@@ -30,107 +30,840 @@ fn token_score(query: str, text: str) -> u64 {
     score
 }
 
-fn parse_lower(s: str) -> str {
-    amethyst.util.lower(s)
+// ---------------------------------------------------------------------------
+// Query syntax
+//
+//   word            bare content term
+//   "exact phrase"  quoted literal phrase
+//   /regex/         regular expression (small built-in matcher)
+//   -term           exclusion
+//   a OR b          either side (uppercase OR only)
+//   ( ... )         grouping
+//   line:(a b)      both terms on the same line
+//   block:(a b)     both terms within one paragraph
+//   section:(a b)   both terms within one heading section
+//   [prop] / [prop: value]  frontmatter property queries
+//   path: file: content: tag: task:  existing operators
+// ---------------------------------------------------------------------------
+
+pub enum Tok {
+    LParen
+    RParen
+    Or
+    Not
+    Prefix(str)
+    Word(str)
+    Phrase(str)
+    Regex(str)
+    Prop(str, str)
 }
 
-/// Match a token against a line/full text with simple search operators.
-/// Returns 0 for no match, >0 for a match score; negative tokens handled outside.
-fn token_match(token: str, path: str, title: str, content: str) -> u64 {
-    let t = token.trim()
-    if t.len() == 0u64 { return 1u64 }
-    if t.starts_with("path:") {
-        let v = t[5u64..].trim()
-        if v.len() == 0u64 { return 1u64 }
-        return if amethyst.util.contains_ci(path, v.clone()) { 30u64 } else { 0u64 }
+pub enum Node {
+    Nothing
+    All(Vec<Node>)
+    Any(Vec<Node>)
+    Not(Vec<Node>)
+    Text(str)
+    Phrase(str)
+    Regex(str)
+    Path(str)
+    File(str)
+    Content(str)
+    Tag(str)
+    Task(str)
+    Prop(str, str)
+    Line(Vec<Node>)
+    Block(Vec<Node>)
+    Section(Vec<Node>)
+}
+
+struct Parser {
+    toks: Vec<Tok>
+    i: u64
+}
+
+fn is_qspace(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+fn is_operator(name: str) -> bool {
+    if name == "path" || name == "file" || name == "content" || name == "tag" || name == "task" { return true }
+    if name == "line" || name == "block" || name == "section" { return true }
+    false
+}
+
+fn find_byte(s: str, target: u8) -> u64 {
+    let i = 0u64
+    while i < s.len() {
+        if s.byte(i) == target { return i }
+        i += 1u64
     }
-    if t.starts_with("file:") {
-        let v = t[5u64..].trim()
-        if v.len() == 0u64 { return 1u64 }
-        return if amethyst.util.contains_ci(title, v.clone()) { 30u64 } else { 0u64 }
+    s.len()
+}
+
+/// Read a delimited run starting at `start` (which holds the opening
+/// delimiter) and return the unescaped content plus the index past the close.
+fn read_delimited(q: str, start: u64, close: u8) -> (str, u64) {
+    let n = q.len()
+    let out = ""
+    let seg = start + 1u64
+    let i = start + 1u64
+    let closed = false
+    while i < n {
+        let c = q.byte(i)
+        if c == 92u8 && i + 1u64 < n {
+            out.push(q[seg..i].clone())
+            let nb = q.floor_char_boundary(i + 2u64)
+            out.push(q[i + 1u64..nb].clone())
+            i = nb
+            seg = i
+            continue
+        }
+        if c == close {
+            out.push(q[seg..i].clone())
+            i += 1u64
+            closed = true
+            break
+        }
+        i += 1u64
     }
-    if t.starts_with("content:") {
-        let v = t[8u64..].trim()
-        if v.len() == 0u64 { return 1u64 }
-        return if amethyst.util.contains_ci(content, v.clone()) { 20u64 } else { 0u64 }
+    if !closed {
+        return (q[start + 1u64..n].clone(), n)
     }
-    if t.starts_with("tag:") {
-        let v = t[4u64..].trim()
-        let clean = if v.starts_with("#") { v[1u64..].clone() } else { v.clone() }
-        if clean.len() == 0u64 { return 1u64 }
-        let needle = "#${clean}"
-        return if amethyst.util.contains_ci(content, needle) { 25u64 } else { 0u64 }
-    }
-    if t.starts_with("task:") {
-        let v = t[5u64..].trim()
-        let want_done = amethyst.util.eq_ci(v.clone(), "done")
-        for line in content.lines() {
-            let l = line.trim()
-            if l.starts_with("- [") {
-                let done = l.starts_with("- [x]") || l.starts_with("- [X]")
-                if v.len() == 0u64 || v == "todo" || want_done == done { return 20u64 }
+    (out, i)
+}
+
+fn tokenize(q: str) -> Vec<Tok> {
+    let out: Vec<Tok> = []
+    let n = q.len()
+    let i = 0u64
+    while i < n {
+        let b = q.byte(i)
+        if is_qspace(b) { i += 1u64; continue }
+        if b == 40u8 { out.push(Tok.LParen); i += 1u64; continue }
+        if b == 41u8 { out.push(Tok.RParen); i += 1u64; continue }
+        if b == 34u8 {
+            let (s, ni) = read_delimited(q.clone(), i, 34u8)
+            out.push(Tok.Phrase(s.clone()))
+            i = ni
+            continue
+        }
+        if b == 47u8 {
+            let (s, ni) = read_delimited(q.clone(), i, 47u8)
+            out.push(Tok.Regex(s.clone()))
+            i = ni
+            continue
+        }
+        if b == 91u8 {
+            let j = i + 1u64
+            while j < n && q.byte(j) != 93u8 { j += 1u64 }
+            let inner = if j <= n { q[i + 1u64..j].clone() } else { "".clone() }
+            let colon = find_byte(inner.clone(), 58u8)
+            if colon < inner.len() {
+                out.push(Tok.Prop(inner[..colon].trim().clone(), inner[colon + 1u64..].trim().clone()))
+            } else {
+                out.push(Tok.Prop(inner.trim().clone(), "".clone()))
+            }
+            i = if j < n { j + 1u64 } else { n }
+            continue
+        }
+        if b == 45u8 {
+            out.push(Tok.Not)
+            i += 1u64
+            continue
+        }
+        let j = i
+        while j < n {
+            let c = q.byte(j)
+            if is_qspace(c) || c == 40u8 || c == 41u8 || c == 34u8 || c == 91u8 || c == 93u8 { break }
+            j += 1u64
+        }
+        let w = q[i..j].clone()
+        i = j
+        if w.len() == 0u64 {
+            i += 1u64
+            continue
+        }
+        if w == "OR" {
+            out.push(Tok.Or)
+            continue
+        }
+        let colon = find_byte(w.clone(), 58u8)
+        if colon > 0u64 && colon + 1u64 <= w.len() {
+            let name = w[..colon].clone()
+            if is_operator(name.clone()) {
+                let rem = w[colon + 1u64..].clone()
+                out.push(Tok.Prefix(name.clone()))
+                if rem.len() > 0u64 {
+                    if rem.len() >= 2u64 && rem.starts_with("/") && rem.ends_with("/") {
+                        out.push(Tok.Regex(rem[1u64..rem.len() - 1u64].clone()))
+                    } else {
+                        out.push(Tok.Word(rem.clone()))
+                    }
+                }
+                continue
             }
         }
-        return 0u64
+        out.push(Tok.Word(w.clone()))
     }
-    if amethyst.util.contains_ci(content, t.clone()) { return 20u64 }
-    if amethyst.util.contains_ci(title, t.clone()) { return 15u64 }
+    out
+}
+
+fn wrap_operator(name: str, inner: Node) -> Node {
+    if name == "line" { return Node.Line([inner.clone()]) }
+    if name == "block" { return Node.Block([inner.clone()]) }
+    if name == "section" { return Node.Section([inner.clone()]) }
+    apply_operator(name.clone(), inner)
+}
+
+fn op_leaf(name: str, inner: Node) -> Node {
+    match inner {
+        .Text(s) => {
+            if name == "path" { Node.Path(s.clone()) }
+            else if name == "file" { Node.File(s.clone()) }
+            else if name == "content" { Node.Content(s.clone()) }
+            else if name == "tag" { Node.Tag(s.clone()) }
+            else if name == "task" { Node.Task(s.clone()) }
+            else { Node.Text(s.clone()) }
+        },
+        .Phrase(s) => {
+            if name == "path" { Node.Path(s.clone()) }
+            else if name == "file" { Node.File(s.clone()) }
+            else if name == "content" { Node.Content(s.clone()) }
+            else if name == "tag" { Node.Tag(s.clone()) }
+            else if name == "task" { Node.Task(s.clone()) }
+            else { Node.Phrase(s.clone()) }
+        },
+        .Regex(s) => {
+            if name == "path" { Node.Path(s.clone()) }
+            else if name == "file" { Node.File(s.clone()) }
+            else if name == "content" { Node.Content(s.clone()) }
+            else if name == "tag" { Node.Tag(s.clone()) }
+            else if name == "task" { Node.Task(s.clone()) }
+            else { Node.Regex(s.clone()) }
+        },
+        _ => inner
+    }
+}
+
+fn apply_operator(name: str, inner: Node) -> Node {
+    match inner {
+        .Text(s) => op_leaf(name.clone(), Node.Text(s.clone())),
+        .Phrase(s) => op_leaf(name.clone(), Node.Phrase(s.clone())),
+        .Regex(s) => op_leaf(name.clone(), Node.Regex(s.clone())),
+        .All(kids) => {
+            let out: Vec<Node> = []
+            for k in kids { out.push(apply_operator(name.clone(), k.clone())) }
+            Node.All(out)
+        },
+        .Any(kids) => {
+            let out: Vec<Node> = []
+            for k in kids { out.push(apply_operator(name.clone(), k.clone())) }
+            Node.Any(out)
+        },
+        .Not(kids) => {
+            let out: Vec<Node> = []
+            for k in kids { out.push(apply_operator(name.clone(), k.clone())) }
+            Node.Not(out)
+        },
+        _ => inner
+    }
+}
+
+fn parse_or(mut p: Parser) -> Node {
+    let items: Vec<Node> = []
+    let first = parse_and(mut p)
+    if !(first is .Nothing) { items.push(first) }
+    while p.i < p.toks.len() && p.toks[p.i] is .Or {
+        p.i += 1u64
+        let next = parse_and(mut p)
+        if !(next is .Nothing) { items.push(next) }
+    }
+    if items.len() == 0u64 { return Node.Nothing }
+    if items.len() == 1u64 { return items[0u64].clone() }
+    Node.Any(items)
+}
+
+fn parse_and(mut p: Parser) -> Node {
+    let items: Vec<Node> = []
+    while p.i < p.toks.len() {
+        let t = p.toks[p.i].clone()
+        let stop = match t {
+            .Or => true,
+            .RParen => true,
+            _ => false
+        }
+        if stop { break }
+        let n = parse_unary(mut p)
+        if !(n is .Nothing) { items.push(n) }
+    }
+    if items.len() == 0u64 { return Node.Nothing }
+    if items.len() == 1u64 { return items[0u64].clone() }
+    Node.All(items)
+}
+
+fn parse_unary(mut p: Parser) -> Node {
+    if p.i >= p.toks.len() { return Node.Nothing }
+    let t = p.toks[p.i].clone()
+    match t {
+        .Not => {
+            p.i += 1u64
+            let inner = parse_unary(mut p)
+            if inner is .Nothing { Node.Nothing } else { Node.Not([inner]) }
+        },
+        .LParen => {
+            p.i += 1u64
+            let inner = parse_or(mut p)
+            if p.i < p.toks.len() && p.toks[p.i] is .RParen { p.i += 1u64 }
+            inner
+        },
+        .Prefix(name) => {
+            p.i += 1u64
+            parse_prefixed(mut p, name.clone())
+        },
+        .Word(w) => { p.i += 1u64; Node.Text(w.clone()) },
+        .Phrase(s) => { p.i += 1u64; Node.Phrase(s.clone()) },
+        .Regex(s) => { p.i += 1u64; Node.Regex(s.clone()) },
+        .Prop(k, v) => { p.i += 1u64; Node.Prop(k.clone(), v.clone()) },
+        _ => { p.i += 1u64; Node.Nothing }
+    }
+}
+
+fn parse_prefixed(mut p: Parser, name: str) -> Node {
+    if p.i < p.toks.len() && p.toks[p.i] is .LParen {
+        p.i += 1u64
+        let inner = parse_or(mut p)
+        if p.i < p.toks.len() && p.toks[p.i] is .RParen { p.i += 1u64 }
+        return wrap_operator(name.clone(), inner)
+    }
+    if p.i >= p.toks.len() { return Node.Nothing }
+    let val = p.toks[p.i].clone()
+    p.i += 1u64
+    let leaf = match val {
+        .Phrase(s) => Node.Phrase(s.clone()),
+        .Regex(s) => Node.Regex(s.clone()),
+        .Word(w) => Node.Text(w.clone()),
+        _ => Node.Nothing
+    }
+    if leaf is .Nothing { return Node.Nothing }
+    wrap_operator(name.clone(), leaf)
+}
+
+pub fn parse(query: str) -> Node {
+    let toks = tokenize(query.trim().clone())
+    let p = Parser { toks, i: 0u64 }
+    parse_or(mut p)
+}
+
+// ---------------------------------------------------------------------------
+// Minimal regex matcher: literals, ., *, +, ?, [abc] / [^abc] / [a-z],
+// \d \w \s (and negations), ^ $, and top-level | alternation.
+// ---------------------------------------------------------------------------
+
+struct RxAtom {
+    kind: u8
+    ch: u8
+    spec: str
+    neg: bool
+    min: u64
+    max: u64
+}
+
+fn rx_is_word(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8
+}
+
+fn rx_is_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+fn rx_is_digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+
+fn rx_class_has(spec: str, b: u8, ci: bool) -> bool {
+    let i = 0u64
+    let n = spec.len()
+    let cb = if ci { amethyst.util.ascii_lower(b) } else { b }
+    while i < n {
+        let c = spec.byte(i)
+        if i + 2u64 < n && spec.byte(i + 1u64) == 45u8 {
+            let lo = spec.byte(i)
+            let hi = spec.byte(i + 2u64)
+            let cl = if ci { amethyst.util.ascii_lower(lo) } else { lo }
+            let ch = if ci { amethyst.util.ascii_lower(hi) } else { hi }
+            if cb >= cl && cb <= ch { return true }
+            i += 3u64
+            continue
+        }
+        let cl = if ci { amethyst.util.ascii_lower(c) } else { c }
+        if cb == cl { return true }
+        i += 1u64
+    }
+    false
+}
+
+fn rx_parse_one(pat: str) -> Vec<RxAtom> {
+    let out: Vec<RxAtom> = []
+    let n = pat.len()
+    let i = 0u64
+    while i < n {
+        let b = pat.byte(i)
+        if b == 94u8 && i == 0u64 {
+            out.push(RxAtom { kind: 6u8, ch: 0u8, spec: "".clone(), neg: false, min: 1u64, max: 1u64 })
+            i += 1u64
+            continue
+        }
+        if b == 36u8 && i + 1u64 == n {
+            out.push(RxAtom { kind: 7u8, ch: 0u8, spec: "".clone(), neg: false, min: 1u64, max: 1u64 })
+            i += 1u64
+            continue
+        }
+        let kind = 0u8
+        let ch = 0u8
+        let spec = "".clone()
+        let neg = false
+        if b == 46u8 {
+            kind = 1u8
+            i += 1u64
+        } else if b == 92u8 && i + 1u64 < n {
+            let e = pat.byte(i + 1u64)
+            if e == 100u8 { kind = 3u8 }
+            else if e == 119u8 { kind = 4u8 }
+            else if e == 115u8 { kind = 5u8 }
+            else if e == 68u8 { kind = 3u8; neg = true }
+            else if e == 87u8 { kind = 4u8; neg = true }
+            else if e == 83u8 { kind = 5u8; neg = true }
+            else { kind = 0u8; ch = e }
+            i += 2u64
+        } else if b == 91u8 {
+            let j = i + 1u64
+            if j < n && pat.byte(j) == 94u8 { neg = true; j += 1u64 }
+            let start = j
+            while j < n && pat.byte(j) != 93u8 { j += 1u64 }
+            spec = pat[start..j].clone()
+            kind = 2u8
+            i = if j < n { j + 1u64 } else { n }
+        } else {
+            ch = b
+            kind = 0u8
+            i += 1u64
+        }
+        let min = 1u64
+        let max = 1u64
+        if i < n {
+            let qb = pat.byte(i)
+            if qb == 42u8 { min = 0u64; max = u64.MAX; i += 1u64 }
+            else if qb == 43u8 { min = 1u64; max = u64.MAX; i += 1u64 }
+            else if qb == 63u8 { min = 0u64; max = 1u64; i += 1u64 }
+        }
+        out.push(RxAtom { kind, ch, spec: spec.clone(), neg, min, max })
+    }
+    out
+}
+
+fn rx_bit(at: RxAtom, b: u8, ci: bool) -> bool {
+    match at.kind {
+        1u8 => true,
+        2u8 => {
+            let hit = rx_class_has(at.spec.clone(), b, ci)
+            if at.neg { !hit } else { hit }
+        },
+        3u8 => {
+            let hit = rx_is_digit(b)
+            if at.neg { !hit } else { hit }
+        },
+        4u8 => {
+            let hit = rx_is_word(b)
+            if at.neg { !hit } else { hit }
+        },
+        5u8 => {
+            let hit = rx_is_space(b)
+            if at.neg { !hit } else { hit }
+        },
+        _ => {
+            if ci { amethyst.util.ascii_lower(at.ch) == amethyst.util.ascii_lower(b) } else { at.ch == b }
+        }
+    }
+}
+
+fn rx_match_from(atoms: Vec<RxAtom>, ai: u64, text: [u8], ti: u64, ci: bool) -> bool {
+    if ai >= atoms.len() { return true }
+    let at = atoms[ai].clone()
+    if at.kind == 6u8 {
+        if ti != 0u64 { return false }
+        return rx_match_from(atoms.clone(), ai + 1u64, text, ti, ci)
+    }
+    if at.kind == 7u8 {
+        if ti != text.len { return false }
+        return rx_match_from(atoms.clone(), ai + 1u64, text, ti, ci)
+    }
+    if at.min == 1u64 && at.max == 1u64 {
+        if ti >= text.len { return false }
+        if !rx_bit(at.clone(), text[ti], ci) { return false }
+        return rx_match_from(atoms.clone(), ai + 1u64, text, ti + 1u64, ci)
+    }
+    let count = 0u64
+    let t = ti
+    while count < at.max && t < text.len && rx_bit(at.clone(), text[t], ci) {
+        count += 1u64
+        t += 1u64
+    }
+    let k = count
+    while k >= at.min {
+        if rx_match_from(atoms.clone(), ai + 1u64, text, ti + k, ci) { return true }
+        if k == 0u64 { break }
+        k -= 1u64
+    }
+    false
+}
+
+fn rx_search_atoms(pat: str, text: str, ci: bool) -> bool {
+    let atoms = rx_parse_one(pat.clone())
+    if atoms.len() == 0u64 { return true }
+    let tb: [u8] = text
+    let start = 0u64
+    while start <= tb.len {
+        if rx_match_from(atoms.clone(), 0u64, tb, start, ci) { return true }
+        start += 1u64
+    }
+    false
+}
+
+pub fn regex_match(pat: str, text: str, ci: bool) -> bool {
+    let alts: Vec<str> = []
+    let n = pat.len()
+    let seg = 0u64
+    let i = 0u64
+    let in_class = false
+    while i < n {
+        let b = pat.byte(i)
+        if b == 92u8 {
+            i += 2u64
+            continue
+        }
+        if b == 91u8 {
+            in_class = true
+            i += 1u64
+            continue
+        }
+        if b == 93u8 {
+            in_class = false
+            i += 1u64
+            continue
+        }
+        if b == 124u8 && !in_class {
+            alts.push(pat[seg..i].clone())
+            seg = i + 1u64
+        }
+        i += 1u64
+    }
+    alts.push(pat[seg..n].clone())
+    for a in alts {
+        if rx_search_atoms(a.clone(), text.clone(), ci) { return true }
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation
+// ---------------------------------------------------------------------------
+
+struct Ctx {
+    path: str
+    title: str
+    content: str
+    body: str
+    props: Vec<amethyst.frontmatter.Prop>
+    ci: bool
+}
+
+fn has_text(hay: str, needle: str, ci: bool) -> bool {
+    if needle.len() == 0u64 { return true }
+    if ci { amethyst.util.contains_ci(hay, needle) } else { hay.contains(needle) }
+}
+
+fn task_score(v: str, content: str) -> u64 {
+    let want_done = amethyst.util.eq_ci(v.clone(), "done")
+    for line in content.lines() {
+        let l = line.trim()
+        if l.starts_with("- [") {
+            let done = l.starts_with("- [x]") || l.starts_with("- [X]")
+            if v.len() == 0u64 || amethyst.util.eq_ci(v.clone(), "todo") || want_done == done { return 20u64 }
+        }
+    }
     0u64
 }
 
+fn parse_f64_or(s: str) -> f64 {
+    try { std.num.parse_f64(s.clone())? } catch { _ => 0.0 }
+}
+
+fn numeric_compare(num: str, value: str, op: u64) -> bool {
+    let n = parse_f64_or(num.clone())
+    let v = parse_f64_or(value.clone())
+    if op == 1u64 { v > n }
+    else if op == 2u64 { v < n }
+    else if op == 3u64 { v >= n }
+    else { v <= n }
+}
+
+fn match_compare(expr: str, value: str) -> bool {
+    if expr.starts_with(">=") { numeric_compare(expr[2u64..].trim().clone(), value.clone(), 3u64) }
+    else if expr.starts_with("<=") { numeric_compare(expr[2u64..].trim().clone(), value.clone(), 4u64) }
+    else if expr.starts_with(">") { numeric_compare(expr[1u64..].trim().clone(), value.clone(), 1u64) }
+    else if expr.starts_with("<") { numeric_compare(expr[1u64..].trim().clone(), value.clone(), 2u64) }
+    else if amethyst.util.eq_ci(expr.clone(), "TRUE") { amethyst.util.eq_ci(value.clone(), "true") }
+    else if amethyst.util.eq_ci(expr.clone(), "FALSE") { amethyst.util.eq_ci(value.clone(), "false") }
+    else if amethyst.util.eq_ci(expr.clone(), "EMPTY") { value.trim().len() == 0u64 }
+    else if amethyst.util.eq_ci(value.clone(), expr.clone()) { true }
+    else { amethyst.util.contains_ci(value.clone(), expr.clone()) }
+}
+
+fn prop_score(props: Vec<amethyst.frontmatter.Prop>, key: str, val: str) -> u64 {
+    let k = key.trim()
+    let v = val.trim()
+    if k.len() == 0u64 { return 0u64 }
+    let found = false
+    let pv = "".clone()
+    for p in props {
+        if amethyst.util.eq_ci(p.key.clone(), k.clone()) {
+            found = true
+            pv = p.value.clone()
+            break
+        }
+    }
+    if !found { return 0u64 }
+    if v.len() == 0u64 { return 30u64 }
+    if match_compare(v.clone(), pv.clone()) { 30u64 } else { 0u64 }
+}
+
+fn is_heading_line(line: str) -> bool {
+    let t = line.trim()
+    if !t.starts_with("#") { return false }
+    let i = 0u64
+    while i < t.len() && t.byte(i) == 35u8 { i += 1u64 }
+    if i == 0u64 || i > 6u64 { return false }
+    if i == t.len() { return true }
+    let c = t.byte(i)
+    c == 32u8 || c == 9u8
+}
+
+fn split_paragraphs(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = "" .clone()
+    for line in body.lines() {
+        if line.trim().len() == 0u64 {
+            if cur.len() > 0u64 {
+                out.push(cur.clone())
+                cur = "" .clone()
+            }
+        } else {
+            if cur.len() > 0u64 { cur.push("\n") }
+            cur.push(line)
+        }
+    }
+    if cur.len() > 0u64 { out.push(cur.clone()) }
+    out
+}
+
+fn split_sections(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur = "" .clone()
+    for line in body.lines() {
+        if is_heading_line(line.clone()) && cur.len() > 0u64 {
+            out.push(cur.clone())
+            cur = "" .clone()
+        }
+        if cur.len() > 0u64 { cur.push("\n") }
+        cur.push(line)
+    }
+    if cur.len() > 0u64 { out.push(cur.clone()) }
+    out
+}
+
+fn scope_match(kids: Vec<Node>, ctx: Ctx, mode: u64) -> u64 {
+    let scopes: Vec<str> = []
+    if mode == 1u64 {
+        for line in ctx.body.lines() { scopes.push(line.clone()) }
+    } else if mode == 2u64 {
+        scopes = split_paragraphs(ctx.body.clone())
+    } else {
+        scopes = split_sections(ctx.body.clone())
+    }
+    for sc in scopes {
+        let sub = Ctx {
+            path: ctx.path.clone(),
+            title: ctx.title.clone(),
+            content: sc.clone(),
+            body: sc.clone(),
+            props: ctx.props.clone(),
+            ci: ctx.ci
+        }
+        let total = 0u64
+        let ok = true
+        for k in kids.clone() {
+            let s = eval_node(k.clone(), sub.clone())
+            if s == 0u64 { ok = false; break }
+            total += s
+        }
+        if ok { return if total == 0u64 { 20u64 } else { total + 20u64 } }
+    }
+    0u64
+}
+
+fn eval_node(node: Node, ctx: Ctx) -> u64 {
+    match node {
+        .Nothing => 0u64,
+        .All(kids) => {
+            let total = 0u64
+            let ok = true
+            for k in kids {
+                let s = eval_node(k.clone(), ctx.clone())
+                if s == 0u64 { ok = false; break }
+                total += s
+            }
+            if ok { if total == 0u64 { 1u64 } else { total } } else { 0u64 }
+        },
+        .Any(kids) => {
+            let best = 0u64
+            for k in kids {
+                let s = eval_node(k.clone(), ctx.clone())
+                if s > best { best = s }
+            }
+            best
+        },
+        .Not(kids) => {
+            for k in kids {
+                if eval_node(k.clone(), ctx.clone()) > 0u64 { return 0u64 }
+            }
+            1u64
+        },
+        .Text(s) => {
+            if has_text(ctx.content.clone(), s.clone(), ctx.ci) { 20u64 }
+            else if has_text(ctx.title.clone(), s.clone(), ctx.ci) { 15u64 }
+            else { 0u64 }
+        },
+        .Phrase(s) => {
+            if has_text(ctx.content.clone(), s.clone(), ctx.ci) { 22u64 }
+            else if has_text(ctx.title.clone(), s.clone(), ctx.ci) { 15u64 }
+            else { 0u64 }
+        },
+        .Regex(s) => {
+            if regex_content_match(s.clone(), ctx.content.clone(), ctx.ci) { 22u64 }
+            else if regex_match(s.clone(), ctx.title.clone(), ctx.ci) { 15u64 }
+            else { 0u64 }
+        },
+        .Path(s) => { if has_text(ctx.path.clone(), s.clone(), ctx.ci) { 30u64 } else { 0u64 } },
+        .File(s) => { if has_text(ctx.title.clone(), s.clone(), ctx.ci) { 30u64 } else { 0u64 } },
+        .Content(s) => { if has_text(ctx.content.clone(), s.clone(), ctx.ci) { 20u64 } else { 0u64 } },
+        .Tag(s) => {
+            let clean = if s.starts_with("#") { s[1u64..].clone() } else { s.clone() }
+            if clean.len() == 0u64 { 1u64 }
+            else {
+                let needle = "#${clean}"
+                if has_text(ctx.content.clone(), needle.clone(), ctx.ci) { 25u64 } else { 0u64 }
+            }
+        },
+        .Task(s) => task_score(s.clone(), ctx.content.clone()),
+        .Prop(k, v) => prop_score(ctx.props.clone(), k.clone(), v.clone()),
+        .Line(kids) => scope_match(kids, ctx, 1u64),
+        .Block(kids) => scope_match(kids, ctx, 2u64),
+        .Section(kids) => scope_match(kids, ctx, 3u64)
+    }
+}
+
+fn regex_content_match(pat: str, content: str, ci: bool) -> bool {
+    if regex_match(pat.clone(), content.clone(), ci) { return true }
+    for line in content.lines() {
+        if regex_match(pat.clone(), line.clone(), ci) { return true }
+    }
+    false
+}
+
+fn collect_probes(node: Node, mut out: Vec<(u8, str)>) {
+    match node {
+        .Text(s) => { out.push((0u8, s.clone())) },
+        .Phrase(s) => { out.push((0u8, s.clone())) },
+        .Regex(s) => { out.push((1u8, s.clone())) },
+        .Content(s) => { out.push((0u8, s.clone())) },
+        .Tag(s) => {
+            let clean = if s.starts_with("#") { s[1u64..].clone() } else { s.clone() }
+            if clean.len() > 0u64 { out.push((0u8, "#${clean}")) }
+        },
+        .Line(kids) => { for k in kids { collect_probes(k.clone(), mut out) } },
+        .Block(kids) => { for k in kids { collect_probes(k.clone(), mut out) } },
+        .Section(kids) => { for k in kids { collect_probes(k.clone(), mut out) } },
+        .All(kids) => { for k in kids { collect_probes(k.clone(), mut out) } },
+        .Any(kids) => { for k in kids { collect_probes(k.clone(), mut out) } },
+        _ => {}
+    }
+}
+
+fn line_matches_probes(line: str, probes: Vec<(u8, str)>, ci: bool) -> bool {
+    for pr in probes {
+        if pr.0 == 1u8 {
+            if regex_match(pr.1.clone(), line.clone(), ci) { return true }
+        } else {
+            if has_text(line.clone(), pr.1.clone(), ci) { return true }
+        }
+    }
+    false
+}
+
+fn clip_snippet(line: str) -> str {
+    let t = line.trim()
+    if t.len() > 120u64 { t[..t.floor_char_boundary(120u64)].clone() } else { t.clone() }
+}
+
 pub fn search(query: str, paths: Vec<str>, contents: Map<str, str>) -> Vec<Hit> {
+    search_with(query, paths, contents, false)
+}
+
+pub fn search_with(query: str, paths: Vec<str>, contents: Map<str, str>, match_case: bool) -> Vec<Hit> {
     let out: Vec<Hit> = []
     let q = query.trim()
     if q.len() == 0u64 { return out }
-    let tokens = q.split(" ")
+    let node = parse(q.clone())
+    if node is .Nothing { return out }
+    let probes: Vec<(u8, str)> = []
+    collect_probes(node.clone(), mut probes)
+    let ci = !match_case
     for p in paths {
         let content = contents.lookup(p.clone()) ?? ""
         if content.len() == 0u64 { continue }
         let title = amethyst.util.stem(amethyst.util.basename(p.clone()))
-        let score = 0u64
-        let ok = true
-        let any = false
-        for tk in tokens.clone() {
-            let t = tk.trim()
-            if t.len() == 0u64 { continue }
-            any = true
-            if t.starts_with("-") && t.len() > 1u64 {
-                let v = t[1u64..].trim()
-                if token_match(v.clone(), p.clone(), title.clone(), content.clone()) > 0u64 { ok = false; break }
-            } else {
-                let s = token_match(t.clone(), p.clone(), title.clone(), content.clone())
-                if s == 0u64 { ok = false; break }
-                score += s
-            }
+        let (props, body) = amethyst.frontmatter.split(content.clone())
+        let ctx = Ctx {
+            path: p.clone(),
+            title: title.clone(),
+            content: content.clone(),
+            body: body.clone(),
+            props: props.clone(),
+            ci
         }
-        if !ok || !any { continue }
-        let first_term = first_positive_token(tokens.clone())
-        let match_term = first_content_token(tokens.clone())
+        let score = eval_node(node.clone(), ctx)
+        if score == 0u64 { continue }
         let line_no = 0u64
         let first_line = 0u64
-        let snippet = ""
+        let snippet = "".clone()
         let count = 0u64
         let more: Vec<str> = []
-        // Scan every line: collect the first matching line plus a few more so the
-        // result list can group multiple snippets under a single file header.
-        for line in content.lines() {
-            line_no += 1u64
-            if match_term.len() == 0u64 { continue }
-            if !amethyst.util.contains_ci(line, match_term.clone()) { continue }
-            count += 1u64
-            let clipped = clip_snippet(line.clone())
-            if count == 1u64 {
-                first_line = line_no
-                snippet = clipped
-            } else if more.len() < 8u64 {
-                more.push(clipped)
+        if probes.len() > 0u64 {
+            for line in content.lines() {
+                line_no += 1u64
+                if !line_matches_probes(line.clone(), probes.clone(), ci) { continue }
+                count += 1u64
+                let clipped = clip_snippet(line.clone())
+                if count == 1u64 {
+                    first_line = line_no
+                    snippet = clipped
+                } else if more.len() < 8u64 {
+                    more.push(clipped)
+                }
             }
         }
         if count == 0u64 {
-            // Operator-only query (or a term that only lives in the path/name):
-            // anchor on the first non-empty content line instead of the file end.
             let fb_no = 0u64
-            let fallback = ""
+            let fallback = "".clone()
             for line in content.lines() {
                 fb_no += 1u64
                 if line.trim().len() > 0u64 { fallback = clip_snippet(line.clone()); break }
@@ -139,55 +872,132 @@ pub fn search(query: str, paths: Vec<str>, contents: Map<str, str>) -> Vec<Hit> 
             snippet = fallback
             count = 1u64
         }
-        let title_bonus = if token_score(first_term.clone(), p.clone()) > 0u64 { 5u64 } else { 0u64 }
+        let title_bonus = if token_score(q.clone(), p.clone()) > 0u64 { 5u64 } else { 0u64 }
         out.push(Hit { path: p.clone(), line: first_line, snippet, score: score + title_bonus, count, more })
     }
     out.sort_by { a, b => std.Ord.cmp(b.score, a.score) }
     out
 }
 
-fn clip_snippet(line: str) -> str {
-    let t = line.trim()
-    if t.len() > 120u64 { t[..t.floor_char_boundary(120u64)].clone() } else { t.clone() }
+// ---------------------------------------------------------------------------
+// Explain the parsed query as human-readable conditions.
+// ---------------------------------------------------------------------------
+
+fn describe_node(node: Node) -> str {
+    match node {
+        .Text(s) => s.clone(),
+        .Phrase(s) => "\"${s}\"".clone(),
+        .Regex(s) => "/${s}/".clone(),
+        .Path(s) => "path:${s}".clone(),
+        .File(s) => "file:${s}".clone(),
+        .Content(s) => "content:${s}".clone(),
+        .Tag(s) => "tag:${s}".clone(),
+        .Task(s) => "task:${s}".clone(),
+        .Prop(k, v) => {
+            if v.len() == 0u64 { "[${k}]".clone() } else { "[${k}: ${v}]".clone() }
+        },
+        .All(kids) => describe_kids(kids, " ".clone()),
+        .Any(kids) => "(${describe_kids(kids, " OR ")})".clone(),
+        .Not(kids) => "-${describe_kids(kids, " ")}".clone(),
+        .Line(kids) => "line:(${describe_kids(kids, " ")})".clone(),
+        .Block(kids) => "block:(${describe_kids(kids, " ")})".clone(),
+        .Section(kids) => "section:(${describe_kids(kids, " ")})".clone(),
+        _ => "".clone()
+    }
 }
 
-fn first_content_token(tokens: Vec<str>) -> str {
-    for tk in tokens {
-        let t = tk.trim()
-        if t.len() == 0u64 || t.starts_with("-") { continue }
-        if t.starts_with("content:") {
-            let v = t[8u64..].trim()
-            if v.len() > 0u64 { return v.clone() }
-            continue
-        }
-        if t.starts_with("tag:") {
-            let v = t[4u64..].trim()
-            if v.len() > 0u64 {
-                return if v.starts_with("#") { v.clone() } else { "#${v}" }
+fn describe_kids(kids: Vec<Node>, sep: str) -> str {
+    let out = "".clone()
+    for i in 0..kids.len() {
+        if i > 0u64 { out.push(sep.clone()) }
+        out.push(describe_node(kids[i].clone()))
+    }
+    out
+}
+
+fn explain_node(node: Node, depth: u64, mut out: Vec<str>) {
+    let pad = "".clone()
+    for _ in 0..depth { pad.push("  ") }
+    match node {
+        .Nothing => {},
+        .All(kids) => { for k in kids { explain_node(k.clone(), depth, mut out) } },
+        .Any(kids) => {
+            out.push("${pad}Match any of:".clone())
+            for k in kids { explain_node(k.clone(), depth + 1u64, mut out) }
+        },
+        .Not(kids) => {
+            for k in kids {
+                let inner: Vec<str> = []
+                explain_node(k.clone(), 0u64, mut inner)
+                for line in inner { out.push("${pad}Excluding: ${line}".clone()) }
             }
-            continue
-        }
-        if t.starts_with("path:") || t.starts_with("file:") || t.starts_with("task:") { continue }
-        if t.contains(":") { continue }
-        return t.clone()
+        },
+        .Text(s) => { out.push("${pad}Match text: ${s}".clone()) },
+        .Phrase(s) => { out.push("${pad}Contains exact text: \"${s}\"".clone()) },
+        .Regex(s) => { out.push("${pad}Matches regex: /${s}/".clone()) },
+        .Path(s) => { out.push("${pad}Match file path: ${s}".clone()) },
+        .File(s) => { out.push("${pad}Match file name: ${s}".clone()) },
+        .Content(s) => { out.push("${pad}Content: ${s}".clone()) },
+        .Tag(s) => { out.push("${pad}Match tag: ${s}".clone()) },
+        .Task(s) => { out.push("${pad}Match task: ${s}".clone()) },
+        .Prop(k, v) => {
+            if v.len() == 0u64 { out.push("${pad}Contains property: ${k}".clone()) }
+            else { out.push("${pad}Property: ${k} ${v}".clone()) }
+        },
+        .Line(kids) => { out.push("${pad}Match line: ${describe_kids(kids, " ")}".clone()) },
+        .Block(kids) => { out.push("${pad}Match block: ${describe_kids(kids, " ")}".clone()) },
+        .Section(kids) => { out.push("${pad}Match section: ${describe_kids(kids, " ")}".clone()) }
     }
-    "".clone()
 }
 
-fn first_positive_token(tokens: Vec<str>) -> str {
-    for tk in tokens {
-        let t = tk.trim()
-        if t.len() == 0u64 || t.starts_with("-") { continue }
-        if t.contains(":") {
-            let idx = 0u64
-            for i in 0..t.len() { if t.byte(i) == 58u8 { idx = i; break } }
-            let v = t[idx + 1u64..].trim()
-            if v.len() > 0u64 { return v.clone() }
-            continue
-        }
-        return t.clone()
+pub fn explain(query: str, match_case: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let q = query.trim()
+    if q.len() == 0u64 { return out }
+    let node = parse(q.clone())
+    explain_node(node, 0u64, mut out)
+    out
+}
+
+pub fn explain_text(query: str, match_case: bool) -> str {
+    let out = "".clone()
+    for line in explain(query, match_case) {
+        if out.len() > 0u64 { out.push("\n") }
+        out.push(line)
     }
-    "".clone()
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Recent queries and copy helpers
+// ---------------------------------------------------------------------------
+
+pub fn push_recent_query(recent: Vec<str>, query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let q = query.trim()
+    if q.len() == 0u64 {
+        for r in recent {
+            if out.len() < 20u64 { out.push(r.clone()) }
+        }
+        return out
+    }
+    out.push(q.clone())
+    for r in recent {
+        if out.len() >= 20u64 { break }
+        if r != q { out.push(r.clone()) }
+    }
+    out
+}
+
+pub fn plain_results(paths: Vec<str>, lines: Vec<u64>, snips: Vec<str>) -> str {
+    let out = "".clone()
+    for i in 0..paths.len() {
+        if i > 0u64 { out.push("\n") }
+        let ln = if i < lines.len() { lines[i] } else { 0u64 }
+        let sn = if i < snips.len() { snips[i].clone() } else { "".clone() }
+        out.push("${paths[i]}:${ln} — ${sn}")
+    }
+    out
 }
 
 pub fn fuzzy_score(query: str, text: str) -> u64 {

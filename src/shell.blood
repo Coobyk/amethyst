@@ -1546,6 +1546,12 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         let snip_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.5, amethyst.fonts.REGULAR) })
         let line_st = v.style(ui.Style { color: .Some(p.faint), font: ui.Font.sized(11.0, amethyst.fonts.CODE) })
         let op_st = v.style(ui.Style { bg: .Some(p.code_bg), color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.CODE), pad: ui.Insets.xy(6.0, 2.0), radius: 4.0, border_w: 1.0, border: .Some(p.border) })
+        let opt_st = v.style(ui.Style { bg: .Some(p.code_bg), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(8.0, 3.0), border_w: 1.0, border: .Some(p.border), animate: true })
+        let opt_on_st = v.style(ui.Style { bg: .Some(p.accent_soft), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(8.0, 3.0), border_w: 1.0, border: .Some(p.accent), animate: true })
+        let opt_tx = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.MEDIUM) })
+        let opt_on_tx = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(11.0, amethyst.fonts.MEDIUM) })
+        let se_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(11.5, amethyst.fonts.CODE) })
+        let recent_st = v.style(ui.Style { bg: .Some(p.code_bg), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 1.0, border: .Some(p.border), animate: true })
         let ops: Vec<str> = ["path:", "file:", "content:", "tag:", "task:"]
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
             v.col("search-card", ui.Box { style: card, w: .Fixed(card_w), gap: 6.0 }, |mut v| {
@@ -1558,19 +1564,70 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                 })
                 v.field("search-query", "Search...", s.query, fspec, |move x| .SetQuery(x))
                 v.row("search-ops", ui.Box { gap: 5.0, h: .Hug, align: .Center }, |mut v| {
+                    v.row("search-opt-case", ui.Box { h: .Hug, w: .Hug, align: .Center, style: if s.search_match_case { opt_on_st } else { opt_st } }, |mut v| {
+                        v.on_click(.ToggleSearchCase)
+                        v.text("search-opt-case-t", "Aa Match case", if s.search_match_case { opt_on_tx } else { opt_tx })
+                    })
+                    v.row("search-opt-collapse", ui.Box { h: .Hug, w: .Hug, align: .Center, style: if s.search_collapse { opt_on_st } else { opt_st } }, |mut v| {
+                        v.on_click(.ToggleSearchCollapse)
+                        v.text("search-opt-collapse-t", "Collapse all", if s.search_collapse { opt_on_tx } else { opt_tx })
+                    })
+                    v.row("search-opt-explain", ui.Box { h: .Hug, w: .Hug, align: .Center, style: if s.search_explain { opt_on_st } else { opt_st } }, |mut v| {
+                        v.on_click(.ToggleSearchExplain)
+                        v.text("search-opt-explain-t", "Explain search terms", if s.search_explain { opt_on_tx } else { opt_tx })
+                    })
+                    v.spacer("g", .Fill, .Fixed(1.0))
                     for i in 0..ops.len() {
                         v.text("op${i}", ops[i].clone(), op_st)
                     }
-                    v.spacer("g", .Fill, .Fixed(1.0))
-                    v.text("search-ops-hint", "operators", hint_st)
                 })
+                if s.query.trim().len() == 0u64 && s.search_recent.len() > 0u64 {
+                    v.col("search-recents", ui.Box { gap: 3.0, h: .Hug, w: .Fill }, |mut v| {
+                        v.text("search-recents-title", "Recent searches", hint_st)
+                        for i in 0..s.search_recent.len() {
+                            v.row("search-recent-${i}", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center, style: recent_st }, |mut v| {
+                                v.on_click(.SetQuery(s.search_recent[i].clone()))
+                                tiny_icon(mut v, "sr-ic", "clock", p.muted, 11.0)
+                                v.text("sr-q", s.search_recent[i].clone(), snip_st)
+                            })
+                        }
+                    })
+                }
                 let total = amethyst.search_total(s)
                 v.row("search-count-row", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
                     v.text("search-count", "${amethyst.theme.format_count(total)} ${amethyst.theme.plural(total, "result", "results")}", hint_st)
                     if s.results.len() > 0u64 {
                         v.text("search-files", "· ${s.results.len()} ${amethyst.theme.plural(s.results.len(), "file", "files")}", hint_st)
                     }
+                    v.spacer("g", .Fill, .Fixed(1.0))
+                    v.row("search-copy", ui.Box { gap: 4.0, h: .Hug, w: .Hug, align: .Center, style: opt_st }, |mut v| {
+                        v.on_click(.CopySearchResults)
+                        v.text("search-copy-t", "Copy results", opt_tx)
+                    })
                 })
+                if s.search_copy_text.len() > 0u64 {
+                    v.col("search-copy-panel", ui.Box { gap: 4.0, h: .Hug, w: .Fill, style: group_st }, |mut v| {
+                        v.row("scp-head", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
+                            v.text("scp-title", "Copy search results", hint_st)
+                            v.spacer("g", .Fill, .Fixed(1.0))
+                            v.text("scp-close", "Close", hint_st)
+                            v.on_click(.CloseCopyModal)
+                        })
+                        v.text("scp-text", s.search_copy_text.clone(), se_st)
+                    })
+                }
+                if s.search_explain {
+                    let terms = amethyst.search.explain(s.query.clone(), s.search_match_case)
+                    v.col("search-explain", ui.Box { gap: 2.0, h: .Hug, w: .Fill, style: group_st }, |mut v| {
+                        v.text("se-title", "Search terms", hint_st)
+                        if terms.len() == 0u64 {
+                            v.text("se-none", "Type a query to see how it is parsed.", hint_st)
+                        }
+                        for i in 0..terms.len() {
+                            v.text("se-${i}", terms[i].clone(), se_st)
+                        }
+                    })
+                }
                 v.scroll("search-results", ui.Box { h: .Fill, w: .Fill, gap: 5.0, max_h: 420.0 }, |mut v| {
                     if s.results.len() == 0u64 {
                         v.text("search-none", if s.query.trim().len() == 0u64 { "Start typing to search." } else { "No matches found." }, hint_st)
@@ -1591,19 +1648,21 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                                 v.spacer("g", .Fill, .Fixed(1.0))
                                 v.text("sg-badge", "${count}", badge_st)
                             })
-                            if snip.len() > 0u64 {
-                                v.row("sg-line", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
-                                    v.text("sg-ln", "L${line}", line_st)
-                                    v.text("sg-snip", snip.clone(), snip_st)
-                                })
-                            }
-                            if i < s.result_more.len() {
-                                let extras = s.result_more[i].clone()
-                                for j in 0..extras.len() {
-                                    v.row("sg-more-${j}", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
-                                        v.text("sg-dot", "·", line_st)
-                                        v.text("sg-more-snip", extras[j].clone(), snip_st)
+                            if !s.search_collapse {
+                                if snip.len() > 0u64 {
+                                    v.row("sg-line", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
+                                        v.text("sg-ln", "L${line}", line_st)
+                                        v.text("sg-snip", snip.clone(), snip_st)
                                     })
+                                }
+                                if i < s.result_more.len() {
+                                    let extras = s.result_more[i].clone()
+                                    for j in 0..extras.len() {
+                                        v.row("sg-more-${j}", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
+                                            v.text("sg-dot", "·", line_st)
+                                            v.text("sg-more-snip", extras[j].clone(), snip_st)
+                                        })
+                                    }
                                 }
                             }
                         })
