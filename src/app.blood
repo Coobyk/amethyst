@@ -34,6 +34,8 @@ pub enum Msg {
     FocusPane(u64)
     SplitPane
     SplitPaneDown
+    ResizePanes(f32)
+    ResetPaneRatio
     ClosePane(u64)
     QuickSwitcher
     SearchOpen
@@ -262,6 +264,7 @@ pub struct App {
     pub panes: Vec<Pane>
     pub active_pane: u64
     pub pane_axis: u8
+    pub pane_ratio: f32
     pub mode: EditMode
     pub dark: bool
     pub sidebar: bool
@@ -459,6 +462,7 @@ pub fn fresh_app() -> App {
         panes: []
         active_pane: 0u64
         pane_axis: 0u8
+        pane_ratio: 0.5
         mode: EditMode.Source
         dark: true
         sidebar: true
@@ -1008,6 +1012,7 @@ pub fn split_pane(mut s: App) needs { std.sys.Fs } {
     let pi = active_pane(s)
     let path = current_tab(s) ?? ""
     let new_index = pi + 1u64
+    if s.panes.len() <= 1u64 { s.pane_ratio = 0.5 }
     s.panes.push(Pane { tabs: [], active: 0u64, view: .Note })
     let last = s.panes.len() - 1u64
     let k = last
@@ -1039,6 +1044,11 @@ pub fn close_pane(mut s: App, pi: u64) needs { std.sys.Fs, std.sys.Process } {
     s.panes = np
     if s.active_pane > pi { s.active_pane -= 1u64 }
     if s.active_pane >= s.panes.len() { s.active_pane = s.panes.len() - 1u64 }
+    if s.panes.len() <= 1u64 { s.pane_ratio = 0.5 }
+}
+
+pub fn clamp_pane_ratio(r: f32) -> f32 {
+    if r < 0.2 { 0.2 } else if r > 0.8 { 0.8 } else { r }
 }
 
 pub fn prop_type_of(s: App, key: str) -> str {
