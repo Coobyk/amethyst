@@ -438,16 +438,58 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                 inline_title(tab.clone(), mut v, p)
                 if props.len() > 0u64 {
                     let ps = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 8.0, pad: ui.Insets.all(8.0) })
+                    let pill_st = v.style(ui.Style { bg: .Some(p.tag_bg), radius: 8.0, pad: ui.Insets.xy(6.0, 1.0), animate: true })
+                    let pill_tx = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(11.0, amethyst.fonts.MEDIUM) })
                     v.col("props", ui.Box { gap: 2.0, style: ps }, |mut v| {
                         for pi in 0..props.len() {
                             let pr = props[pi].clone()
+                            let ty = amethyst.prop_type_of(s, pr.key.clone())
+                            let is_checkbox = ty == "checkbox"
+                            let is_list = ty == "list"
                             let row = v.style(ui.Style { radius: 4.0, pad: ui.Insets.xy(6.0, 3.0), hover_bg: .Some(p.code_bg), animate: true })
+                            let kst = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) })
+                            let vst = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                            let ckst = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(15.0, amethyst.fonts.REGULAR) })
                             v.row("pr${pi}", ui.Box { gap: 8.0, h: .Fixed(24.0), style: row, align: .Center }, |mut v| {
-                                v.on_click(.EditProp(pr.key.clone()))
-                                v.text("k", pr.key.clone(), v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) }))
-                                v.text("v", pr.value.clone(), v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) }))
+                                let mkey = pr.key.clone()
+                                v.on_input { move e => match e.kind {
+                                    .Down { button, .. } => {
+                                        if button is .Right {
+                                            .Send(.MenuOpen(amethyst.menu.for_property(mkey.clone(), e.rect.x + e.x, e.rect.y + e.y)))
+                                        } else { .Pass }
+                                    },
+                                    _ => .Pass
+                                } }
+                                if !is_checkbox { v.on_click(.EditProp(pr.key.clone())) }
+                                v.text("k", pr.key.clone(), kst)
+                                v.spacer("pg", .Fill, .Fixed(1.0))
+                                if is_checkbox {
+                                    let checked = amethyst.frontmatter.bool_value(pr.value.clone())
+                                    let ck = pr.key.clone()
+                                    v.row("prop-check", ui.Box { gap: 4.0, h: .Hug, w: .Hug, align: .Center }, |mut v| {
+                                        v.on_click(.ToggleProp(ck.clone()))
+                                        v.text("box", if checked { "☑" } else { "☐" }, ckst)
+                                        v.text("state", if checked { "true" } else { "false" }, vst)
+                                    })
+                                } else if is_list {
+                                    let items = amethyst.frontmatter.list_items(pr.value.clone())
+                                    v.row("prop-pills", ui.Box { gap: 4.0, h: .Hug, w: .Hug, align: .Center }, |mut v| {
+                                        for vi in 0..items.len() {
+                                            let item = items[vi].clone()
+                                            v.row("pill${vi}", ui.Box { h: .Hug, w: .Hug, align: .Center, style: pill_st }, |mut v| {
+                                                v.text("t", item.clone(), pill_tx)
+                                            })
+                                        }
+                                    })
+                                } else {
+                                    v.text("v", pr.value.clone(), vst)
+                                }
                             })
                         }
+                        v.row("prop-add-row", ui.Box { gap: 4.0, h: .Fixed(22.0), align: .Center }, |mut v| {
+                            v.on_click(.EditProp(""))
+                            v.text("prop-add", "+ Add property", muted_st)
+                        })
                     })
                 }
                 if doc.blocks.len() == 0u64 && props.len() == 0u64 {

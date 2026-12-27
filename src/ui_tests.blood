@@ -2077,3 +2077,188 @@ test "failed rename shows an error toast" {
         assert w.slab.shown.find(toasts_root.child("toast-0").child("toast-dot-0")) is .Some(_)
     }
 }
+
+test "typed property dialog saves number checkbox and list properties" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-prop-types")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "---\ncount: 3\ndone: false\ntags: one, two\n---\nBody\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Note.md")
+        app.mode = .Preview
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditProp("count".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropType("number".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropValue("42".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SaveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "count".clone()) == .Some("42".clone())
+        assert amethyst.prop_type_of(app, "count".clone()) == "number"
+
+        // Invalid numbers show an inline error and are not saved.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditProp("count".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropValue("abc".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SaveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Property
+        assert app.prop_error.len() > 0u64
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "count".clone()) == .Some("42".clone())
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CloseOverlay, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditProp("done".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropType("checkbox".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropValue("true".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SaveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "done".clone()) == .Some("true".clone())
+        assert amethyst.prop_type_of(app, "done".clone()) == "checkbox"
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditProp("tags".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropType("list".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropValue("alpha, beta".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SaveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "tags".clone()) == .Some("alpha, beta".clone())
+        assert amethyst.prop_type_of(app, "tags".clone()) == "list"
+    }
+}
+
+test "add property rejects duplicate and invalid keys" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-prop-add")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "---\ntitle: Hello\n---\nBody\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Note.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditProp("".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropKey("title".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropValue("Other".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SaveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Property
+        assert app.prop_error.len() > 0u64
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "title".clone()) == .Some("Hello".clone())
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropKey("bad key".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropValue("x".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SaveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Property
+        assert app.prop_error.len() > 0u64
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropKey("status".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropValue("active".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SaveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "status".clone()) == .Some("active".clone())
+        assert amethyst.frontmatter.props_of(app.panes[0u64].tabs[0u64].text.clone()).len() == 2u64
+    }
+}
+
+test "remove property works from the edit dialog and context menu" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-prop-remove")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "---\ntitle: Hello\nstatus: draft\n---\nBody\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Note.md")
+        app.mode = .Preview
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        // Edit dialog exposes a Remove action for an existing property.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditProp("title".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let card = ui.key("root").child("body").child("center").child("overlay").child("prop-card")
+        assert w.slab.shown.find(card.child("pr-actions").child("pr-del")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RemoveProp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "title".clone()) is .None
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "status".clone()) == .Some("draft".clone())
+
+        // Context menu exposes type choices and removal.
+        let target = amethyst.menu.for_property("status".clone(), 80.0, 90.0)
+        let entries = amethyst.menu.items(target.clone())
+        let verify = true
+        let remove_idx = 0u64
+        let idx = 0u64
+        for e in entries {
+            assert verify
+            if e.label == "Remove property" { remove_idx = idx; assert e.danger }
+            idx += 1u64
+        }
+        assert entries.len() == 6u64
+        assert entries[1u64].label == "Type: Text"
+        assert entries[2u64].label == "Type: Number"
+        assert entries[3u64].label == "Type: Checkbox"
+        assert entries[4u64].label == "Type: List"
+        assert entries[5u64].label == "Remove property" && entries[5u64].danger
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(target), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        for _i in 0..remove_idx + 1u64 {
+            ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuMove(0i64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        }
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "status".clone()) is .None
+        assert amethyst.frontmatter.props_of(app.panes[0u64].tabs[0u64].text.clone()).len() == 0u64
+    }
+}
+
+test "clickable checkbox property toggles frontmatter" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-prop-check")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "---\narchived: false\n---\nBody\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Note.md")
+        app.mode = .Preview
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropTypeFor("archived".clone(), "checkbox".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let props = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("props")
+        let check = props.child("pr0").child("prop-check")
+        assert w.slab.shown.find(check) is .Some(_)
+        assert w.slab.shown.find(check.child("state")) is .Some(_)
+        w.input_with(mut app, .Activate { id: check }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "archived".clone()) == .Some("true".clone())
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Activate { id: check }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.frontmatter.get(app.panes[0u64].tabs[0u64].text.clone(), "archived".clone()) == .Some("false".clone())
+    }
+}
+
+test "list properties render as tag pills" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-prop-pills")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "---\ntags: one, two, three\n---\nBody\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Note.md")
+        app.mode = .Preview
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let props = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("props")
+        let pills = props.child("pr0").child("prop-pills")
+        assert w.slab.shown.find(pills) is .Some(_)
+        assert w.slab.shown.find(pills.child("pill0")) is .Some(_)
+        assert w.slab.shown.find(pills.child("pill1")) is .Some(_)
+        assert w.slab.shown.find(pills.child("pill2")) is .Some(_)
+    }
+}

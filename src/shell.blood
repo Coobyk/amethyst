@@ -710,13 +710,48 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 let props = amethyst.frontmatter.props_of(active_text(s))
                 v.text("prop-heading", "File properties", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets.xy(2.0, 4.0) }))
                 if props.len() == 0u64 { v.text("prop-none", "No properties found.", sub) }
+                let pill_st = v.style(ui.Style { bg: .Some(p.tag_bg), radius: 8.0, pad: ui.Insets.xy(6.0, 1.0), animate: true })
+                let pill_tx = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(11.0, amethyst.fonts.MEDIUM) })
                 for i in 0..props.len() {
                     let pr = props[i].clone()
+                    let ty = amethyst.prop_type_of(s, pr.key.clone())
+                    let is_checkbox = ty == "checkbox"
+                    let is_list = ty == "list"
                     let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.border), animate: true })
+                    let ckst = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(15.0, amethyst.fonts.REGULAR) })
                     v.col_ix(i, ui.Box { gap: 1.0, style: st }, |mut v| {
-                        v.on_click(.EditProp(pr.key.clone()))
+                        let mkey = pr.key.clone()
+                        v.on_input { move e => match e.kind {
+                            .Down { button, .. } => {
+                                if button is .Right {
+                                    .Send(.MenuOpen(amethyst.menu.for_property(mkey.clone(), e.rect.x + e.x, e.rect.y + e.y)))
+                                } else { .Pass }
+                            },
+                            _ => .Pass
+                        } }
+                        if !is_checkbox { v.on_click(.EditProp(pr.key.clone())) }
                         v.text("prop-k", pr.key.clone(), sub)
-                        v.text("prop-v", pr.value.clone(), body)
+                        if is_checkbox {
+                            let checked = amethyst.frontmatter.bool_value(pr.value.clone())
+                            let ck = pr.key.clone()
+                            v.row("prop-check", ui.Box { gap: 4.0, h: .Hug, w: .Hug, align: .Center }, |mut v| {
+                                v.on_click(.ToggleProp(ck.clone()))
+                                v.text("box", if checked { "☑" } else { "☐" }, ckst)
+                                v.text("state", if checked { "true" } else { "false" }, body)
+                            })
+                        } else if is_list {
+                            let items = amethyst.frontmatter.list_items(pr.value.clone())
+                            v.row("prop-pills", ui.Box { gap: 4.0, h: .Hug, w: .Hug, align: .Center }, |mut v| {
+                                for vi in 0..items.len() {
+                                    let item = items[vi].clone()
+                                    v.row("pill${vi}", ui.Box { h: .Hug, w: .Hug, align: .Center, style: pill_st }, |mut v| {
+                                        v.text("t", item.clone(), pill_tx)
+                                    })
+                                }
+                            })
+                        } else {
+                            v.text("prop-v", pr.value.clone(), body)
+                        }
                     })
                 }
                 v.row("prop-add-row", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
@@ -1642,14 +1677,52 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Property {
+        let ty = s.prop_type.clone()
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("prop-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
-                v.text("pr-title", if s.prop_key.len() > 0u64 { "Edit property" } else { "Add property" }, title_st)
+                v.text("pr-title", if s.prop_original.len() > 0u64 { "Edit property" } else { "Add property" }, title_st)
                 v.field("pr-key", "Key", s.prop_key, fspec, |move x| .SetPropKey(x))
-                v.field("pr-val", "Value", s.prop_value, fspec, |move x| .SetPropValue(x))
+                v.row("pr-types", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+                    v.text("pr-types-lbl", "Type", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) }))
+                    chip(mut v, "pr-type-text", "type", "Text", p, ty == "text", .SetPropType("text".clone()))
+                    chip(mut v, "pr-type-number", "type", "Number", p, ty == "number", .SetPropType("number".clone()))
+                    chip(mut v, "pr-type-checkbox", "type", "Checkbox", p, ty == "checkbox", .SetPropType("checkbox".clone()))
+                    chip(mut v, "pr-type-list", "list", "List", p, ty == "list", .SetPropType("list".clone()))
+                })
+                if ty == "checkbox" {
+                    let checked = amethyst.frontmatter.bool_value(s.prop_value.clone())
+                    let box_st = v.style(ui.Style { bg: .Some(p.code_bg), border_w: 1.0, border: .Some(p.border), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(p.hover), animate: true })
+                    v.row("pr-check", ui.Box { gap: 8.0, h: .Fixed(30.0), align: .Center, style: box_st }, |mut v| {
+                        v.on_click(.SetPropValue(amethyst.frontmatter.bool_text(!checked)))
+                        v.text("box", if checked { "☑" } else { "☐" }, v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(16.0, amethyst.fonts.REGULAR) }))
+                        v.text("lbl", if checked { "true" } else { "false" }, v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) }))
+                    })
+                } else if ty == "list" {
+                    v.field("pr-val", "Values (comma-separated)", s.prop_value, fspec, |move x| .SetPropValue(x))
+                    let items = amethyst.frontmatter.list_items(s.prop_value.clone())
+                    if items.len() > 0u64 {
+                        let pill_st = v.style(ui.Style { bg: .Some(p.tag_bg), radius: 8.0, pad: ui.Insets.xy(6.0, 1.0), animate: true })
+                        let pill_tx = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(11.0, amethyst.fonts.MEDIUM) })
+                        v.row("pr-pills", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
+                            for i in 0..items.len() {
+                                let item = items[i].clone()
+                                v.row("pill${i}", ui.Box { h: .Hug, w: .Hug, align: .Center, style: pill_st }, |mut v| {
+                                    v.text("t", item.clone(), pill_tx)
+                                })
+                            }
+                        })
+                    }
+                } else if ty == "number" {
+                    v.field("pr-val", "Number", s.prop_value, fspec, |move x| .SetPropValue(x))
+                } else {
+                    v.field("pr-val", "Value", s.prop_value, fspec, |move x| .SetPropValue(x))
+                }
+                if s.prop_error.len() > 0u64 {
+                    v.text("pr-err", s.prop_error.clone(), v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
+                }
                 v.row("pr-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
                     action_button(mut v, "pr-save", "Save", p, true, .SaveProp)
-                    if s.prop_key.len() > 0u64 && amethyst.frontmatter.get(active_text(s), s.prop_key.clone()) is .Some(_) {
+                    if s.prop_original.len() > 0u64 && amethyst.frontmatter.get(active_text(s), s.prop_original.clone()) is .Some(_) {
                         action_button(mut v, "pr-del", "Remove", p, false, .RemoveProp)
                     }
                     action_button(mut v, "pr-cancel", "Cancel", p, false, .CloseOverlay)
