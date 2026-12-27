@@ -1,6 +1,7 @@
 namespace amethyst
 
 fn mobile_title(s: App) -> str {
+    if active_tab_view(s) is .Search { return "Search".clone() }
     if current_tab(s) is .Some(t) {
         if amethyst.view_for_path(t.clone()) is .Attachment { return amethyst.util.basename(t.clone()) }
         return amethyst.util.stem(t)
@@ -135,7 +136,7 @@ fn draw_mobile_tabs(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             let t = tabs[i].clone()
             let selected = i == act
             let st = v.style(ui.Style { bg: .Some(if selected { p.tab_active } else { ui.Color.clear() }), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), animate: true })
-            let nm = if t.view is .Attachment { amethyst.util.basename(t.path.clone()) } else { amethyst.util.stem(t.path.clone()) }
+            let nm = amethyst.tab_title(t.path.clone(), t.view)
             let nm2 = if nm.len() > 9u64 { "${nm[0..nm.floor_char_boundary(9u64)]}…" } else { nm }
             v.row_ix(i, ui.Box { gap: 4.0, h: .Fixed(30.0), style: st, align: .Center }, |mut v| {
                 v.text("t", nm2, if selected { ts } else { tm })

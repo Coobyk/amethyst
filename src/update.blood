@@ -38,6 +38,10 @@ fn overlay_query_id(s: App) -> ui.Id {
     base.child("qs-card").child("qs-query")
 }
 
+fn search_query_id(s: App) -> ui.Id {
+    pane_root(s).child("search-view").child("search-query")
+}
+
 fn canvas_inline_focus_id(s: App) -> ui.Id {
     pane_root(s).child("canvas-view").child("canvas-area").child("c-inline").child("c-inline-field")
 }
@@ -116,7 +120,7 @@ fn refresh_overlay(mut s: App) {
                 s.result_create.push(true)
             }
         }
-    } else if s.overlay is .Search {
+    } else if s.overlay is .Search || (s.overlay == .None && search_view_active(s)) {
         if s.query.trim().len() > 0u64 {
             if s.index_dirty { rebuild_index(mut s) }
             let hits = amethyst.search.search_with(s.query.clone(), s.files.clone(), s.contents, s.search_match_case)
@@ -305,8 +309,8 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.query = ""
         refresh_overlay(mut s)
     } else if cname == "Search in all files" || cname == "Search vault" {
-        s.overlay = .Search
-        s.query = ""
+        s.overlay = .None
+        open_search_tab(mut s)
         refresh_overlay(mut s)
     } else if cname == "Find in view" {
         s.find_open = true
@@ -695,6 +699,7 @@ fn switcher_create_note(mut s: App) needs { std.sys.Env, std.sys.Fs } {
 fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if s.results.len() == 0u64 || i >= s.results.len() { return }
     let name = s.results[i].clone()
+    let from_search = s.overlay is .Search || (s.overlay == .None && search_view_active(s))
     if s.overlay is .QuickSwitcher && i < s.result_create.len() && s.result_create[i] {
         switcher_create_note(mut s)
     } else if s.overlay is .LinkSuggest {
@@ -762,10 +767,9 @@ fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         }
         s.overlay = .None
     } else {
-        let ov = s.overlay
         let hit_line = if i < s.result_lines.len() { s.result_lines[i] } else { 0u64 }
         open_note(mut s, name)
-        if ov is .Search {
+        if from_search {
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
                 let text = s.panes[pi].tabs[ti].text.clone()
@@ -1830,10 +1834,10 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .SearchOpen => {
             save_tab_if_dirty(mut s)
-            s.overlay = .Search
-            s.query = ""
+            s.overlay = .None
+            open_search_tab(mut s)
             refresh_overlay(mut s)
-            cmds.focus(overlay_query_id(s))
+            cmds.focus(search_query_id(s))
         },
         .PaletteOpen => {
             s.overlay = .Palette
@@ -2267,12 +2271,13 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .SetImportDst(x) => { s.import_dst = x.clone() },
         .Submit => {},
         .ClickResult(i) => {
-            if s.overlay is .Search { record_search_query(mut s) }
+            if s.overlay is .Search || search_view_active(s) { record_search_query(mut s) }
             accept_result(mut s, i)
             if s.overlay == .None { cmds.focus(focus_id(s)) }
         },
         .PaletteRun(name) => {
             run_command(mut s, name)
+            if search_view_active(s) { cmds.focus(search_query_id(s)) }
         },
         .OverlayAccept => {
             if s.overlay is .CanvasText {
@@ -2282,6 +2287,12 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 let i = s.selected
                 accept_result(mut s, i)
                 if s.overlay == .None { cmds.focus(focus_id(s)) }
+            } else if search_view_active(s) {
+                if s.results.len() > 0u64 {
+                    record_search_query(mut s)
+                    accept_result(mut s, s.selected)
+                    cmds.focus(focus_id(s))
+                }
             }
         },
         .OverlayMove(d) => {

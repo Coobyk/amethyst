@@ -931,7 +931,7 @@ test "search view groups matches per file with counts and operator hints" {
         assert app.result_lines[0u64] == 2u64
         assert app.result_counts[0u64] == 2u64
         assert amethyst.search_total(app) == 2u64
-        let base = ui.key("root").child("body").child("center").child("overlay").child("search-card")
+        let base = ui.key("root").child("body").child("center").child("pane").child("search-view")
         assert w.slab.shown.find(base.child("search-query")) is .Some(_)
         assert w.slab.shown.find(base.child("search-ops")) is .Some(_)
         assert w.slab.shown.find(base.child("search-count-row")) is .Some(_)
@@ -953,7 +953,7 @@ test "search options bar toggles, explain panel and recent queries" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("needle".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let base = ui.key("root").child("body").child("center").child("overlay").child("search-card")
+        let base = ui.key("root").child("body").child("center").child("pane").child("search-view")
         let ops = base.child("search-ops")
         assert w.slab.shown.find(ops.child("search-opt-case")) is .Some(_)
         assert w.slab.shown.find(ops.child("search-opt-collapse")) is .Some(_)
@@ -973,9 +973,76 @@ test "search options bar toggles, explain panel and recent queries" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.OverlayAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.search_recent.len() == 1u64 && app.search_recent[0u64] == "needle"
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert w.slab.shown.find(base.child("search-recents")) is .Some(_)
         assert w.slab.shown.find(base.child("search-recents").child("search-recent-0")) is .Some(_)
+    }
+}
+
+test "ctrl+shift+f opens a docked search tab and reuses it" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-search-tab")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "one\ntwo needle\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let note_tabs = app.panes[0u64].tabs.len()
+        w.input_with(mut app, .Key { key: .Char { ch: 102u32 }, mods: ui.Mods { cmd: true, shift: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert app.panes[0u64].tabs.len() == note_tabs + 1u64
+        assert amethyst.active_tab_view(app) is .Search
+        assert amethyst.tab_title("", .Search) == "Search"
+        assert !app.recent.contains("".clone())
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let search_field = ui.key("root").child("body").child("center").child("pane").child("search-view").child("search-query")
+        assert w.slab.shown.find(search_field) is .Some(_)
+        assert w.focused() == search_field
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == note_tabs + 1u64
+        let search_i = app.panes[0u64].active
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CloseTab(0u64, search_i), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.panes[0u64].tabs.len() == note_tabs
+        assert !amethyst.search_view_active(app)
+        assert amethyst.current_tab(app) == .Some("Alpha.md")
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("search-view")) is .None
+    }
+}
+
+test "search tab typing groups results and clicking opens the note at its line" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-search-tab-click")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "one\ntwo needle\nthree\nneedle four\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "another needle\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("needle".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.results.len() == 2u64
+        assert app.results[0u64] == "Alpha.md" && app.results[1u64] == "Beta.md"
+        assert app.result_counts[0u64] == 2u64 && app.result_counts[1u64] == 1u64
+        assert amethyst.search_total(app) == 3u64
+        let base = ui.key("root").child("body").child("center").child("pane").child("search-view")
+        assert w.slab.shown.find(base.child("search-results").index(0u64).child("sg-head")) is .Some(_)
+        assert w.slab.shown.find(base.child("search-results").index(1u64).child("sg-head")) is .Some(_)
+        assert w.slab.shown.find(base.child("search-count-row").child("search-count")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ClickResult(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("Alpha.md")
+        assert amethyst.active_tab_view(app) is .Note
+        let ti = app.panes[0u64].active
+        assert app.panes[0u64].tabs[ti].cursor == 4u64
+        assert app.sel_anchor == 4u64
     }
 }
 
@@ -1482,9 +1549,8 @@ test "modal scrim renders for quick switcher palette search settings and help" {
 
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w.slab.shown.find(scrim) is .Some(_)
-        assert w.slab.shown.find(overlay.child("search-card")) is .Some(_)
-        w.input_with(mut app, .Activate { id: scrim }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert w.slab.shown.find(scrim) is .None
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("search-view")) is .Some(_)
         assert app.overlay == .None
 
         ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
