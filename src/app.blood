@@ -36,6 +36,8 @@ pub enum Msg {
     SplitPaneDown
     ResizePanes(f32)
     ResetPaneRatio
+    ResizePaneDivider(u64, f32)
+    ResetPaneDivider(u64)
     ClosePane(u64)
     QuickSwitcher
     SearchOpen
@@ -277,6 +279,8 @@ pub struct App {
     pub active_pane: u64
     pub pane_axis: u8
     pub pane_ratio: f32
+    pub pane_ratios: Vec<f32>
+    pub pane_axes: Vec<u8>
     pub mode: EditMode
     pub dark: bool
     pub sidebar: bool
@@ -487,6 +491,8 @@ pub fn fresh_app() -> App {
         active_pane: 0u64
         pane_axis: 0u8
         pane_ratio: 0.5
+        pane_ratios: []
+        pane_axes: []
         mode: EditMode.Source
         dark: true
         sidebar: true
@@ -775,6 +781,9 @@ pub fn load_vault(mut s: App, last_note: str, root: str) needs { std.sys.Env, st
     s.bookmarks = amethyst.features.load_bookmarks(s.vault)
     s.workspaces = amethyst.features.load_workspaces()
     s.panes = [Pane { tabs: [], active: 0u64, view: .Note }]
+    s.pane_ratios = []
+    s.pane_axes = []
+    s.pane_ratio = 0.5
     s.active_pane = 0u64
     s.ready = true
     if last_note.len() > 0u64 {
@@ -1115,10 +1124,16 @@ pub fn tab_for(s: App, path: str) -> Option<Tab> needs { std.sys.Fs } {
 }
 
 pub fn split_pane(mut s: App) needs { std.sys.Fs } {
+    split_pane_axis(mut s, s.pane_axis)
+}
+
+pub fn split_pane_axis(mut s: App, axis: u8) needs { std.sys.Fs } {
     let pi = active_pane(s)
     let path = current_tab(s) ?? ""
     let new_index = pi + 1u64
-    if s.panes.len() <= 1u64 { s.pane_ratio = 0.5 }
+    while s.pane_axes.len() < s.panes.len() { s.pane_axes.push(s.pane_axis) }
+    while s.pane_ratios.len() + 1u64 < s.panes.len() { s.pane_ratios.push(0.5) }
+    s.pane_axis = axis
     s.panes.push(Pane { tabs: [], active: 0u64, view: .Note })
     let last = s.panes.len() - 1u64
     let k = last
@@ -1127,6 +1142,18 @@ pub fn split_pane(mut s: App) needs { std.sys.Fs } {
         k -= 1u64
     }
     s.panes[new_index] = Pane { tabs: [], active: 0u64, view: .Note }
+    let na: Vec<u8> = []
+    for i in 0..s.pane_axes.len() + 1u64 {
+        if i == new_index { na.push(axis) } else if i < new_index { na.push(s.pane_axes[i]) } else { na.push(s.pane_axes[i - 1u64]) }
+    }
+    s.pane_axes = na
+    let gap_at = if new_index == 0u64 { 0u64 } else { new_index - 1u64 }
+    let nr: Vec<f32> = []
+    for i in 0..s.pane_ratios.len() + 1u64 {
+        if i == gap_at { nr.push(0.5) } else if i < gap_at { nr.push(s.pane_ratios[i]) } else { nr.push(s.pane_ratios[i - 1u64]) }
+    }
+    s.pane_ratios = nr
+    if gap_at == 0u64 { s.pane_ratio = 0.5 }
     s.active_pane = new_index
     if path.len() > 0u64 {
         let text = load_tab_text(s, path.clone())
@@ -1148,13 +1175,103 @@ pub fn close_pane(mut s: App, pi: u64) needs { std.sys.Fs, std.sys.Process } {
         if i != pi { np.push(s.panes[i].clone()) }
     }
     s.panes = np
+    if pi < s.pane_axes.len() {
+        let na: Vec<u8> = []
+        for i in 0..s.pane_axes.len() {
+            if i != pi { na.push(s.pane_axes[i]) }
+        }
+        s.pane_axes = na
+    }
+    let old_gaps = s.pane_ratios.len()
+    if old_gaps > 0u64 {
+        let gap_at = if pi == 0u64 { 0u64 } else { pi - 1u64 }
+        if gap_at < old_gaps {
+            let nr: Vec<f32> = []
+            for i in 0..old_gaps {
+                if i != gap_at { nr.push(s.pane_ratios[i]) }
+            }
+            s.pane_ratios = nr
+        }
+    }
     if s.active_pane > pi { s.active_pane -= 1u64 }
     if s.active_pane >= s.panes.len() { s.active_pane = s.panes.len() - 1u64 }
-    if s.panes.len() <= 1u64 { s.pane_ratio = 0.5 }
+    ensure_pane_layout(mut s)
 }
 
 pub fn clamp_pane_ratio(r: f32) -> f32 {
     if r < 0.2 { 0.2 } else if r > 0.8 { 0.8 } else { r }
+}
+
+pub fn pane_ratio_at(s: App, gap: u64) -> f32 {
+    if gap < s.pane_ratios.len() { return clamp_pane_ratio(s.pane_ratios[gap]) }
+    if gap == 0u64 { return clamp_pane_ratio(s.pane_ratio) }
+    0.5
+}
+
+pub fn set_pane_ratio(mut s: App, gap: u64, r: f32) {
+    let v = clamp_pane_ratio(r)
+    while s.pane_ratios.len() <= gap { s.pane_ratios.push(0.5) }
+    s.pane_ratios[gap] = v
+    if gap == 0u64 { s.pane_ratio = v }
+}
+
+pub fn reset_pane_gap(mut s: App, gap: u64) {
+    while s.pane_ratios.len() <= gap { s.pane_ratios.push(0.5) }
+    s.pane_ratios[gap] = 0.5
+    if gap == 0u64 { s.pane_ratio = 0.5 }
+}
+
+pub fn ensure_pane_layout(mut s: App) {
+    while s.pane_axes.len() < s.panes.len() { s.pane_axes.push(s.pane_axis) }
+    while s.pane_axes.len() > s.panes.len() {
+        let _ = s.pane_axes.pop() ?? 0u8
+    }
+    let want_gaps = if s.panes.len() > 1u64 { s.panes.len() - 1u64 } else { 0u64 }
+    while s.pane_ratios.len() < want_gaps { s.pane_ratios.push(0.5) }
+    while s.pane_ratios.len() > want_gaps {
+        let _ = s.pane_ratios.pop() ?? 0.5
+    }
+    if want_gaps > 0u64 { s.pane_ratio = clamp_pane_ratio(s.pane_ratios[0u64]) } else { s.pane_ratio = 0.5 }
+}
+
+pub fn pane_effective_axis(s: App, pi: u64) -> u8 {
+    if pi < s.pane_axes.len() { return s.pane_axes[pi] }
+    s.pane_axis
+}
+
+pub struct PaneGroup {
+    pub axis: u8
+    pub panes: Vec<u64>
+}
+
+pub fn pane_groups(s: App) -> Vec<PaneGroup> {
+    let groups: Vec<PaneGroup> = []
+    for pi in 0..s.panes.len() {
+        let ax = pane_effective_axis(s, pi)
+        if groups.len() > 0u64 && groups[groups.len() - 1u64].axis == ax {
+            groups[groups.len() - 1u64].panes.push(pi)
+        } else {
+            let ps: Vec<u64> = [pi]
+            groups.push(PaneGroup { axis: ax, panes: ps })
+        }
+    }
+    groups
+}
+
+/// Pane weights derived from the per-gap ratios. Each ratio splits the weighted
+/// pair `(pane i, pane i + 1)` as `r_i : (1 - r_i)`.
+pub fn pane_weights(s: App) -> Vec<f32> {
+    let w: Vec<f32> = []
+    let np = s.panes.len()
+    if np == 0u64 { return w }
+    let cur = 1.0
+    w.push(cur)
+    for gap in 0..np - 1u64 {
+        let r = pane_ratio_at(s, gap)
+        cur = cur * (1.0 - r) / r
+        w.push(cur)
+    }
+    w
 }
 
 pub fn prop_type_of(s: App, key: str) -> str {

@@ -2745,6 +2745,8 @@ test "split right and split down set axis and insert beside the active pane" {
         assert app.pane_axis == 0u8
         assert app.panes.len() == 2u64
         assert app.active_pane == 1u64
+        assert app.pane_axes.len() == 2u64 && app.pane_axes[0u64] == 0u8 && app.pane_axes[1u64] == 0u8
+        assert app.pane_ratios.len() == 1u64
         assert app.panes[1u64].tabs.len() == 1u64 && app.panes[1u64].tabs[0u64].path == "A.md"
         ui.dispatch_with(mut w, mut app, amethyst.Msg.FocusPane(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.active_pane == 0u64
@@ -2752,11 +2754,15 @@ test "split right and split down set axis and insert beside the active pane" {
         assert app.pane_axis == 1u8
         assert app.panes.len() == 3u64
         assert app.active_pane == 1u64
+        assert app.pane_axes.len() == 3u64 && app.pane_axes[1u64] == 1u8
+        assert app.pane_ratios.len() == 2u64
         assert app.panes[1u64].tabs.len() == 1u64 && app.panes[1u64].tabs[0u64].path == "A.md"
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SplitPane, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.pane_axis == 0u8
         assert app.panes.len() == 4u64
         assert app.active_pane == 2u64
+        assert app.pane_axes.len() == 4u64 && app.pane_axes[2u64] == 0u8
+        assert app.pane_ratios.len() == 3u64
     }
 }
 
@@ -2784,11 +2790,12 @@ test "rendered pane sizes follow pane_ratio and the divider is 4 px" {
         assert total > 0.0
         assert r0.w / total > 0.28 && r0.w / total < 0.32
         assert r0.w < r1.w
-        let dxi = w.slab.shown.find(row.child("pane-divider")) ?? u64.MAX
+        let dxi = w.slab.shown.find(row.child("pane-divider-0")) ?? u64.MAX
         assert dxi != u64.MAX
         let dr = w.slab.shown.presented[dxi]
         assert dr.w > 3.5 && dr.w < 4.5
         app.pane_axis = 1u8
+        app.pane_axes = [1u8, 1u8]
         ui.dispatch_with(mut w, mut app, amethyst.Msg.Noop, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let iy0 = w.slab.shown.find(ui.key("root").child("body").child("center").child("pane-row").child("pane-0")) ?? u64.MAX
@@ -2800,9 +2807,114 @@ test "rendered pane sizes follow pane_ratio and the divider is 4 px" {
         assert htotal > 0.0
         assert h0.h / htotal > 0.28 && h0.h / htotal < 0.32
         assert h0.h < h1.h
-        let dyi = w.slab.shown.find(ui.key("root").child("body").child("center").child("pane-row").child("pane-divider")) ?? u64.MAX
+        let dyi = w.slab.shown.find(ui.key("root").child("body").child("center").child("pane-row").child("pane-divider-0")) ?? u64.MAX
         assert dyi != u64.MAX
         assert w.slab.shown.presented[dyi].h > 3.5 && w.slab.shown.presented[dyi].h < 4.5
+    }
+}
+
+test "three panes use per-divider ratios and dividers" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-pane-three")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "alpha\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "A.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SplitPane, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SplitPane, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes.len() == 3u64
+        assert app.pane_ratios.len() == 2u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ResizePaneDivider(0u64, 0.25f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ResizePaneDivider(1u64, 0.6f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.pane_ratios[0u64] == 0.25
+        assert app.pane_ratios[1u64] == 0.6
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let row = ui.key("root").child("body").child("center").child("pane-row")
+        let i0 = w.slab.shown.find(row.child("pane-0")) ?? u64.MAX
+        let i1 = w.slab.shown.find(row.child("pane-1")) ?? u64.MAX
+        let i2 = w.slab.shown.find(row.child("pane-2")) ?? u64.MAX
+        assert i0 != u64.MAX && i1 != u64.MAX && i2 != u64.MAX
+        let d0 = w.slab.shown.find(row.child("pane-divider-0")) ?? u64.MAX
+        let d1 = w.slab.shown.find(row.child("pane-divider-1")) ?? u64.MAX
+        assert d0 != u64.MAX && d1 != u64.MAX
+        let r0 = w.slab.shown.presented[i0]
+        let r1 = w.slab.shown.presented[i1]
+        let r2 = w.slab.shown.presented[i2]
+        assert w.slab.shown.presented[d0].w > 3.5 && w.slab.shown.presented[d0].w < 4.5
+        assert w.slab.shown.presented[d1].w > 3.5 && w.slab.shown.presented[d1].w < 4.5
+        let total = r0.w + r1.w + r2.w
+        assert total > 0.0
+        assert r0.w < r1.w
+        assert r1.w / (r1.w + r2.w) > 0.55 && r1.w / (r1.w + r2.w) < 0.65
+        // Dragging the first divider only adjusts the first gap.
+        let dr0 = w.slab.shown.presented[d0]
+        let dx0 = dr0.x + 2.0
+        let dy0 = dr0.y + 100.0
+        w.input_with(mut app, .Down { x: dx0, y: dy0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert w.is_dragging()
+        w.input_with(mut app, .Move { x: dx0 - 120.0, y: dy0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.pane_ratios[0u64] < 0.25 && app.pane_ratios[0u64] >= 0.2
+        assert app.pane_ratios[1u64] == 0.6
+        w.input_with(mut app, .Up { x: dx0 - 120.0, y: dy0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        // Double-clicking the second divider resets only that gap.
+        let dd1 = w.slab.shown.find(row.child("pane-divider-1")) ?? u64.MAX
+        assert dd1 != u64.MAX
+        let dr1 = w.slab.shown.presented[dd1]
+        let dx1 = dr1.x + dr1.w * 0.5
+        let dy1 = dr1.y + 100.0
+        w.input_with(mut app, .Down { x: dx1, y: dy1 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: dx1, y: dy1 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Down { x: dx1, y: dy1 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: dx1, y: dy1 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.pane_ratios[1u64] == 0.5
+        assert app.pane_ratios[0u64] < 0.25
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ResetPaneDivider(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.pane_ratios[0u64] == 0.5
+    }
+}
+
+test "mixed pane axes render nested split groups" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-pane-mixed")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "alpha\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "A.md")
+        app.panes = [
+            amethyst.Pane { tabs: app.panes[0u64].tabs.clone(), active: 0u64, view: .Note },
+            amethyst.Pane { tabs: app.panes[0u64].tabs.clone(), active: 0u64, view: .Note },
+            amethyst.Pane { tabs: app.panes[0u64].tabs.clone(), active: 0u64, view: .Note },
+        ]
+        app.pane_axis = 0u8
+        app.pane_axes = [0u8, 1u8, 1u8]
+        app.pane_ratios = [0.5f32, 0.5f32]
+        app.pane_ratio = 0.5
+        app.active_pane = 2u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let row = ui.key("root").child("body").child("center").child("pane-row")
+        let i0 = w.slab.shown.find(row.child("pane-0")) ?? u64.MAX
+        let grp = w.slab.shown.find(row.child("pane-grp-1")) ?? u64.MAX
+        let i1 = w.slab.shown.find(row.child("pane-grp-1").child("pane-1")) ?? u64.MAX
+        let i2 = w.slab.shown.find(row.child("pane-grp-1").child("pane-2")) ?? u64.MAX
+        assert i0 != u64.MAX && grp != u64.MAX && i1 != u64.MAX && i2 != u64.MAX
+        let r0 = w.slab.shown.presented[i0]
+        let g1 = w.slab.shown.presented[grp]
+        let r1 = w.slab.shown.presented[i1]
+        let r2 = w.slab.shown.presented[i2]
+        assert r0.w > 0.0 && g1.w > 0.0
+        assert r1.h > 0.0 && r2.h > 0.0
+        assert r1.y < r2.y
+        assert g1.x > r0.x
     }
 }
 
@@ -2820,7 +2932,7 @@ test "dragging the pane divider changes and clamps pane_ratio" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SplitPane, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let row = ui.key("root").child("body").child("center").child("pane-row")
-        let di = w.slab.shown.find(row.child("pane-divider")) ?? u64.MAX
+        let di = w.slab.shown.find(row.child("pane-divider-0")) ?? u64.MAX
         assert di != u64.MAX
         let dr = w.slab.shown.presented[di]
         let cx = dr.x + dr.w * 0.5
@@ -2856,7 +2968,7 @@ test "double-clicking the pane divider resets pane_ratio" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.ResizePanes(0.72f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let row = ui.key("root").child("body").child("center").child("pane-row")
-        let di = w.slab.shown.find(row.child("pane-divider")) ?? u64.MAX
+        let di = w.slab.shown.find(row.child("pane-divider-0")) ?? u64.MAX
         assert di != u64.MAX
         let dr = w.slab.shown.presented[di]
         let cx = dr.x + dr.w * 0.5

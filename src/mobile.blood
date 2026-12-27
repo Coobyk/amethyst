@@ -10,10 +10,11 @@ fn mobile_title(s: App) -> str {
     if v.len() > 0u64 { v } else { "Amethyst".clone() }
 }
 
-fn pane_divider(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palette, side_by_side: bool, origin: f32, span: f32) {
+fn pane_divider(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palette, side_by_side: bool, origin: f32, span: f32, gap: u64) {
     let hover_ink = ui.Color.with_alpha(p.accent, 0.45)
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(hover_ink), pressed_bg: .Some(hover_ink), animate: true })
     let line_ink = p.border
+    let safe_span = if span > 0.0 { span } else { 1.0 }
     if side_by_side {
         let h = v.vp().h
         v.canvas_static_styled(key, ui.Size { w: 4.0, h }, st, |mut c: ui.canvas.Ctx| {
@@ -29,8 +30,8 @@ fn pane_divider(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palette, side_b
         match ev.kind {
             .Move => {
                 let pos = if side_by_side { ev.x } else { ev.y }
-                let raw = (pos - origin) / span
-                .Some(.ResizePanes(amethyst.clamp_pane_ratio(raw)))
+                let raw = (pos - origin) / safe_span
+                .Some(.ResizePaneDivider(gap, amethyst.clamp_pane_ratio(raw)))
             }
             _ => .None
         }
@@ -38,11 +39,88 @@ fn pane_divider(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palette, side_b
     v.on_input(|move ev: ui.InputEvent| -> ui.Reply<Msg> {
         match ev.kind {
             .Down { button, clicks } => {
-                if button is .Left && clicks >= 2u32 { .Send(.ResetPaneRatio) } else { .Pass }
+                if button is .Left && clicks >= 2u32 { .Send(.ResetPaneDivider(gap)) } else { .Pass }
             }
             _ => .Pass
         }
     })
+}
+
+fn draw_linear_children(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, ids: Vec<u64>, axis: u8, origin: f32, avail: f32, weights: Vec<f32>, content_w: f32) {
+    let k = ids.len()
+    if k == 0u64 { return }
+    let total: f32 = 0.0
+    for pi in ids {
+        if pi < weights.len() { total += weights[pi] }
+    }
+    if total <= 0.0 { total = 1.0 }
+    let pos = origin
+    for idx in 0..k {
+        let pi = ids[idx]
+        let w = if pi < weights.len() { weights[pi] } else { 1.0 }
+        let size = avail * w / total
+        let pair_start = pos
+        if axis == 0u8 {
+            v.col("pane-${pi}", ui.Box { h: .Fill, w: .Fixed(size) }, |mut v| {
+                draw_pane(s, pi, mut v, p, size - 10.0, true)
+            })
+        } else {
+            v.row("pane-${pi}", ui.Box { h: .Fixed(size), w: .Fill }, |mut v| {
+                draw_pane(s, pi, mut v, p, content_w - 10.0, true)
+            })
+        }
+        pos += size
+        if idx + 1u64 < k {
+            let nxt = ids[idx + 1u64]
+            let nw = if nxt < weights.len() { weights[nxt] } else { 1.0 }
+            let next_size = avail * nw / total
+            pane_divider(mut v, "pane-divider-${pi}", p, axis == 0u8, pair_start, size + next_size, pi)
+            pos += 4.0
+        }
+    }
+}
+
+fn draw_pane_group(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, gi: u64, g: amethyst.PaneGroup, gstart: f32, gsize: f32, root_axis: u8, weights: Vec<f32>, center_x: f32, center_w: f32, ch: f32, y0: f32) {
+    let k = g.panes.len()
+    if k == 1u64 {
+        let pi = g.panes[0u64]
+        if root_axis == 0u8 {
+            v.col("pane-${pi}", ui.Box { h: .Fill, w: .Fixed(gsize) }, |mut v| {
+                draw_pane(s, pi, mut v, p, gsize - 10.0, true)
+            })
+        } else {
+            v.row("pane-${pi}", ui.Box { h: .Fixed(gsize), w: .Fill }, |mut v| {
+                draw_pane(s, pi, mut v, p, center_w - 10.0, true)
+            })
+        }
+        return
+    }
+    let divs = (k - 1u64).to_f32() * 4.0
+    let gavail = if g.axis == 0u8 {
+        if root_axis == 0u8 { gsize - divs } else { center_w - divs }
+    } else {
+        if root_axis == 1u8 { gsize - divs } else { ch - divs }
+    }
+    let gorigin = if g.axis == 0u8 {
+        if root_axis == 0u8 { gstart } else { center_x }
+    } else {
+        if root_axis == 1u8 { gstart } else { y0 }
+    }
+    let content_w = if root_axis == 0u8 { gsize } else { center_w }
+    let gbox = if root_axis == 0u8 {
+        ui.Box { h: .Fill, w: .Fixed(gsize), gap: 0.0 }
+    } else {
+        ui.Box { h: .Fixed(gsize), w: .Fill, gap: 0.0 }
+    }
+    if g.axis == 0u8 {
+        v.row("pane-grp-${gi}", gbox, |mut v| {
+            draw_linear_children(s, mut v, p, g.panes.clone(), 0u8, gorigin, gavail, weights.clone(), content_w)
+        })
+    } else {
+        v.col("pane-grp-${gi}", gbox, |mut v| {
+            draw_linear_children(s, mut v, p, g.panes.clone(), 1u8, gorigin, gavail, weights.clone(), content_w)
+        })
+    }
 }
 
 fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w: f32, center_x: f32) {
@@ -65,58 +143,84 @@ fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
             draw_pane(s, 0u64, mut v, p, center_w, false)
         } else {
             let np = s.panes.len()
-            if np == 2u64 {
-                let ratio = amethyst.clamp_pane_ratio(s.pane_ratio)
-                if s.pane_axis == 1u8 {
-                    let ch0 = vp.h - 63.0
-                    let ch = if ch0 < 200.0 { 200.0 } else { ch0 }
-                    let avail = ch - 4.0
-                    let h0 = avail * ratio
-                    let h1 = avail - h0
-                    let y0 = if s.mobile { 46.0 } else if s.ready { amethyst.theme.HEADER_H } else { 0.0 }
-                    v.col("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
-                        v.row("pane-0", ui.Box { h: .Fixed(h0), w: .Fill }, |mut v| {
-                            draw_pane(s, 0u64, mut v, p, center_w - 10.0, true)
-                        })
-                        pane_divider(mut v, "pane-divider", p, false, y0, avail)
-                        v.row("pane-1", ui.Box { h: .Fixed(h1), w: .Fill }, |mut v| {
-                            draw_pane(s, 1u64, mut v, p, center_w - 10.0, true)
-                        })
+            let groups = amethyst.pane_groups(s)
+            let weights = amethyst.pane_weights(s)
+            let ch0 = vp.h - 63.0
+            let ch = if ch0 < 200.0 { 200.0 } else { ch0 }
+            let y0 = if s.mobile { 46.0 } else if s.ready { amethyst.theme.HEADER_H } else { 0.0 }
+            if groups.len() <= 1u64 {
+                let axis = if groups.len() == 1u64 { groups[0u64].axis } else { s.pane_axis }
+                let ids: Vec<u64> = []
+                for pi in 0..np { ids.push(pi) }
+                let divs = (np - 1u64).to_f32() * 4.0
+                if axis == 0u8 {
+                    let avail = center_w - divs
+                    v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+                        draw_linear_children(s, mut v, p, ids.clone(), 0u8, center_x, avail, weights.clone(), center_w)
                     })
                 } else {
-                    let avail = center_w - 4.0
-                    let w0 = avail * ratio
-                    let w1 = avail - w0
-                    v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
-                        v.col("pane-0", ui.Box { h: .Fill, w: .Fixed(w0) }, |mut v| {
-                            draw_pane(s, 0u64, mut v, p, w0 - 10.0, true)
-                        })
-                        pane_divider(mut v, "pane-divider", p, true, center_x, avail)
-                        v.col("pane-1", ui.Box { h: .Fill, w: .Fixed(w1) }, |mut v| {
-                            draw_pane(s, 1u64, mut v, p, w1 - 10.0, true)
-                        })
+                    let avail = ch - divs
+                    v.col("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+                        draw_linear_children(s, mut v, p, ids.clone(), 1u8, y0, avail, weights.clone(), center_w)
                     })
                 }
-            } else if s.pane_axis == 1u8 {
-                let ch0 = vp.h - 63.0
-                let ch = if ch0 < 200.0 { 200.0 } else { ch0 }
-                let ph = ch / np.to_f32()
-                v.col("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
-                    for pi in 0..np {
-                        v.row("pane-${pi}", ui.Box { h: .Fixed(ph), w: .Fill }, |mut v| {
-                            draw_pane(s, pi, mut v, p, center_w - 10.0, true)
-                        })
-                    }
-                })
             } else {
-                let pw = center_w / np.to_f32()
-                v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 1.0 }, |mut v| {
-                    for pi in 0..np {
-                        v.col("pane-${pi}", ui.Box { h: .Fill, w: .Fixed(pw) }, |mut v| {
-                            draw_pane(s, pi, mut v, p, pw - 10.0, true)
-                        })
+                let root_axis = s.pane_axis
+                let total_w: f32 = 0.0
+                for gi in 0..groups.len() {
+                    for pi in groups[gi].panes {
+                        if pi < weights.len() { total_w += weights[pi] }
                     }
-                })
+                }
+                if total_w <= 0.0 { total_w = 1.0 }
+                let root_divs = (groups.len() - 1u64).to_f32() * 4.0
+                if root_axis == 0u8 {
+                    let avail = center_w - root_divs
+                    v.row("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+                        let pos = center_x
+                        for gi in 0..groups.len() {
+                            let g = groups[gi].clone()
+                            let gw: f32 = 0.0
+                            for pi in g.panes { if pi < weights.len() { gw += weights[pi] } }
+                            let gsize = avail * gw / total_w
+                            let gstart = pos
+                            draw_pane_group(s, mut v, p, gi, g.clone(), gstart, gsize, root_axis, weights.clone(), center_x, center_w, ch, y0)
+                            pos += gsize
+                            if gi + 1u64 < groups.len() {
+                                let ng = groups[gi + 1u64].clone()
+                                let ngw: f32 = 0.0
+                                for pi in ng.panes { if pi < weights.len() { ngw += weights[pi] } }
+                                let next_size = avail * ngw / total_w
+                                let gap = g.panes[g.panes.len() - 1u64]
+                                pane_divider(mut v, "pane-divider-${gap}", p, true, gstart, gsize + next_size, gap)
+                                pos += 4.0
+                            }
+                        }
+                    })
+                } else {
+                    let avail = ch - root_divs
+                    v.col("pane-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+                        let pos = y0
+                        for gi in 0..groups.len() {
+                            let g = groups[gi].clone()
+                            let gw: f32 = 0.0
+                            for pi in g.panes { if pi < weights.len() { gw += weights[pi] } }
+                            let gsize = avail * gw / total_w
+                            let gstart = pos
+                            draw_pane_group(s, mut v, p, gi, g.clone(), gstart, gsize, root_axis, weights.clone(), center_x, center_w, ch, y0)
+                            pos += gsize
+                            if gi + 1u64 < groups.len() {
+                                let ng = groups[gi + 1u64].clone()
+                                let ngw: f32 = 0.0
+                                for pi in ng.panes { if pi < weights.len() { ngw += weights[pi] } }
+                                let next_size = avail * ngw / total_w
+                                let gap = g.panes[g.panes.len() - 1u64]
+                                pane_divider(mut v, "pane-divider-${gap}", p, false, gstart, gsize + next_size, gap)
+                                pos += 4.0
+                            }
+                        }
+                    })
+                }
             }
         }
     })

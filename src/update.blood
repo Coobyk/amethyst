@@ -2,7 +2,20 @@ namespace amethyst
 
 fn pane_root(s: App) -> ui.Id {
     if s.panes.len() > 1u64 {
-        return ui.key("root").child("body").child("center").child("pane-row").child("pane-${active_pane(s)}").child("pane")
+        let pi = active_pane(s)
+        let base = ui.key("root").child("body").child("center").child("pane-row")
+        let groups = pane_groups(s)
+        if groups.len() > 1u64 {
+            for gi in 0..groups.len() {
+                if groups[gi].panes.contains(pi) {
+                    if groups[gi].panes.len() > 1u64 {
+                        return base.child("pane-grp-${gi}").child("pane-${pi}").child("pane")
+                    }
+                    return base.child("pane-${pi}").child("pane")
+                }
+            }
+        }
+        return base.child("pane-${pi}").child("pane")
     }
     ui.key("root").child("body").child("center").child("pane")
 }
@@ -338,8 +351,7 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.status_ok = true
         save_ui_state(s)
     } else if cname == "New note in new pane" {
-        s.pane_axis = 0u8
-        split_pane(mut s)
+        split_pane_axis(mut s, 0u8)
         let folder = amethyst.util.dirname(current_tab(s) ?? "")
         let rel = amethyst.vault.create_note(s.vault, folder, "")
         s.files = amethyst.vault.scan(s.vault)
@@ -407,11 +419,9 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.workspace_name = ""
         s.workspaces = amethyst.features.load_workspaces()
     } else if cname == "Split pane" || cname == "Split right" {
-        s.pane_axis = 0u8
-        split_pane(mut s)
+        split_pane_axis(mut s, 0u8)
     } else if cname == "Split pane down" || cname == "Split down" {
-        s.pane_axis = 1u8
-        split_pane(mut s)
+        split_pane_axis(mut s, 1u8)
     } else if cname == "Rename note" || cname == "Rename file" {
         if current_tab(s) is .Some(p) { s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
     } else if cname == "Delete note" || cname == "Delete file" {
@@ -1809,18 +1819,22 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             cmds.focus(focus_id(s))
         },
         .SplitPane => {
-            s.pane_axis = 0u8
-            split_pane(mut s)
+            split_pane_axis(mut s, 0u8)
         },
         .SplitPaneDown => {
-            s.pane_axis = 1u8
-            split_pane(mut s)
+            split_pane_axis(mut s, 1u8)
         },
         .ResizePanes(r) => {
-            s.pane_ratio = clamp_pane_ratio(r)
+            set_pane_ratio(mut s, 0u64, r)
         },
         .ResetPaneRatio => {
-            s.pane_ratio = 0.5
+            reset_pane_gap(mut s, 0u64)
+        },
+        .ResizePaneDivider(gap, r) => {
+            set_pane_ratio(mut s, gap, r)
+        },
+        .ResetPaneDivider(gap) => {
+            reset_pane_gap(mut s, gap)
         },
         .ClosePane(pi) => {
             close_pane(mut s, pi)
@@ -2212,6 +2226,10 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     s.sidebar = w.sidebar
                     s.right = w.right
                     s.pane_axis = w.axis
+                    s.pane_ratios = []
+                    s.pane_axes = []
+                    s.pane_ratio = 0.5
+                    ensure_pane_layout(mut s)
                     s.overlay = .None
                     save_ui_state(s)
                     s.status = "Opened workspace ${w.name}"
@@ -3590,8 +3608,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     switcher_create_note(mut s)
                 } else {
                     let p = s.results[s.selected].clone()
-                    s.pane_axis = 0u8
-                    split_pane(mut s)
+                    split_pane_axis(mut s, 0u8)
                     open_note(mut s, p)
                     save_ui_state(s)
                 }
@@ -3631,8 +3648,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     if mods.opt {
                         if s.results.len() > 0u64 && s.selected < s.results.len() {
                             let p = s.results[s.selected].clone()
-                            s.pane_axis = 0u8
-                            split_pane(mut s)
+                            split_pane_axis(mut s, 0u8)
                             open_note(mut s, p)
                             save_ui_state(s)
                         }
@@ -3764,6 +3780,8 @@ fn tab_split_out(mut s: App, src_pi: u64, src_ti: u64, side: u8) {
     if s.panes[src_pi].tabs.len() == 0u64 { s.panes[src_pi].active = 0u64 }
     let at = if side == 1u8 { src_pi } else { src_pi + 1u64 }
     let view = moved.view
+    while s.pane_axes.len() < s.panes.len() { s.pane_axes.push(s.pane_axis) }
+    while s.pane_ratios.len() + 1u64 < s.panes.len() { s.pane_ratios.push(0.5) }
     s.panes.push(Pane { tabs: [], active: 0u64, view: .Note })
     let last = s.panes.len() - 1u64
     let k = last
@@ -3775,6 +3793,17 @@ fn tab_split_out(mut s: App, src_pi: u64, src_ti: u64, side: u8) {
     s.panes[at].tabs.push(moved)
     s.panes[at].active = 0u64
     s.panes[at].view = view
+    let na: Vec<u8> = []
+    for i in 0..s.pane_axes.len() + 1u64 {
+        if i == at { na.push(0u8) } else if i < at { na.push(s.pane_axes[i]) } else { na.push(s.pane_axes[i - 1u64]) }
+    }
+    s.pane_axes = na
+    let gap_at = if at == 0u64 { 0u64 } else { at - 1u64 }
+    let nr: Vec<f32> = []
+    for i in 0..s.pane_ratios.len() + 1u64 {
+        if i == gap_at { nr.push(0.5) } else if i < gap_at { nr.push(s.pane_ratios[i]) } else { nr.push(s.pane_ratios[i - 1u64]) }
+    }
+    s.pane_ratios = nr
     s.active_pane = at
     s.pane_axis = 0u8
     s.tab_scroll_auto = true
