@@ -109,6 +109,70 @@ pub fn command_hotkey(name: str) -> str {
     else { "".clone() }
 }
 
+pub fn command_category(item: str) -> str {
+    let sfx = command_suffix(item.clone())
+    if item.len() > sfx.len() + 2u64 {
+        return item[..item.len() - sfx.len() - 2u64].trim().clone()
+    }
+    "".clone()
+}
+
+pub fn command_enabled(s: App, item: str) -> bool {
+    let cat = command_category(item.clone())
+    if cat == "Graph" && !s.plugin_graph { return false }
+    if cat == "Daily notes" && !s.plugin_daily_notes { return false }
+    true
+}
+
+pub fn active_commands(s: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in palette_commands() {
+        if command_enabled(s, c.clone()) { out.push(c.clone()) }
+    }
+    out
+}
+
+/// Palette commands visible to the Hotkeys settings list, filtered by command name.
+pub fn hotkey_rows(s: App, q: str) -> Vec<str> {
+    let query = q.trim().clone()
+    let out: Vec<str> = []
+    for c in active_commands(s) {
+        if query.len() == 0u64 || amethyst.util.contains_ci(command_suffix(c.clone()), query.clone()) {
+            out.push(c.clone())
+        }
+    }
+    out
+}
+
+pub fn core_plugins() -> Vec<(str, str, str)> {
+    let p: Vec<(str, str, str)> = []
+    p.push(("graph".clone(), "Graph view".clone(), "Visualise notes and links as a network.".clone()))
+    p.push(("canvas".clone(), "Canvas".clone(), "Arrange notes, media and cards on an infinite canvas.".clone()))
+    p.push(("backlinks".clone(), "Backlinks".clone(), "Show incoming links to the current note.".clone()))
+    p.push(("outline".clone(), "Outline".clone(), "Show a heading outline for the current note.".clone()))
+    p.push(("templates".clone(), "Templates".clone(), "Insert reusable note templates.".clone()))
+    p.push(("daily_notes".clone(), "Daily notes".clone(), "Open the note for today's date.".clone()))
+    p.push(("bookmarks".clone(), "Bookmarks".clone(), "Pin notes for quick access.".clone()))
+    p.push(("sync".clone(), "Sync".clone(), "Sync vault changes with a server.".clone()))
+    p
+}
+
+pub fn plugin_enabled(s: App, key: str) -> bool {
+    if key == "graph" { s.plugin_graph }
+    else if key == "canvas" { s.plugin_canvas }
+    else if key == "backlinks" { s.plugin_backlinks }
+    else if key == "outline" { s.plugin_outline }
+    else if key == "templates" { s.plugin_templates }
+    else if key == "daily_notes" { s.plugin_daily_notes }
+    else if key == "bookmarks" { s.plugin_bookmarks }
+    else if key == "sync" { s.plugin_sync }
+    else { false }
+}
+
+pub fn app_version() -> str { "1.0.0".clone() }
+
+pub fn app_description() -> str { "A local-first Markdown knowledge base for your notes, links and canvases.".clone() }
+
 fn icon_button(mut v: ui.View<Msg>, key: str, name: str, p: amethyst.theme.Palette, active: bool, box: f32, move msg: Msg) {
     let st = v.style(ui.Style { bg: .Some(if active { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
     let ink = if active { p.text } else { ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY) }
@@ -344,10 +408,14 @@ fn draw_ribbon(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         icon_button_wh(mut v, "r-files", "files", p, s.sidebar, 28.0, 24.0, .ToggleSidebar)
         icon_button_wh(mut v, "r-search", "search", p, false, 28.0, 24.0, .SearchOpen)
         icon_button_wh(mut v, "r-quick", "refresh", p, false, 28.0, 24.0, .QuickSwitcher)
-        icon_button_wh(mut v, "r-graph", "graph", p, active_pane_view(s) is .Graph, 28.0, 24.0, .SetView(.Graph))
+        if s.plugin_graph {
+            icon_button_wh(mut v, "r-graph", "graph", p, active_pane_view(s) is .Graph, 28.0, 24.0, .SetView(.Graph))
+        }
         icon_button_wh(mut v, "r-canvas", "canvas", p, false, 28.0, 24.0, .NewCanvasOpen)
         icon_button_wh(mut v, "r-new", "new-note", p, false, 28.0, 24.0, .NewNoteOpen)
-        icon_button_wh(mut v, "r-daily", "calendar", p, false, 28.0, 24.0, .OpenDaily)
+        if s.plugin_daily_notes {
+            icon_button_wh(mut v, "r-daily", "calendar", p, false, 28.0, 24.0, .OpenDaily)
+        }
         icon_button_wh(mut v, "r-template", "template", p, false, 28.0, 24.0, .OpenTemplates)
         icon_button_wh(mut v, "r-history", "history", p, false, 28.0, 24.0, .OpenHistory)
         icon_button_wh(mut v, "r-sync", "refresh", p, false, 28.0, 24.0, .SyncOpen)
@@ -1488,7 +1556,7 @@ fn settings_plain_row(mut v: ui.View<Msg>, key: str, label: str, value: str, p: 
     })
 }
 
-fn settings_section_matches(ci: u64, q: str) -> bool {
+fn settings_section_matches(s: App, ci: u64, q: str) -> bool {
     if ci == 0u64 {
         return settings_matches(q.clone(), "Default editing mode", "Live Preview renders Markdown as you type.")
             || settings_matches(q.clone(), "Auto-reveal active file", "Scroll the file explorer to the note you open.")
@@ -1506,8 +1574,19 @@ fn settings_section_matches(ci: u64, q: str) -> bool {
             || settings_matches(q.clone(), "Right sidebar", "Show backlinks, outline and properties on the right.")
     }
     if ci == 3u64 {
+        return hotkey_rows(s, q).len() > 0u64
+    }
+    if ci == 4u64 {
+        for plugin in core_plugins() {
+            if settings_matches(q.clone(), plugin.1.clone(), plugin.2.clone()) { return true }
+        }
+        return false
+    }
+    if ci == 5u64 {
         return settings_matches(q.clone(), "Vault", "Path of the open vault.")
-            || settings_matches(q.clone(), "Amethyst", "Version and keyboard shortcuts.")
+            || settings_matches(q.clone(), "Amethyst", "Version, description and keyboard shortcuts.")
+            || settings_matches(q.clone(), "View spec", "Open the Amethyst specification.")
+            || settings_matches(q.clone(), app_description(), "About Amethyst")
     }
     false
 }
@@ -1515,6 +1594,10 @@ fn settings_section_matches(ci: u64, q: str) -> bool {
 fn draw_settings_section(ci: u64, s: App, q: str, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let head_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(15.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets { top: 4.0, bottom: 2.0, left: 2.0, right: 2.0, specified: true } })
     let hint_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+    let cat_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets { top: 6.0, bottom: 2.0, left: 2.0, right: 2.0, specified: true } })
+    let command_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.5, amethyst.fonts.REGULAR) })
+    let key_st = v.style(ui.Style { bg: .Some(p.code_bg), color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.MEDIUM), pad: ui.Insets.xy(7.0, 2.0), radius: 5.0, border_w: 1.0, border: .Some(p.border) })
+    let hk_row_st = v.style(ui.Style { bg: .Some(p.surface), radius: 7.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(12.0, 7.0) })
     if ci == 0u64 {
         v.text("sec-editor", "Editor", head_st)
         if settings_matches(q.clone(), "Default editing mode", "Live Preview renders Markdown as you type.") {
@@ -1552,14 +1635,57 @@ fn draw_settings_section(ci: u64, s: App, q: str, mut v: ui.View<Msg>, p: amethy
             settings_toggle_row(mut v, "row-right", "Right sidebar", "Show backlinks, outline and properties on the right.", if s.right { "On" } else { "Off" }, p, s.right, .ToggleRight)
         }
     } else if ci == 3u64 {
+        v.text("sec-hotkeys", "Hotkeys", head_st)
+        let rows = hotkey_rows(s, q.clone())
+        if rows.len() == 0u64 {
+            v.text("hotkeys-empty", "No hotkeys found.", hint_st)
+        }
+        let cats: Vec<str> = []
+        for r in rows.clone() {
+            let c = command_category(r.clone())
+            if !cats.contains(c.clone()) { cats.push(c) }
+        }
+        let idx = 0u64
+        for c in cats.clone() {
+            v.text("hk-cat-${idx}", c.clone(), cat_st)
+            for r in rows.clone() {
+                if command_category(r.clone()) == c {
+                    let sfx = command_suffix(r.clone())
+                    let hk = command_hotkey(r.clone())
+                    let k = idx
+                    v.row("hk-row-${k}", ui.Box { gap: 10.0, h: .Fixed(30.0), w: .Fill, align: .Center, style: hk_row_st }, |mut v| {
+                        v.text("hk-name", sfx.clone(), command_st)
+                        v.spacer("g", .Fill, .Fixed(1.0))
+                        v.text("hk-key", if hk.len() > 0u64 { hk.clone() } else { "—".clone() }, key_st)
+                    })
+                    idx += 1u64
+                }
+            }
+        }
+    } else if ci == 4u64 {
+        v.text("sec-core", "Core plugins", head_st)
+        for plugin in core_plugins() {
+            let key = plugin.0.clone()
+            let label = plugin.1.clone()
+            let desc = plugin.2.clone()
+            if settings_matches(q.clone(), label.clone(), desc.clone()) {
+                let on = plugin_enabled(s, key.clone())
+                settings_toggle_row(mut v, "row-plugin-${key}", label, desc, if on { "On" } else { "Off" }, p, on, .TogglePlugin(key))
+            }
+        }
+    } else if ci == 5u64 {
         v.text("sec-about", "About", head_st)
         if settings_matches(q.clone(), "Vault", "Path of the open vault.") {
             settings_plain_row(mut v, "row-vault", "Vault", if s.vault.len() > 0u64 { s.vault.clone() } else { "No vault open".clone() }, p)
         }
-        if settings_matches(q.clone(), "Amethyst", "Version and keyboard shortcuts.") {
-            settings_plain_row(mut v, "row-version", "Amethyst", "0.1.0".clone(), p)
+        if settings_matches(q.clone(), "Amethyst", "Version, description and keyboard shortcuts.") {
+            settings_plain_row(mut v, "row-app", "Amethyst", app_version(), p)
             settings_plain_row(mut v, "row-notes", "Notes in vault", "${s.files.len()}", p)
+            v.text("about-desc", app_description(), hint_st)
             v.text("about-shortcuts", "Ctrl+, settings  ·  Ctrl+Shift+F search  ·  Ctrl+P command palette  ·  Ctrl+O quick switcher", hint_st)
+        }
+        if settings_matches(q.clone(), "View spec", "Open the Amethyst specification.") {
+            settings_plain_row(mut v, "row-spec", "View spec", "amethyst_spec/10-dialogs-menus.md", p)
         }
     }
 }
@@ -2207,7 +2333,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         let modal_h = if vp.h > 720.0 { 560.0 } else if vp.h > 300.0 { vp.h - 140.0 } else { 200.0 }
         let modal_st = v.style(ui.Style { bg: .Some(p.surface), radius: 12.0, border_w: 1.0, border: .Some(p.border), fade_enter: true, animate: true })
         let nav_st = v.style(ui.Style { bg: .Some(p.panel), radius: 0.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(8.0) })
-        let cats: Vec<str> = ["Editor", "Files and links", "Appearance", "About"]
+        let cats: Vec<str> = ["Editor", "Files and links", "Appearance", "Hotkeys", "Core plugins", "About"]
         let q = amethyst.util.lower(s.settings_query.trim().clone())
         let searching = q.len() > 0u64
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
@@ -2230,6 +2356,8 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                                 if i == 0u64 { tiny_icon(mut v, "nc", "pencil", if selected { p.accent } else { p.muted }, 13.0) }
                                 else if i == 1u64 { tiny_icon(mut v, "nc", "files", if selected { p.accent } else { p.muted }, 13.0) }
                                 else if i == 2u64 { tiny_icon(mut v, "nc", "gem", if selected { p.accent } else { p.muted }, 13.0) }
+                                else if i == 3u64 { tiny_icon(mut v, "nc", "command", if selected { p.accent } else { p.muted }, 13.0) }
+                                else if i == 4u64 { tiny_icon(mut v, "nc", "sparkles", if selected { p.accent } else { p.muted }, 13.0) }
                                 else { tiny_icon(mut v, "nc", "help", if selected { p.accent } else { p.muted }, 13.0) }
                                 v.text("t", cats[i].clone(), tx)
                             })
@@ -2241,7 +2369,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                             if searching {
                                 let any_shown = false
                                 for i in 0..cats.len() {
-                                    if settings_section_matches(i, q.clone()) {
+                                    if settings_section_matches(s, i, q.clone()) {
                                         draw_settings_section(i, s, q.clone(), mut v, p)
                                         any_shown = true
                                     }

@@ -117,7 +117,7 @@ fn refresh_overlay(mut s: App) {
             }
         }
     } else if s.overlay is .Palette {
-        let cmds = palette_commands()
+        let cmds = active_commands(s)
         let sorted: Vec<str> = []
         for c in cmds.clone() { sorted.push(c.clone()) }
         sorted.sort_by { a, b => std.Ord.cmp(amethyst.util.lower(amethyst.command_suffix(a.clone())), amethyst.util.lower(amethyst.command_suffix(b.clone()))) }
@@ -285,6 +285,7 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.new_name = ""
         s.new_folder = if s.vault.len() > 0u64 { amethyst.util.dirname(current_tab(s) ?? "") } else { "" }
     } else if cname == "Open graph view" || cname == "Graph view" {
+        if !s.plugin_graph { return }
         let pi = active_pane(s)
         if s.panes.len() > 0u64 { s.panes[pi].view = .Graph }
     } else if cname == "Toggle theme" {
@@ -322,6 +323,7 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.status = ""
         s.status_ok = true
     } else if cname == "Open today's daily note" {
+        if !s.plugin_daily_notes { return }
         open_daily(mut s)
     } else if cname == "Insert template" {
         s.overlay = .Template
@@ -1926,7 +1928,9 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
         },
         .ToggleBookmark => { toggle_bookmark(mut s) },
-        .OpenDaily => { open_daily(mut s) },
+        .OpenDaily => {
+            if s.plugin_daily_notes { open_daily(mut s) }
+        },
         .OpenTemplates => {
             s.overlay = .Template
             s.query = ""
@@ -2097,12 +2101,26 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if commit { save_ui_state(s) }
         },
         .ToggleTheme => { s.dark = !s.dark; save_ui_state(s) },
+        .TogglePlugin(k) => {
+            if k == "graph" { s.plugin_graph = !s.plugin_graph }
+            else if k == "canvas" { s.plugin_canvas = !s.plugin_canvas }
+            else if k == "backlinks" { s.plugin_backlinks = !s.plugin_backlinks }
+            else if k == "outline" { s.plugin_outline = !s.plugin_outline }
+            else if k == "templates" { s.plugin_templates = !s.plugin_templates }
+            else if k == "daily_notes" { s.plugin_daily_notes = !s.plugin_daily_notes }
+            else if k == "bookmarks" { s.plugin_bookmarks = !s.plugin_bookmarks }
+            else if k == "sync" { s.plugin_sync = !s.plugin_sync }
+        },
         .SetMode(m) => {
             s.mode = m
             save_ui_state(s)
             cmds.focus(focus_id(s))
         },
         .SetView(v) => {
+            if v is .Graph && !s.plugin_graph {
+                cmds.focus(focus_id(s))
+                return
+            }
             if s.panes.len() > 0u64 {
                 let pi = active_pane(s)
                 s.panes[pi].view = v

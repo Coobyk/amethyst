@@ -87,6 +87,7 @@ pub enum Msg {
     ResizeSidebar(f32, bool)
     ResizeRight(f32, bool)
     ToggleTheme
+    TogglePlugin(str)
     SetMode(EditMode)
     SetView(ViewKind)
     ToggleFolder(str)
@@ -278,6 +279,14 @@ pub struct App {
     pub result_create: Vec<bool>
     pub settings_cat: u64
     pub settings_query: str
+    pub plugin_graph: bool
+    pub plugin_canvas: bool
+    pub plugin_backlinks: bool
+    pub plugin_outline: bool
+    pub plugin_templates: bool
+    pub plugin_daily_notes: bool
+    pub plugin_bookmarks: bool
+    pub plugin_sync: bool
     pub selected: u64
     pub collapsed: Map<str, bool>
     pub status: str
@@ -463,6 +472,14 @@ pub fn fresh_app() -> App {
         result_create: []
         settings_cat: 0u64
         settings_query: ""
+        plugin_graph: true
+        plugin_canvas: true
+        plugin_backlinks: true
+        plugin_outline: true
+        plugin_templates: true
+        plugin_daily_notes: true
+        plugin_bookmarks: true
+        plugin_sync: true
         selected: 0u64
         collapsed: Map.new()
         status: ""
