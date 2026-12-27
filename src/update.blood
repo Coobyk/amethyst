@@ -45,7 +45,6 @@ fn overlay_query_id(s: App) -> ui.Id {
     let base = ui.key("root").child("body").child("center").child("overlay")
     if s.overlay is .Palette { return base.child("pal-card").child("pal-query") }
     if s.overlay is .Template { return base.child("tpl-card").child("tpl-query") }
-    if s.overlay is .Search { return base.child("search-card").child("search-query") }
     if s.overlay is .Settings { return base.child("settings-card").child("settings-body").child("settings-pane").child("settings-search") }
     if s.overlay is .CanvasPickNote || s.overlay is .CanvasPickMedia { return base.child("cp-card").child("cp-query") }
     base.child("qs-card").child("qs-query")
@@ -133,7 +132,7 @@ fn refresh_overlay(mut s: App) {
                 s.result_create.push(true)
             }
         }
-    } else if s.overlay is .Search || (s.overlay == .None && search_view_active(s)) {
+    } else if s.overlay == .None && search_view_active(s) {
         if s.query.trim().len() > 0u64 {
             if s.index_dirty { rebuild_index(mut s) }
             let hits = amethyst.search.search_with(s.query.clone(), s.files.clone(), s.contents, s.search_match_case)
@@ -709,7 +708,7 @@ fn switcher_create_note(mut s: App) needs { std.sys.Env, std.sys.Fs } {
 fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if s.results.len() == 0u64 || i >= s.results.len() { return }
     let name = s.results[i].clone()
-    let from_search = s.overlay is .Search || (s.overlay == .None && search_view_active(s))
+    let from_search = s.overlay == .None && search_view_active(s)
     if s.overlay is .QuickSwitcher && i < s.result_create.len() && s.result_create[i] {
         switcher_create_note(mut s)
     } else if s.overlay is .LinkSuggest {
@@ -2289,7 +2288,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .SetImportDst(x) => { s.import_dst = x.clone() },
         .Submit => {},
         .ClickResult(i) => {
-            if s.overlay is .Search || search_view_active(s) { record_search_query(mut s) }
+            if search_view_active(s) { record_search_query(mut s) }
             accept_result(mut s, i)
             if s.overlay == .None { cmds.focus(focus_id(s)) }
         },
@@ -2301,7 +2300,6 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if s.overlay is .CanvasText {
                 canvas_edit_save(mut s)
             } else if s.overlay != .None {
-                if s.overlay is .Search { record_search_query(mut s) }
                 let i = s.selected
                 accept_result(mut s, i)
                 if s.overlay == .None { cmds.focus(focus_id(s)) }
