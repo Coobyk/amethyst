@@ -1083,3 +1083,207 @@ test "explorer keyboard navigation, range select, and open" {
         assert opened
     }
 }
+
+test "file tree keyboard navigation moves focus, collapses and opens" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tree-keys")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let _ = amethyst.vault.write(root, "Folder/Inner.md", "inner\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Folder".clone(), 0u8, 100.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Folder"
+        assert app.collapsed.lookup("Folder".clone()) ?? false
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Right, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !(app.collapsed.lookup("Folder".clone()) ?? false)
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Right, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Folder/Inner.md"
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Left, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Folder"
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Left, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.collapsed.lookup("Folder".clone()) ?? false
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Down, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Alpha.md"
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Enter, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("Alpha.md")
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Down, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Beta.md"
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Down, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Beta.md"
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Up, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Alpha.md"
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.F { n: 2u8 }, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Rename && app.rename_target == "Alpha.md" && app.rename_name == "Alpha"
+        ui.dispatch_with(mut w, mut app, .CloseOverlay, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Delete, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Delete && app.delete_paths.len() == 1u64 && app.delete_paths[0u64] == "Alpha.md"
+        ui.dispatch_with(mut w, mut app, .CloseOverlay, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+    }
+}
+
+test "file tree shift and modifier clicks multi-select rows" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tree-multi")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let _ = amethyst.vault.write(root, "Gamma.md", "gamma\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Alpha.md".clone(), 0u8, 100.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 1u64 && app.explorer_selected[0u64] == "Alpha.md"
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Beta.md".clone(), 1u8, 100.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 2u64
+        assert app.explorer_selected.contains("Alpha.md".clone()) && app.explorer_selected.contains("Beta.md".clone())
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Gamma.md".clone(), 2u8, 100.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 3u64
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Beta.md".clone(), 2u8, 100.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 2u64
+        assert app.explorer_selected.contains("Alpha.md".clone()) && app.explorer_selected.contains("Gamma.md".clone())
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Beta.md".clone(), 4u8, 100.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 3u64
+        ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Escape, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 0u64
+    }
+}
+
+test "file tree drag and drop moves a file into a folder and rebuilds the index" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tree-drop")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha [[Beta]]\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let _ = amethyst.vault.mkdir("${root}/Target")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        // Rows: Target (0), Alpha.md (1), Beta.md (2).
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Alpha.md".clone(), 0u8, 200.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, .ExplorerMove("Alpha.md".clone(), 20.0, 173.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_drag_active && app.explorer_drop == "Target" && app.explorer_drop_valid
+        ui.dispatch_with(mut w, mut app, .ExplorerUp("Alpha.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.vault.exists("${root}/Target/Alpha.md")
+        assert !amethyst.vault.exists("${root}/Alpha.md")
+        assert app.files.contains("Target/Alpha.md".clone())
+        assert !app.files.contains("Alpha.md".clone())
+        assert app.contents.contains("Target/Alpha.md".clone())
+        assert (app.index.words.lookup("Target/Alpha.md".clone()) ?? 0u64) > 0u64
+    }
+}
+
+test "file tree drag moves every row in a multi-selection" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tree-drop-multi")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let _ = amethyst.vault.mkdir("${root}/Dest")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        // Rows: Dest (0), A.md (1), B.md (2).
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("A.md".clone(), 0u8, 200.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("B.md".clone(), 1u8, 200.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_selected.len() == 2u64
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("B.md".clone(), 0u8, 227.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, .ExplorerMove("B.md".clone(), 20.0, 173.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_drop == "Dest" && app.explorer_drop_valid
+        ui.dispatch_with(mut w, mut app, .ExplorerUp("B.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.vault.exists("${root}/Dest/A.md")
+        assert amethyst.vault.exists("${root}/Dest/B.md")
+        assert !amethyst.vault.exists("${root}/A.md")
+        assert !amethyst.vault.exists("${root}/B.md")
+    }
+}
+
+test "file tree drag moves folders and refuses drops into descendants" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tree-drop-folder")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Parent/Child/N.md", "n\n")
+        let _ = amethyst.vault.mkdir("${root}/Other")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        // Rows: Other (0), Parent (1), Parent/Child (2), Parent/Child/N.md (3).
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Parent".clone(), 0u8, 200.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, .ExplorerMove("Parent".clone(), 20.0, 173.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_drop == "Other" && app.explorer_drop_valid
+        ui.dispatch_with(mut w, mut app, .ExplorerUp("Parent".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.vault.exists("${root}/Other/Parent/Child/N.md")
+        assert !amethyst.vault.exists("${root}/Parent")
+        // Rows: Other (0), Other/Parent (1), Other/Parent/Child (2), Other/Parent/Child/N.md (3).
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Other/Parent".clone(), 0u8, 200.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, .ExplorerMove("Other/Parent".clone(), 20.0, 227.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_drop == "Other/Parent/Child" && !app.explorer_drop_valid
+        ui.dispatch_with(mut w, mut app, .ExplorerUp("Other/Parent".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.vault.exists("${root}/Other/Parent/Child/N.md")
+    }
+}
+
+test "file tree drag de-duplicates destination name collisions" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tree-drop-dup")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "source\n")
+        let _ = amethyst.vault.write(root, "Dest/Note.md", "existing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        // Rows: Dest (0), Dest/Note.md (1), Note.md (2).
+        ui.dispatch_with(mut w, mut app, .ExplorerDown("Note.md".clone(), 0u8, 200.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, .ExplorerMove("Note.md".clone(), 20.0, 146.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_drop == "Dest" && app.explorer_drop_valid
+        ui.dispatch_with(mut w, mut app, .ExplorerUp("Note.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.vault.exists("${root}/Dest/Note 1.md")
+        assert amethyst.vault.read(root, "Dest/Note.md") == "existing\n"
+        assert amethyst.vault.read(root, "Dest/Note 1.md") == "source\n"
+        assert !amethyst.vault.exists("${root}/Note.md")
+    }
+}
+
+test "pointer clicks on sidebar rows focus and open them" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tree-pointer")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Down { x: 100.0, y: 90.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: 100.0, y: 90.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Alpha.md"
+        assert app.explorer_selected.len() == 1u64 && app.explorer_selected[0u64] == "Alpha.md"
+        assert amethyst.current_tab(app) == .Some("Alpha.md")
+        w.input_with(mut app, .Down { x: 100.0, y: 115.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: 100.0, y: 115.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_focus == "Beta.md"
+        assert amethyst.current_tab(app) == .Some("Beta.md")
+    }
+}

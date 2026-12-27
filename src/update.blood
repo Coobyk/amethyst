@@ -1221,8 +1221,11 @@ fn explorer_pointer_down(mut s: App, path: str, bits: u8, abs_y: f32) -> bool ne
         return false
     }
     s.explorer_focus = path.clone()
-    s.explorer_selected = [path.clone()]
-    s.explorer_anchor = path.clone()
+    let keep_sel = s.explorer_selected.len() > 1u64 && s.explorer_selected.contains(path.clone())
+    if !keep_sel {
+        s.explorer_selected = [path.clone()]
+        s.explorer_anchor = path.clone()
+    }
     let paths: Vec<str> = []
     for r in rows.clone() { paths.push(r.path.clone()) }
     s.explorer_drag = s.explorer_selected.clone()
@@ -2971,17 +2974,12 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .ExplorerKey(.Enter, ui.Mods { cmd: true }))
             v.key(ui.KeyIn.Enter, ui.Mods { ctrl: true }, .ExplorerKey(.Enter, ui.Mods { ctrl: true }))
             v.key(ui.KeyIn.Space, ui.Mods {}, .ExplorerKey(.Space, ui.Mods {}))
-            v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .ExplorerKey(.F { n: 2u8 }, ui.Mods {}))
             v.key(ui.KeyIn.Delete, ui.Mods {}, .ExplorerKey(.Delete, ui.Mods {}))
-            v.key(ui.KeyIn.Escape, ui.Mods {}, .ExplorerKey(.Escape, ui.Mods {}))
-        } else {
-            v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .RenameOpen)
         }
+        v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .RenameOpen)
         v.key(ui.KeyIn.F { n: 1u8 }, ui.Mods {}, .OpenHelp)
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .OpenSettings)
-        if !tree_keys {
-            v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
-        }
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
         if s.menu.kind != .None {
             v.key(ui.KeyIn.Down, ui.Mods {}, .MenuMove(1i64))
             v.key(ui.KeyIn.Up, ui.Mods {}, .MenuMove(-1i64))
