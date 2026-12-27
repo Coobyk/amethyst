@@ -23,6 +23,9 @@ pub fn palette_commands() -> Vec<str> {
     c.push("Search: Search in all files".clone())
     c.push("Editor: Find in view".clone())
     c.push("Editor: Find and replace in note".clone())
+    c.push("Editor: Toggle fold on the current line".clone())
+    c.push("Editor: Fold all headings and lists".clone())
+    c.push("Editor: Unfold all".clone())
     c.push("Editor: Toggle bold".clone())
     c.push("Editor: Toggle italic".clone())
     c.push("Editor: Toggle comment".clone())
@@ -81,6 +84,7 @@ pub fn command_hotkey(name: str) -> str {
     else if n == "Open command palette" { "Ctrl+P".clone() }
     else if n == "Search in all files" { "Ctrl+Shift+F".clone() }
     else if n == "Find in view" { "Ctrl+F".clone() }
+    else if n == "Find and replace in note" { "Ctrl+H".clone() }
     else if n == "Toggle bold" { "Ctrl+B".clone() }
     else if n == "Toggle italic" { "Ctrl+I".clone() }
     else if n == "Toggle comment" { "Ctrl+/".clone() }
@@ -807,8 +811,50 @@ fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, wi
     })
 }
 
+fn draw_find_bar(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+    let field_st = v.style(ui.Style { bg: .Some(p.bg), border_w: 1.0, border: .Some(p.border), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(8.0, 4.0), animate: true })
+    let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
+    let bar_st = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0, bottom: 6.0, specified: true } })
+    let count_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+    let ms = amethyst.editor.find_matches(tab.text.clone(), s.find_query.clone())
+    let count = ""
+    if s.find_query.len() > 0u64 {
+        if ms.len() == 0u64 {
+            count = "0 results".clone()
+        } else {
+            let lo = if s.sel_anchor < tab.cursor { s.sel_anchor } else { tab.cursor }
+            let hi = if s.sel_anchor < tab.cursor { tab.cursor } else { s.sel_anchor }
+            let ci = amethyst.editor.find_current_index(ms.clone(), lo, hi, tab.cursor)
+            count = "${ci + 1u64}/${ms.len()}".clone()
+        }
+    }
+    v.col("find-bar", ui.Box { h: .Hug, w: .Fill, gap: 4.0, style: bar_st }, |mut v| {
+        v.row("find-row", ui.Box { h: .Hug, w: .Fill, gap: 6.0, align: .Center }, |mut v| {
+            v.field("find-query", "Find in note", s.find_query.clone(), fspec.clone(), |move x| .SetFindQuery(x))
+            v.on_key(ui.KeyIn.Enter, ui.Mods {}, .FindNext)
+            v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true }, .FindPrev)
+            v.on_key(ui.KeyIn.Escape, ui.Mods {}, .CloseFind)
+            v.text("find-count", count.clone(), count_st)
+            action_button(mut v, "find-prev", "Prev", p, false, .FindPrev)
+            action_button(mut v, "find-next", "Next", p, false, .FindNext)
+            icon_button(mut v, "find-close", "x", p, false, 22.0, .CloseFind)
+        })
+        if s.find_replace {
+            v.row("find-replace-row", ui.Box { h: .Hug, w: .Fill, gap: 6.0, align: .Center }, |mut v| {
+                v.field("find-replace", "Replace with", s.replace_query.clone(), fspec.clone(), |move x| .SetReplaceQuery(x))
+                v.on_key(ui.KeyIn.Enter, ui.Mods {}, .ReplaceOne)
+                v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true }, .FindPrev)
+                v.on_key(ui.KeyIn.Escape, ui.Mods {}, .CloseFind)
+                action_button(mut v, "find-replace-one", "Replace", p, false, .ReplaceOne)
+                action_button(mut v, "find-replace-all", "Replace all", p, false, .ReplaceAll)
+            })
+        }
+    })
+}
+
 fn draw_note_center(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
     v.col("note-pane", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+        if s.find_open { draw_find_bar(s, tab.clone(), mut v, p) }
         if s.mode is .Source {
             let _ = draw_source(s, tab.clone(), mut v, width)
         } else if s.mode is .Split {

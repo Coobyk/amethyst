@@ -94,6 +94,16 @@ pub enum Msg {
     NewTab
     CycleTab(i64)
     SelectTab(u64)
+    FindOpen
+    ReplaceOpen
+    CloseFind
+    SetFindQuery(str)
+    SetReplaceQuery(str)
+    FindNext
+    FindPrev
+    ReplaceOne
+    ReplaceAll
+    ToggleFold(u64)
     AddCard
     SetCardInput(str)
     Save
@@ -252,6 +262,11 @@ pub struct App {
     pub help_open: bool
     pub nav_history: Vec<str>
     pub nav_index: u64
+    pub find_open: bool
+    pub find_replace: bool
+    pub find_query: str
+    pub replace_query: str
+    pub folds: Map<str, Vec<u64>>
 }
 
 pub fn fresh_app() -> App {
@@ -351,6 +366,11 @@ pub fn fresh_app() -> App {
         help_open: false
         nav_history: []
         nav_index: 0u64
+        find_open: false
+        find_replace: false
+        find_query: ""
+        replace_query: ""
+        folds: Map.new()
     }
 }
 

@@ -24,6 +24,10 @@ fn editor_focus_id(s: App) -> ui.Id {
     base.child("source-row").child("source-col").child("editor-scroll").child("editor-input")
 }
 
+fn find_query_id(s: App) -> ui.Id {
+    pane_root(s).child("note-pane").child("find-bar").child("find-row").child("find-query")
+}
+
 fn overlay_query_id(s: App) -> ui.Id {
     let base = ui.key("root").child("body").child("center").child("overlay")
     if s.overlay is .Palette { return base.child("pal-card").child("pal-query") }
@@ -181,9 +185,19 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.query = ""
         refresh_overlay(mut s)
     } else if cname == "Find in view" {
-        s.overlay = .Search
-        s.query = ""
-        refresh_overlay(mut s)
+        s.find_open = true
+        s.find_replace = false
+        seed_find_query(mut s)
+    } else if cname == "Find and replace in note" {
+        s.find_open = true
+        s.find_replace = true
+        seed_find_query(mut s)
+    } else if cname == "Toggle fold on the current line" {
+        fold_current_line(mut s)
+    } else if cname == "Fold all headings and lists" {
+        fold_all_headings(mut s)
+    } else if cname == "Unfold all" {
+        unfold_all(mut s)
     } else if cname == "New note" {
         let folder = amethyst.util.dirname(current_tab(s) ?? "")
         let rel = amethyst.vault.create_note(s.vault, folder, "")
@@ -367,6 +381,152 @@ fn apply_wrap(mut s: App, open: str, close: str) needs { std.sys.Fs } {
         let next = "${prev[..a]}${open}${mid}${close}${prev[b..]}"
         commit_text(mut s, pi, ti, prev, next, a + open.len() + mid.len() + close.len(), false)
         s.sel_anchor = a + open.len() + mid.len() + close.len()
+    }
+}
+
+fn seed_find_query(mut s: App) {
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let text = s.panes[pi].tabs[ti].text.clone()
+        let cur = s.panes[pi].tabs[ti].cursor
+        let anc = if s.sel_anchor <= text.len() { s.sel_anchor } else { cur }
+        let a = if anc < cur { anc } else { cur }
+        let b = if anc < cur { cur } else { anc }
+        if b > a && b <= text.len() {
+            let sel = text[text.floor_char_boundary(a)..text.floor_char_boundary(b)].clone()
+            if !sel.contains("\n") { s.find_query = sel }
+        }
+    }
+}
+
+fn find_step(mut s: App, forward: bool) needs { std.sys.Fs } {
+    if s.find_query.len() == 0u64 { return }
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let text = s.panes[pi].tabs[ti].text.clone()
+        let ms = amethyst.editor.find_matches(text.clone(), s.find_query.clone())
+        if ms.len() == 0u64 {
+            s.status = "No matches"
+            s.status_ok = true
+            return
+        }
+        let cur = s.panes[pi].tabs[ti].cursor
+        let anc = if s.sel_anchor <= text.len() { s.sel_anchor } else { cur }
+        let idx = if forward {
+            amethyst.editor.next_match_index(ms.clone(), cur)
+        } else {
+            amethyst.editor.prev_match_index(ms.clone(), if anc < cur { anc } else { cur })
+        }
+        let m = ms[idx]
+        s.sel_anchor = m.start
+        s.panes[pi].tabs[ti].cursor = m.end
+        s.status = "Match ${idx + 1u64} of ${ms.len()}"
+        s.status_ok = true
+    }
+}
+
+fn replace_one(mut s: App) needs { std.sys.Fs } {
+    if s.find_query.len() == 0u64 { return }
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let text = s.panes[pi].tabs[ti].text.clone()
+        let ms = amethyst.editor.find_matches(text.clone(), s.find_query.clone())
+        if ms.len() == 0u64 {
+            s.status = "No matches"
+            s.status_ok = true
+            return
+        }
+        let cur = s.panes[pi].tabs[ti].cursor
+        let anc = if s.sel_anchor <= text.len() { s.sel_anchor } else { cur }
+        let a = if anc < cur { anc } else { cur }
+        let b = if anc < cur { cur } else { anc }
+        let idx = amethyst.editor.find_current_index(ms.clone(), a, b, cur)
+        let m = ms[idx]
+        let next = "${text[..m.start]}${s.replace_query}${text[m.end..]}"
+        let nc = m.start + s.replace_query.len()
+        commit_text(mut s, pi, ti, text, next.clone(), nc, false)
+        s.sel_anchor = nc
+        s.status = "Replaced"
+        s.status_ok = true
+        let ms2 = amethyst.editor.find_matches(next, s.find_query.clone())
+        if ms2.len() > 0u64 {
+            let ni = amethyst.editor.next_match_index(ms2.clone(), nc)
+            let nm = ms2[ni]
+            s.sel_anchor = nm.start
+            s.panes[pi].tabs[ti].cursor = nm.end
+        }
+    }
+}
+
+fn replace_all_matches(mut s: App) needs { std.sys.Fs } {
+    if s.find_query.len() == 0u64 { return }
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let text = s.panes[pi].tabs[ti].text.clone()
+        let ms = amethyst.editor.find_matches(text.clone(), s.find_query.clone())
+        if ms.len() == 0u64 {
+            s.status = "No matches"
+            s.status_ok = true
+            return
+        }
+        let next = amethyst.editor.replace_all(text.clone(), s.find_query.clone(), s.replace_query.clone())
+        let cur = s.panes[pi].tabs[ti].cursor
+        let nc = if cur > next.len() { next.len() } else { cur }
+        commit_text(mut s, pi, ti, text, next, nc, false)
+        s.sel_anchor = nc
+        s.status = "Replaced ${ms.len()} matches"
+        s.status_ok = true
+    }
+}
+
+fn toggle_fold_at(mut s: App, line: u64) {
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let path = s.panes[pi].tabs[ti].path.clone()
+        let cur: Vec<u64> = s.folds.lookup(path.clone()) ?? []
+        let nxt: Vec<u64> = []
+        let existed = false
+        for f in cur {
+            if f == line { existed = true } else { nxt.push(f.clone()) }
+        }
+        if !existed { nxt.push(line) }
+        s.folds.insert(path, nxt)
+    }
+}
+
+fn fold_current_line(mut s: App) {
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let text = s.panes[pi].tabs[ti].text.clone()
+        let cur = s.panes[pi].tabs[ti].cursor
+        let ls = amethyst.editor.line_start(text.clone(), cur)
+        if amethyst.editor.heading_level_at(text, ls) > 0u64 { toggle_fold_at(mut s, ls) }
+    }
+}
+
+fn fold_all_headings(mut s: App) {
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let text = s.panes[pi].tabs[ti].text.clone()
+        let path = s.panes[pi].tabs[ti].path.clone()
+        let starts: Vec<u64> = []
+        let i = 0u64
+        while i < text.len() {
+            let lvl = amethyst.editor.heading_level_at(text.clone(), i)
+            if lvl > 0u64 && amethyst.editor.heading_section_end(text.clone(), i, lvl) > i { starts.push(i) }
+            let e = amethyst.editor.line_end(text.clone(), i)
+            if e >= text.len() { break }
+            i = e + 1u64
+        }
+        s.folds.insert(path, starts)
+    }
+}
+
+fn unfold_all(mut s: App) {
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        let path = s.panes[pi].tabs[ti].path.clone()
+        s.folds.insert(path, [])
     }
 }
 
@@ -1268,6 +1428,30 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             apply_wrap(mut s, "**", "**")
             cmds.focus(focus_id(s))
         },
+        .FindOpen => {
+            s.find_open = true
+            s.find_replace = false
+            seed_find_query(mut s)
+            cmds.focus(find_query_id(s))
+        },
+        .ReplaceOpen => {
+            s.find_open = true
+            s.find_replace = true
+            seed_find_query(mut s)
+            cmds.focus(find_query_id(s))
+        },
+        .CloseFind => {
+            s.find_open = false
+            s.find_replace = false
+            cmds.focus(focus_id(s))
+        },
+        .SetFindQuery(x) => { s.find_query = x.clone() },
+        .SetReplaceQuery(x) => { s.replace_query = x.clone() },
+        .FindNext => { find_step(mut s, true) },
+        .FindPrev => { find_step(mut s, false) },
+        .ReplaceOne => { replace_one(mut s) },
+        .ReplaceAll => { replace_all_matches(mut s) },
+        .ToggleFold(line) => { toggle_fold_at(mut s, line) },
         .Undo => {
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
@@ -1924,6 +2108,11 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .PaletteOpen)
         v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, shift: true }, .SearchOpen)
+        v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true }, .FindOpen)
+        v.key(ui.KeyIn.Char { ch: 104u32 }, ui.Mods { cmd: true }, .ReplaceOpen)
+        if s.find_open {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseFind)
+        }
         v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { cmd: true }, .NewNoteOpen)
         v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, .Save)
         v.key(ui.KeyIn.Char { ch: 101u32 }, ui.Mods { cmd: true }, .CycleMode)

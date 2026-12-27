@@ -163,3 +163,148 @@ pub fn cursor_line_col(text: str, cursor: u64) -> (u64, u64) {
     for i in 0..ls { if text.byte(i) == 10u8 { ln += 1u64 } }
     (ln, cursor - ls + 1u64)
 }
+
+pub fn heading_level_at(text: str, start: u64) -> u64 {
+    if start > 0u64 && text.byte(start - 1u64) != 10u8 { return 0u64 }
+    let n = 0u64
+    while n < 6u64 && start + n < text.len() && text.byte(start + n) == 35u8 { n += 1u64 }
+    if n > 0u64 && start + n < text.len() && text.byte(start + n) == 32u8 { n } else { 0u64 }
+}
+
+/// Offset of the next heading with level <= `level`, or the end of the text.
+pub fn heading_section_end(text: str, line_start: u64, level: u64) -> u64 {
+    if level == 0u64 { return text.len() }
+    let end = line_end(text.clone(), line_start)
+    if end >= text.len() { return text.len() }
+    let i = end + 1u64
+    while i < text.len() {
+        let lvl = heading_level_at(text.clone(), i)
+        if lvl > 0u64 && lvl <= level { return i }
+        let e = line_end(text.clone(), i)
+        if e >= text.len() { break }
+        i = e + 1u64
+    }
+    text.len()
+}
+
+pub fn hidden_ranges(text: str, folded: Vec<u64>) -> Vec<LineSpan> {
+    let out: Vec<LineSpan> = []
+    for fs in folded {
+        let lvl = heading_level_at(text.clone(), fs)
+        if lvl == 0u64 { continue }
+        let end = heading_section_end(text.clone(), fs, lvl)
+        let hs = line_end(text.clone(), fs)
+        if hs < text.len() && end > hs + 1u64 {
+            out.push(LineSpan { start: hs + 1u64, end })
+        }
+    }
+    out
+}
+
+pub fn in_hidden_ranges(ranges: Vec<LineSpan>, offset: u64) -> bool {
+    for r in ranges {
+        if offset >= r.start && offset < r.end { return true }
+    }
+    false
+}
+
+pub fn has_offset(offsets: Vec<u64>, offset: u64) -> bool {
+    for o in offsets { if o == offset { return true } }
+    false
+}
+
+pub fn find_matches(text: str, query: str) -> Vec<LineSpan> {
+    let out: Vec<LineSpan> = []
+    let n = query.len()
+    if n == 0u64 { return out }
+    let h: [u8] = text
+    let q: [u8] = query
+    if n > h.len { return out }
+    let last = h.len - n
+    let i = 0u64
+    while i <= last {
+        let ok = true
+        for j in 0..n {
+            if amethyst.util.ascii_lower(h[i + j]) != amethyst.util.ascii_lower(q[j]) { ok = false; break }
+        }
+        if ok {
+            out.push(LineSpan { start: i, end: i + n })
+            i = i + n
+        } else {
+            i += 1u64
+        }
+    }
+    out
+}
+
+pub fn replace_all(text: str, query: str, replacement: str) -> str {
+    let ms = find_matches(text.clone(), query)
+    if ms.len() == 0u64 { return text.clone() }
+    let out = ""
+    let last = 0u64
+    for m in ms {
+        out.push(text[last..m.start].clone())
+        out.push(replacement.clone())
+        last = m.end
+    }
+    out.push(text[last..].clone())
+    out
+}
+
+pub fn clip_matches(matches: Vec<LineSpan>, start: u64, end: u64) -> Vec<LineSpan> {
+    let out: Vec<LineSpan> = []
+    for m in matches {
+        let s = if m.start < start { start } else { m.start }
+        let e = if m.end > end { end } else { m.end }
+        if e > s { out.push(LineSpan { start: s, end: e }) }
+    }
+    out
+}
+
+pub fn match_end_at(matches: Vec<LineSpan>, at: u64) -> u64 {
+    for m in matches {
+        if at >= m.start && at < m.end { return m.end }
+    }
+    0u64
+}
+
+pub fn next_match_start(matches: Vec<LineSpan>, at: u64) -> u64 {
+    let best = u64.MAX
+    for m in matches {
+        if m.start > at && m.start < best { best = m.start }
+    }
+    if best == u64.MAX { 0u64 } else { best }
+}
+
+pub fn next_match_index(matches: Vec<LineSpan>, from: u64) -> u64 {
+    for i in 0..matches.len() {
+        if matches[i].start >= from { return i }
+    }
+    0u64
+}
+
+pub fn prev_match_index(matches: Vec<LineSpan>, from: u64) -> u64 {
+    if matches.len() == 0u64 { return 0u64 }
+    let idx = 0u64
+    let found = false
+    for i in 0..matches.len() {
+        if matches[i].start < from { idx = i; found = true } else { break }
+    }
+    if found { idx } else { matches.len() - 1u64 }
+}
+
+pub fn find_current_index(matches: Vec<LineSpan>, sel_lo: u64, sel_hi: u64, cursor: u64) -> u64 {
+    if matches.len() == 0u64 { return 0u64 }
+    if sel_hi > sel_lo {
+        for i in 0..matches.len() {
+            if matches[i].start == sel_lo && matches[i].end == sel_hi { return i }
+        }
+    }
+    for i in 0..matches.len() {
+        if cursor >= matches[i].start && cursor < matches[i].end { return i }
+    }
+    for i in 0..matches.len() {
+        if matches[i].start >= cursor { return i }
+    }
+    0u64
+}

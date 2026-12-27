@@ -60,3 +60,40 @@ test "visual lines break at spaces" {
     assert lines[1u64].start == 4u64 && lines[1u64].end == 8u64
     assert lines[2u64].start == 8u64 && lines[2u64].end == 11u64
 }
+
+test "editor find matches and replace all" {
+    let t = "needle one NEEDLE two needle"
+    let ms = amethyst.editor.find_matches(t, "needle")
+    assert ms.len() == 3u64
+    assert ms[0u64].start == 0u64 && ms[0u64].end == 6u64
+    assert ms[1u64].start == 11u64 && ms[1u64].end == 17u64
+    assert ms[2u64].start == 22u64 && ms[2u64].end == 28u64
+    assert amethyst.editor.next_match_index(ms.clone(), 6u64) == 1u64
+    assert amethyst.editor.next_match_index(ms.clone(), 17u64) == 2u64
+    assert amethyst.editor.next_match_index(ms.clone(), 28u64) == 0u64
+    assert amethyst.editor.prev_match_index(ms.clone(), 22u64) == 1u64
+    assert amethyst.editor.prev_match_index(ms.clone(), 0u64) == 2u64
+    assert amethyst.editor.find_current_index(ms.clone(), 11u64, 17u64, 17u64) == 1u64
+    assert amethyst.editor.find_matches(t, "").len() == 0u64
+    assert amethyst.editor.replace_all(t, "needle", "X") == "X one X two X"
+    let clipped = amethyst.editor.clip_matches(ms.clone(), 5u64, 11u64)
+    assert clipped.len() == 1u64 && clipped[0u64].start == 5u64 && clipped[0u64].end == 6u64
+}
+
+test "editor heading folds hide until next same or higher heading" {
+    let t = "# A\na1\na2\n## B\nb1\n# C\nc1"
+    assert amethyst.editor.heading_level_at(t, 0u64) == 1u64
+    assert amethyst.editor.heading_level_at(t, 10u64) == 2u64
+    assert amethyst.editor.heading_level_at(t, 1u64) == 0u64
+    assert amethyst.editor.heading_section_end(t, 0u64, 1u64) == 18u64
+    assert amethyst.editor.heading_section_end(t, 10u64, 2u64) == 18u64
+    let ranges = amethyst.editor.hidden_ranges(t, [0u64])
+    assert ranges.len() == 1u64
+    assert ranges[0u64].start == 4u64 && ranges[0u64].end == 18u64
+    assert amethyst.editor.in_hidden_ranges(ranges.clone(), 5u64)
+    assert !amethyst.editor.in_hidden_ranges(ranges.clone(), 18u64)
+    let sub = amethyst.editor.hidden_ranges(t, [10u64])
+    assert sub.len() == 1u64 && sub[0u64].start == 15u64 && sub[0u64].end == 18u64
+    assert amethyst.editor.has_offset([0u64, 10u64], 10u64)
+    assert !amethyst.editor.has_offset([0u64, 10u64], 18u64)
+}
