@@ -268,6 +268,8 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
     } else if cname == "Sync with server" {
         s.overlay = .Sync
         s.sync_status = ""
+    } else if cname == "New tab" {
+        new_empty_tab(mut s)
     } else if cname == "Close current tab" {
         if active_tab_index(s) is .Some(ti) { close_tab(mut s, active_pane(s), ti); save_ui_state(s) }
     } else if cname == "Add file property" {
@@ -1262,6 +1264,10 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.panes[active_pane(s)].tabs[i].cursor = len
             }
         },
+        .ToggleBold => {
+            apply_wrap(mut s, "**", "**")
+            cmds.focus(focus_id(s))
+        },
         .Undo => {
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
@@ -1613,34 +1619,6 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .CanvasEditText(t) => { s.canvas_edit_text = t.clone() },
         .CanvasEditSave => { canvas_edit_save(mut s) },
 
-        .CycleTab(dir) => {
-            if active_tab_index(s) is .Some(ti) {
-                let pi = active_pane(s)
-                let n = s.panes[pi].tabs.len()
-                if n > 1u64 {
-                    let cur = ti.to_i64()
-                    let mut_n = (cur + dir) % n.to_i64()
-                    if mut_n < 0i64 { mut_n += n.to_i64() }
-                    s.panes[pi].active = mut_n.to_u64()
-                    s.overlay = .None
-                }
-            }
-        },
-        .Bold => {
-            if active_tab_index(s) is .Some(ti) {
-                let pi = active_pane(s)
-                let text = s.panes[pi].tabs[ti].text.clone()
-                let cur = s.panes[pi].tabs[ti].cursor
-                let a = if s.sel_anchor < cur { s.sel_anchor } else { cur }
-                let b = if s.sel_anchor < cur { cur } else { s.sel_anchor }
-                let at = text.floor_char_boundary(a)
-                let bt = text.floor_char_boundary(b)
-                let sel = text[at..bt].clone()
-                let next = "${text[..at]}**${sel}**${text[bt..]}"
-                commit_text(mut s, pi, ti, text, next, bt + 4u64, true)
-                s.sel_anchor = bt + 4u64
-            }
-        },
         .CycleMode => {
             cycle_mode(mut s)
             cmds.focus(focus_id(s))
@@ -1717,6 +1695,45 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .GraphToggleTags => { s.graph_tags = !s.graph_tags },
         .GraphToggleAttachments => { s.graph_attachments = !s.graph_attachments },
         .GraphToggleOrphans => { s.graph_orphans = !s.graph_orphans },
+        .NewTab => {
+            new_empty_tab(mut s)
+            cmds.focus(focus_id(s))
+        },
+        .CycleTab(delta) => {
+            if s.panes.len() > 0u64 {
+                let pi = active_pane(s)
+                let n = s.panes[pi].tabs.len()
+                if n > 1u64 {
+                    save_tab(mut s, pi, s.panes[pi].active)
+                    let cur = if s.panes[pi].active >= n { n - 1u64 } else { s.panes[pi].active }
+                    let next = if delta >= 0i64 {
+                        if cur + 1u64 < n { cur + 1u64 } else { 0u64 }
+                    } else {
+                        if cur > 0u64 { cur - 1u64 } else { n - 1u64 }
+                    }
+                    s.panes[pi].active = next
+                    s.panes[pi].view = s.panes[pi].tabs[next].view
+                    save_ui_state(s)
+                    cmds.focus(focus_id(s))
+                }
+            }
+        },
+        .SelectTab(idx) => {
+            if s.panes.len() > 0u64 {
+                let pi = active_pane(s)
+                let n = s.panes[pi].tabs.len()
+                if n > 0u64 {
+                    let target = if idx == 8u64 { n - 1u64 } else { idx }
+                    if target < n {
+                        save_tab(mut s, pi, s.panes[pi].active)
+                        s.panes[pi].active = target
+                        s.panes[pi].view = s.panes[pi].tabs[target].view
+                        save_ui_state(s)
+                        cmds.focus(focus_id(s))
+                    }
+                }
+            }
+        },
         .CloseCurrentTab => {
             if active_tab_index(s) is .Some(ti) {
                 close_tab(mut s, active_pane(s), ti)
@@ -1816,6 +1833,18 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
     }
 }
 
+fn new_empty_tab(mut s: App) needs { std.sys.Fs } {
+    if s.vault.len() == 0u64 { return }
+    let folder = amethyst.util.dirname(current_tab(s) ?? "")
+    let rel = amethyst.vault.create_note(s.vault, folder, "")
+    s.files = amethyst.vault.scan(s.vault)
+    s.contents.insert(rel.clone(), "")
+    rebuild_index(mut s)
+    open_in_new_tab(mut s, rel)
+    s.status = "New tab"
+    s.status_ok = true
+}
+
 fn open_in_new_tab(mut s: App, path: str) needs { std.sys.Fs } {
     ensure_pane(mut s)
     let pi = active_pane(s)
@@ -1894,25 +1923,30 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .PaletteOpen)
-        v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, shift: true }, .SearchOpen)
         v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { cmd: true }, .NewNoteOpen)
         v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, .Save)
         v.key(ui.KeyIn.Char { ch: 101u32 }, ui.Mods { cmd: true }, .CycleMode)
-        v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, .Bold)
-        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true }, .CycleTab(1i64))
-        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true, shift: true }, .CycleTab(-1i64))
-        v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 0u64))
-        v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 1u64))
-        v.key(ui.KeyIn.Char { ch: 51u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 2u64))
-        v.key(ui.KeyIn.Char { ch: 52u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 3u64))
-        v.key(ui.KeyIn.Char { ch: 53u32 }, ui.Mods { cmd: true }, .SwitchTab(active_pane(s), 4u64))
+        v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, .ToggleBold)
         v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, .SetView(.Graph))
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)
         v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods { cmd: true }, .SelectAll)
         v.key(ui.KeyIn.Char { ch: 119u32 }, ui.Mods { cmd: true }, .CloseCurrentTab)
-        v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true }, .NewNoteOpen)
+        v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true }, .NewTab)
+        v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods { cmd: true }, .SelectTab(0u64))
+        v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods { cmd: true }, .SelectTab(1u64))
+        v.key(ui.KeyIn.Char { ch: 51u32 }, ui.Mods { cmd: true }, .SelectTab(2u64))
+        v.key(ui.KeyIn.Char { ch: 52u32 }, ui.Mods { cmd: true }, .SelectTab(3u64))
+        v.key(ui.KeyIn.Char { ch: 53u32 }, ui.Mods { cmd: true }, .SelectTab(4u64))
+        v.key(ui.KeyIn.Char { ch: 54u32 }, ui.Mods { cmd: true }, .SelectTab(5u64))
+        v.key(ui.KeyIn.Char { ch: 55u32 }, ui.Mods { cmd: true }, .SelectTab(6u64))
+        v.key(ui.KeyIn.Char { ch: 56u32 }, ui.Mods { cmd: true }, .SelectTab(7u64))
+        v.key(ui.KeyIn.Char { ch: 57u32 }, ui.Mods { cmd: true }, .SelectTab(8u64))
+        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true }, .CycleTab(1i64))
+        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true, shift: true }, .CycleTab(-1i64))
+        v.key(ui.KeyIn.Left, ui.Mods { opt: true }, .NavBack)
+        v.key(ui.KeyIn.Right, ui.Mods { opt: true }, .NavForward)
         v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .RenameOpen)
         v.key(ui.KeyIn.F { n: 1u8 }, ui.Mods {}, .OpenHelp)
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .OpenSettings)

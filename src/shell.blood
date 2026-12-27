@@ -36,6 +36,7 @@ pub fn palette_commands() -> Vec<str> {
     c.push("File explorer: New note in new pane".clone())
     c.push("File explorer: New folder".clone())
     c.push("File explorer: New canvas".clone())
+    c.push("Workspace: New tab".clone())
     c.push("Workspace: Close current tab".clone())
     c.push("Workspace: Rename file".clone())
     c.push("Workspace: Delete file".clone())
@@ -687,7 +688,7 @@ fn draw_empty_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             action_button(mut v, "quick", "Quick switcher", p, false, .QuickSwitcher)
             action_button(mut v, "import", "Import vault", p, false, .ImportOpen)
         })
-        v.text("tip", "Ctrl+K quick switcher  ·  Ctrl+P command palette  ·  Ctrl+Shift+F search  ·  Ctrl+E toggle reading/editing  ·  Ctrl+S save", bs)
+        v.text("tip", "Ctrl+O quick switcher  ·  Ctrl+P command palette  ·  Ctrl+Shift+F search  ·  Ctrl+E toggle reading/editing  ·  Ctrl+S save", bs)
     })
 }
 
@@ -936,7 +937,7 @@ fn draw_settings_section(ci: u64, s: App, q: str, mut v: ui.View<Msg>, p: amethy
         if settings_matches(q.clone(), "Amethyst", "Version and keyboard shortcuts.") {
             settings_plain_row(mut v, "row-version", "Amethyst", "0.1.0".clone(), p)
             settings_plain_row(mut v, "row-notes", "Notes in vault", "${s.files.len()}", p)
-            v.text("about-shortcuts", "Ctrl+, settings  ·  Ctrl+Shift+F search  ·  Ctrl+P command palette  ·  Ctrl+K quick switcher", hint_st)
+            v.text("about-shortcuts", "Ctrl+, settings  ·  Ctrl+Shift+F search  ·  Ctrl+P command palette  ·  Ctrl+O quick switcher", hint_st)
         }
     }
 }

@@ -90,13 +90,15 @@ pub enum Msg {
     EditorDrag(u64)
     EditorDragEnd
     SelectAll
+    ToggleBold
+    NewTab
+    CycleTab(i64)
+    SelectTab(u64)
     AddCard
     SetCardInput(str)
     Save
     Quit
     CycleMode
-    CycleTab(i64)
-    Bold
     ToggleTask(str)
     Undo
     Redo
