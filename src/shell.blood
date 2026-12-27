@@ -64,6 +64,8 @@ pub fn palette_commands() -> Vec<str> {
     c.push("Workspace: Save workspace layout".clone())
     c.push("Workspace: Open workspace layout".clone())
     c.push("Sync: Sync with server".clone())
+    c.push("Workspace: Export to PDF…".clone())
+    c.push("Workspace: Export current note to PDF".clone())
     c.push("Canvas: New canvas".clone())
     c
 }
@@ -1771,6 +1773,46 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     }
                 })
                 v.text("cp-hints", "↵ add card · Esc cancel", hint_st)
+            })
+        })
+        return
+    }
+    if s.overlay is .ExportPdf {
+        let theme = if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+        let lbl = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+        let opt = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("exp-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
+                v.row("exp-head", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "exp-ic", "file", p.accent, 18.0)
+                    v.text("exp-title", "Export to PDF", title_st)
+                })
+                v.row("exp-pages", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
+                    v.text("exp-pages-lbl", "Page size", lbl)
+                    chip(mut v, "exp-a4", "page", "A4", p, s.export_page == 0u64, .SetExportPage(0u64))
+                    chip(mut v, "exp-letter", "page", "Letter", p, s.export_page == 1u64, .SetExportPage(1u64))
+                })
+                v.row("exp-title-row", ui.Box { gap: 6.0, h: .Fixed(26.0), align: .Center }, |mut v| {
+                    v.on_click(.ToggleExportTitle)
+                    v.text("exp-title-box", if s.export_title { "☑" } else { "☐" }, opt)
+                    v.text("exp-title-lbl", "Include file name title", opt)
+                })
+                v.row("exp-landscape-row", ui.Box { gap: 6.0, h: .Fixed(26.0), align: .Center }, |mut v| {
+                    v.on_click(.ToggleExportLandscape)
+                    v.text("exp-landscape-box", if s.export_landscape { "☑" } else { "☐" }, opt)
+                    v.text("exp-landscape-lbl", "Landscape", opt)
+                })
+                v.text("exp-margin-v", "Margin ${fmt_slider(s.export_margin)} px", lbl)
+                ui.kit.slider(mut v, "exp-margin", "Margin", s.export_margin, ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 228.0 }, theme, { x => .SetExportMargin(x) })
+                v.text("exp-downscale-v", "Downscale ${fmt_slider(s.export_downscale)}%", lbl)
+                ui.kit.slider(mut v, "exp-downscale", "Downscale", s.export_downscale, ui.kit.SliderSpec { min: 50.0, max: 100.0, step: 1.0, width: 228.0 }, theme, { x => .SetExportDownscale(x) })
+                if s.dialog_error.len() > 0u64 {
+                    v.text("exp-err", s.dialog_error.clone(), v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) }))
+                }
+                v.row("exp-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "exp-go", "Export", p, true, .ExportPdfSubmit)
+                    action_button(mut v, "exp-cancel", "Cancel", p, false, .CloseOverlay)
+                })
             })
         })
         return

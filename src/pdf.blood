@@ -1,0 +1,313 @@
+namespace amethyst.pdf
+
+@derive(Copy, Eq) pub enum PageSize { A4, Letter }
+
+pub struct Options {
+    pub page: PageSize
+    pub landscape: bool
+    pub title: bool
+    pub margin: f32
+    pub downscale: f32
+}
+
+/// Page dimensions in PDF points for the requested page size and orientation.
+pub fn page_dimensions(size: PageSize, landscape: bool) -> (f32, f32) {
+    match size {
+        .A4 => if landscape { (842.0, 595.0) } else { (595.0, 842.0) }
+        .Letter => if landscape { (792.0, 612.0) } else { (612.0, 792.0) }
+    }
+}
+
+/// Escapes backslashes and parentheses so text is safe inside a PDF literal string.
+pub fn escape_pdf(s: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 40u8 || b == 41u8 || b == 92u8 {
+            out.push("\\")
+            out.push(s[i..i + 1u64])
+        } else {
+            out.push(s[i..i + 1u64])
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Replaces non-ASCII bytes with `?` so PDF byte offsets stay simple.
+pub fn ascii_only(s: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 128u8 {
+            out.push(s[i..i + 1u64])
+        } else if b >= 192u8 {
+            out.push("?")
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Approximate number of characters that fit in `width` at `font_size`.
+pub fn chars_for_width(width: f32, font_size: f32) -> u64 {
+    let cw = if font_size > 0.1 { font_size * 0.5 } else { 5.5 }
+    let avail = if width > 0.0 { width } else { 1.0 }
+    let n = (avail / cw).to_u64()
+    if n < 1u64 { 1u64 } else { n }
+}
+
+/// Wraps a single plain-text line on word boundaries, breaking long words.
+pub fn wrap_line(line: str, max_chars: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let text = line.trim().clone()
+    if text.len() == 0u64 {
+        out.push("".clone())
+        return out
+    }
+    let limit = if max_chars < 1u64 { 1u64 } else { max_chars }
+    let cur = ""
+    for word in text.split(" ") {
+        if word.len() == 0u64 { continue }
+        if cur.len() > 0u64 && cur.len() + 1u64 + word.len() > limit {
+            out.push(cur.clone())
+            cur = ""
+        }
+        if cur.len() == 0u64 {
+            let w = word.clone()
+            while w.len() > limit {
+                out.push(w[..limit].clone())
+                w = w[limit..].clone()
+            }
+            cur = w
+        } else {
+            cur.push(" ")
+            cur.push(word.clone())
+        }
+    }
+    if cur.len() > 0u64 { out.push(cur.clone()) }
+    if out.len() == 0u64 { out.push("".clone()) }
+    out
+}
+
+/// Splits wrapped lines into pages of at most `per_page` lines.
+pub fn paginate(lines: Vec<str>, per_page: u64) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let limit = if per_page < 1u64 { 1u64 } else { per_page }
+    let page: Vec<str> = []
+    for line in lines {
+        page.push(line.clone())
+        if page.len() >= limit {
+            out.push(page.clone())
+            page = []
+        }
+    }
+    if page.len() > 0u64 || out.len() == 0u64 {
+        out.push(page.clone())
+    }
+    out
+}
+
+fn is_hr(line: str) -> bool {
+    if line.len() < 3u64 { return false }
+    let marks = 0u64
+    let other = false
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == 45u8 || b == 42u8 || b == 95u8 {
+            marks += 1u64
+        } else if b != 32u8 {
+            other = true
+        }
+    }
+    !other && marks >= 3u64
+}
+
+fn strip_heading(line: str) -> str {
+    let k = 0u64
+    while k < line.len() && line.byte(k) == 35u8 { k += 1u64 }
+    if k == 0u64 { return line.clone() }
+    if k == line.len() { return "".clone() }
+    if line.byte(k) == 32u8 { return line[k + 1u64..].trim().clone() }
+    line.clone()
+}
+
+fn strip_block_markers(line: str) -> str {
+    let out = line.trim().clone()
+    let changed = true
+    while changed {
+        changed = false
+        if out.starts_with("> ") {
+            out = out[2u64..].trim().clone()
+            changed = true
+        } else if out == ">" {
+            out = "".clone()
+            changed = true
+        }
+    }
+    if out.starts_with("#") { out = strip_heading(out.clone()) }
+    if out.starts_with("- ") || out.starts_with("* ") || out.starts_with("+ ") {
+        out = out[2u64..].trim().clone()
+    } else {
+        let k = 0u64
+        while k < out.len() && out.byte(k) >= 48u8 && out.byte(k) <= 57u8 { k += 1u64 }
+        if k > 0u64 && k + 1u64 < out.len() && out.byte(k) == 46u8 && out.byte(k + 1u64) == 32u8 {
+            out = out[k + 2u64..].trim().clone()
+        }
+    }
+    if out.starts_with("[ ] ") || out.starts_with("[x] ") || out.starts_with("[X] ") {
+        out = out[4u64..].trim().clone()
+    }
+    if out.starts_with("|") {
+        out = out.replace("|", " ").trim().clone()
+    }
+    out
+}
+
+/// Converts markdown source into plain ASCII text lines, stripping block and inline markers.
+pub fn note_lines(markdown: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let in_code = false
+    for raw in markdown.lines() {
+        let t = raw.trim().clone()
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_code = !in_code
+            continue
+        }
+        if in_code {
+            out.push(ascii_only(raw.trim_end().clone()))
+            continue
+        }
+        if is_hr(t.clone()) {
+            out.push("".clone())
+            continue
+        }
+        let cleaned = strip_block_markers(t.clone())
+        if cleaned.len() == 0u64 {
+            out.push("".clone())
+            continue
+        }
+        let plain = amethyst.markdown.plain_text(cleaned.clone())
+        out.push(ascii_only(plain.trim().clone()))
+    }
+    out
+}
+
+/// Number of lines that fit on a page, given the page height, margin and font size.
+pub fn lines_per_page(page_height: f32, margin: f32, font_size: f32) -> u64 {
+    let font = if font_size > 0.1 { font_size } else { 1.0 }
+    let usable = page_height - margin * 2.0
+    let leading = font * 1.4
+    if usable < leading { return 1u64 }
+    let n = (usable / leading).to_u64()
+    if n < 1u64 { 1u64 } else { n }
+}
+
+fn fmt_pts(centi: i64) -> str {
+    let neg = centi < 0i64
+    let a = if neg { -centi } else { centi }
+    let whole = a / 100i64
+    let frac = a % 100i64
+    let f = if frac < 10i64 { "0${frac}" } else { "${frac}" }
+    if neg { "-${whole}.${f}" } else { "${whole}.${f}" }
+}
+
+fn pad10(n: u64) -> str {
+    let s = "${n}"
+    let out = ""
+    while out.len() + s.len() < 10u64 { out.push("0") }
+    out.push(s.clone())
+    out
+}
+
+fn build_content(lines: Vec<str>, font_c: i64, margin_c: i64, page_h_c: i64) -> str {
+    let x = margin_c
+    let y = page_h_c - margin_c - font_c
+    let leading_c = (font_c * 14i64) / 10i64
+    let stream = "BT\n/F1 ${fmt_pts(font_c)} Tf\n${fmt_pts(leading_c)} TL\n1 0 0 1 ${fmt_pts(x)} ${fmt_pts(y)} Tm\n"
+    for i in 0..lines.len() {
+        if i > 0u64 { stream.push("T*\n") }
+        stream.push("(${escape_pdf(lines[i].clone())}) Tj\n")
+    }
+    stream.push("ET")
+    stream
+}
+
+/// Renders `markdown` as a minimal single/multi-page PDF 1.4 document.
+pub fn write_pdf(markdown: str, title: str, opts: Options) -> Vec<u8> {
+    let (pw, ph) = page_dimensions(opts.page, opts.landscape)
+    let down = std.f32.clamp(opts.downscale, 50.0, 100.0)
+    let margin = std.f32.clamp(opts.margin, 0.0, 100.0)
+    let font = 11.0 * down / 100.0
+    let content_w = pw - margin * 2.0
+    let max_chars = chars_for_width(content_w, font)
+    let wrapped: Vec<str> = []
+    if opts.title && title.len() > 0u64 {
+        let t = ascii_only(title.clone())
+        for tl in wrap_line(t, max_chars) { wrapped.push(tl.clone()) }
+        wrapped.push("".clone())
+    }
+    for raw in note_lines(markdown) {
+        if raw.len() == 0u64 {
+            wrapped.push("".clone())
+        } else {
+            for wl in wrap_line(raw.clone(), max_chars) { wrapped.push(wl.clone()) }
+        }
+    }
+    let per_page = lines_per_page(ph, margin, font)
+    let pages = paginate(wrapped, per_page)
+    let np = pages.len()
+    let total_objs = 3u64 + np * 2u64
+    let font_c = (font * 100.0).to_i64()
+    let margin_c = (margin * 100.0).to_i64()
+    let page_h_c = (ph * 100.0).to_i64()
+    let kids = ""
+    for i in 0..np {
+        if i > 0u64 { kids.push(" ") }
+        kids.push("${4u64 + i * 2u64} 0 R")
+    }
+    let out = "%PDF-1.4\n"
+    let offs: Vec<u64> = []
+    offs.push(out.len())
+    out.push("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    offs.push(out.len())
+    out.push("2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${np} >>\nendobj\n")
+    offs.push(out.len())
+    out.push("3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n")
+    for i in 0..np {
+        let page_id = 4u64 + i * 2u64
+        let cont_id = page_id + 1u64
+        offs.push(out.len())
+        out.push("${page_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.to_u64()} ${ph.to_u64()}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${cont_id} 0 R >>\nendobj\n")
+        let stream = build_content(pages[i].clone(), font_c, margin_c, page_h_c)
+        offs.push(out.len())
+        out.push("${cont_id} 0 obj\n<< /Length ${stream.len()} >>\nstream\n${stream}\nendstream\nendobj\n")
+    }
+    let xref_pos = out.len()
+    out.push("xref\n0 ${total_objs + 1u64}\n0000000000 65535 f \n")
+    for off in offs {
+        out.push("${pad10(off)} 00000 n \n")
+    }
+    out.push("trailer\n<< /Size ${total_objs + 1u64} /Root 1 0 R >>\nstartxref\n${xref_pos}\n%%EOF")
+    std.bytes.of_str(out)
+}
+
+fn unique_pdf_path(root: str, folder: str, base: str, n: u64) -> str needs { std.sys.Fs } {
+    let name = if n == 0u64 { "${base}.pdf" } else { "${base} ${n}.pdf" }
+    let rel = if folder.len() == 0u64 { name.clone() } else { "${folder}/${name}" }
+    let exists = try { std.sys.Fs.exists("${root}/${rel}")? } catch { std.sys.IoError { .. } => false }
+    if exists { return unique_pdf_path(root, folder, base, n + 1u64) }
+    rel
+}
+
+/// Writes `bytes` next to `note_rel`, picking a de-duplicated `.pdf` name.
+/// Returns `(written, vault-relative path)`.
+pub fn export_note(root: str, note_rel: str, bytes: Vec<u8>) -> (bool, str) needs { std.sys.Fs } {
+    let folder = amethyst.util.dirname(note_rel.clone())
+    let base = amethyst.util.stem(amethyst.util.basename(note_rel.clone()))
+    let rel = unique_pdf_path(root, folder, base, 0u64)
+    let ok = try { std.sys.Fs.write("${root}/${rel}", bytes)?; true } catch { std.sys.IoError { .. } => false }
+    if ok { (true, rel.clone()) } else { (false, "".clone()) }
+}

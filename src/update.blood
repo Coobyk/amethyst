@@ -232,6 +232,51 @@ fn open_history(mut s: App) needs { std.sys.Process } {
     s.status_ok = true
 }
 
+fn open_export_dialog(mut s: App, target: str) {
+    if target.len() == 0u64 || !target.ends_with(".md") {
+        s.status = "Open a note to export"
+        s.status_ok = false
+        return
+    }
+    s.export_target = target.clone()
+    s.export_page = 0u64
+    s.export_title = true
+    s.export_landscape = false
+    s.export_margin = 40.0
+    s.export_downscale = 100.0
+    s.dialog_error = ""
+    s.overlay = .ExportPdf
+}
+
+fn export_pdf_submit(mut s: App) needs { std.sys.Fs } {
+    let target = if s.export_target.len() > 0u64 { s.export_target.clone() } else { current_tab(s) ?? "" }
+    if target.len() == 0u64 || !target.ends_with(".md") {
+        s.status = "Open a note to export"
+        s.status_ok = false
+        return
+    }
+    let text = s.contents.lookup(target.clone()) ?? amethyst.vault.read(s.vault, target.clone())
+    let title = amethyst.util.stem(amethyst.util.basename(target.clone()))
+    let opts = amethyst.pdf.Options {
+        page: if s.export_page == 1u64 { .Letter } else { .A4 },
+        landscape: s.export_landscape,
+        title: s.export_title,
+        margin: s.export_margin,
+        downscale: s.export_downscale,
+    }
+    let bytes = amethyst.pdf.write_pdf(text, title.clone(), opts)
+    let (ok, rel) = amethyst.pdf.export_note(s.vault, target.clone(), bytes)
+    if ok {
+        s.overlay = .None
+        s.dialog_error = ""
+        s.status = "Exported to ${rel}"
+        s.status_ok = true
+    } else {
+        s.status = "Failed to export PDF"
+        s.status_ok = false
+    }
+}
+
 fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     s.overlay = .None
     let cname = amethyst.command_suffix(name)
@@ -357,6 +402,8 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
     } else if cname == "Sync with server" {
         s.overlay = .Sync
         s.sync_status = ""
+    } else if cname == "Export to PDF…" || cname == "Export to PDF..." || cname == "Export current note to PDF" {
+        open_export_dialog(mut s, current_tab(s) ?? "")
     } else if cname == "New tab" {
         new_empty_tab(mut s)
     } else if cname == "Close current tab" {
@@ -2544,6 +2591,14 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.status_ok = false
             }
         },
+        .ExportPdfOpen => { open_export_dialog(mut s, current_tab(s) ?? "") },
+        .ExportPdfPath(path) => { open_export_dialog(mut s, path) },
+        .SetExportPage(p) => { s.export_page = if p == 1u64 { 1u64 } else { 0u64 } },
+        .ToggleExportTitle => { s.export_title = !s.export_title },
+        .ToggleExportLandscape => { s.export_landscape = !s.export_landscape },
+        .SetExportMargin(x) => { s.export_margin = std.f32.clamp(x, 0.0, 100.0) },
+        .SetExportDownscale(x) => { s.export_downscale = std.f32.clamp(x, 50.0, 100.0) },
+        .ExportPdfSubmit => { export_pdf_submit(mut s) },
         .ToggleTask(target) => {
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
@@ -3435,14 +3490,14 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             for i in 1..s.toasts.len() { trimmed.push(s.toasts[i].clone()) }
             s.toasts = trimmed
         }
-        if !s.status_ok && (s.overlay is .Rename || s.overlay is .Import || s.overlay is .ManageVaults) {
+        if !s.status_ok && (s.overlay is .Rename || s.overlay is .Import || s.overlay is .ManageVaults || s.overlay is .ExportPdf) {
             s.dialog_error = s.status.clone()
-        } else if s.overlay is .Rename || s.overlay is .Import || s.overlay is .ManageVaults {
+        } else if s.overlay is .Rename || s.overlay is .Import || s.overlay is .ManageVaults || s.overlay is .ExportPdf {
             s.dialog_error = ""
         }
         s.status = ""
     }
-    if !(s.overlay is .Rename || s.overlay is .Import || s.overlay is .ManageVaults) { s.dialog_error = "" }
+    if !(s.overlay is .Rename || s.overlay is .Import || s.overlay is .ManageVaults || s.overlay is .ExportPdf) { s.dialog_error = "" }
 }
 
 fn tab_drag_clear(mut s: App) {

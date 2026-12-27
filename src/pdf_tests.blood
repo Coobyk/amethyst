@@ -1,0 +1,125 @@
+namespace amethyst.pdf_tests
+
+test "pdf line wrapping splits on words and breaks long words" {
+    let w = amethyst.pdf.wrap_line("The quick brown fox jumps", 10u64)
+    assert w.len() == 3u64
+    assert w[0u64] == "The quick"
+    assert w[1u64] == "brown fox"
+    assert w[2u64] == "jumps"
+    let long = amethyst.pdf.wrap_line("abcdefghij", 4u64)
+    assert long.len() == 3u64
+    assert long[0u64] == "abcd"
+    assert long[1u64] == "efgh"
+    assert long[2u64] == "ij"
+    let blank = amethyst.pdf.wrap_line("", 10u64)
+    assert blank.len() == 1u64 && blank[0u64] == ""
+}
+
+test "pdf escaping handles parentheses and backslashes" {
+    assert amethyst.pdf.escape_pdf("Hello (world) \\ ok") == "Hello \\(world\\) \\\\ ok"
+    assert amethyst.pdf.escape_pdf("plain") == "plain"
+}
+
+test "pdf pagination splits lines into page chunks" {
+    let lines: Vec<str> = ["a", "b", "c", "d", "e"]
+    let pages = amethyst.pdf.paginate(lines, 2u64)
+    assert pages.len() == 3u64
+    assert pages[0u64].len() == 2u64
+    assert pages[1u64].len() == 2u64
+    assert pages[2u64].len() == 1u64
+    assert pages[2u64][0u64] == "e"
+    let empty: Vec<str> = []
+    let one = amethyst.pdf.paginate(empty, 5u64)
+    assert one.len() == 1u64
+}
+
+test "pdf page dimensions cover A4 and letter orientations" {
+    let a4 = amethyst.pdf.page_dimensions(amethyst.pdf.PageSize.A4, false)
+    assert a4.0 == 595.0 && a4.1 == 842.0
+    let a4l = amethyst.pdf.page_dimensions(amethyst.pdf.PageSize.A4, true)
+    assert a4l.0 == 842.0 && a4l.1 == 595.0
+    let lt = amethyst.pdf.page_dimensions(amethyst.pdf.PageSize.Letter, false)
+    assert lt.0 == 612.0 && lt.1 == 792.0
+    let ltl = amethyst.pdf.page_dimensions(amethyst.pdf.PageSize.Letter, true)
+    assert ltl.0 == 792.0 && ltl.1 == 612.0
+}
+
+test "pdf output has header, trailer, title toggle and landscape box" {
+    let opts = amethyst.pdf.Options { page: amethyst.pdf.PageSize.A4, landscape: true, title: true, margin: 40.0, downscale: 100.0 }
+    let bytes = amethyst.pdf.write_pdf("# Title\n\nHello **bold** and [[Link|Alias]] (test)\n", "My Note", opts)
+    let text = std.bytes.to_str(bytes)?
+    assert text.starts_with("%PDF-1.4")
+    assert text.ends_with("%%EOF")
+    assert text.contains("/MediaBox [0 0 842 595]")
+    assert text.contains("My Note")
+    assert text.contains("Hello bold and Alias \\(test\\)")
+
+    let no_title = amethyst.pdf.Options { page: amethyst.pdf.PageSize.A4, landscape: true, title: false, margin: 40.0, downscale: 100.0 }
+    let bytes2 = amethyst.pdf.write_pdf("# Title\n\nBody\n", "My Note", no_title)
+    let text2 = std.bytes.to_str(bytes2)?
+    assert !text2.contains("My Note")
+}
+
+test "pdf page breaks produce multiple pages" {
+    let md = ""
+    for i in 0..80u64 { md.push("Line ${i}\n") }
+    let opts = amethyst.pdf.Options { page: amethyst.pdf.PageSize.A4, landscape: false, title: false, margin: 40.0, downscale: 100.0 }
+    let bytes = amethyst.pdf.write_pdf(md, "", opts)
+    let text = std.bytes.to_str(bytes)?
+    assert text.count("/MediaBox") > 1u64
+}
+
+test "export dialog opens, options change, and export writes a file" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-pdf")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "# Alpha\n\nHello **world**\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteRun("Workspace: Export to PDF…".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .ExportPdf
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let base = ui.key("root").child("body").child("center").child("overlay").child("exp-card")
+        assert w.slab.shown.find(base) is .Some(_)
+        let pages_row = base.child("exp-pages")
+        assert w.slab.shown.find(pages_row) is .Some(_)
+        assert w.slab.shown.find(pages_row.child("exp-a4")) is .Some(_)
+        assert w.slab.shown.find(pages_row.child("exp-letter")) is .Some(_)
+        assert w.slab.shown.find(base.child("exp-title-row")) is .Some(_)
+        assert w.slab.shown.find(base.child("exp-landscape-row")) is .Some(_)
+        assert w.slab.shown.find(base.child("exp-margin")) is .Some(_)
+        assert w.slab.shown.find(base.child("exp-downscale")) is .Some(_)
+        let actions = base.child("exp-actions")
+        assert w.slab.shown.find(actions.child("exp-go")) is .Some(_)
+        assert w.slab.shown.find(actions.child("exp-cancel")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetExportPage(1u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleExportTitle, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleExportLandscape, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetExportMargin(24.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetExportDownscale(75.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.export_page == 1u64
+        assert !app.export_title
+        assert app.export_landscape
+        assert app.export_margin == 24.0
+        assert app.export_downscale == 75.0
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExportPdfSubmit, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .None
+        assert amethyst.vault.exists("${root}/Alpha.pdf")
+        let pdf = amethyst.vault.read(root, "Alpha.pdf")
+        assert pdf.starts_with("%PDF-1.4")
+        assert pdf.ends_with("%%EOF")
+        assert app.toasts.len() > 0u64
+        assert app.toasts[app.toasts.len() - 1u64].ok
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExportPdfPath("Alpha.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExportPdfSubmit, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.vault.exists("${root}/Alpha 1.pdf")
+    }
+}
