@@ -2262,3 +2262,109 @@ test "list properties render as tag pills" {
         assert w.slab.shown.find(pills.child("pill2")) is .Some(_)
     }
 }
+
+test "vault switcher opens a menu and switches vaults" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp_a = std.r#test.TempDir.with_prefix("amethyst-vault-a")?
+        defer tmp_a.close_quiet()
+        let tmp_b = std.r#test.TempDir.with_prefix("amethyst-vault-b")?
+        defer tmp_b.close_quiet()
+        let root_a = tmp_a.path()
+        let root_b = tmp_b.path()
+        let _ = amethyst.vault.write(root_a, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root_b, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root_a)
+        app.recent_vaults = [root_a.clone(), root_b.clone()]
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let vs = ui.key("root").child("body").child("sidebar").child("vault-footer").child("vault-switcher")
+        let r = w.rect_of(vs) ?? ui.Rect.new(0.0, 0.0, 1.0, 1.0)
+        w.input_with(mut app, .Down { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .Vault
+        let entries = amethyst.menu.items(app.menu)
+        assert entries.len() == 3u64
+        assert entries[0u64].label == "✓ ${amethyst.util.basename(root_a.clone())}"
+        assert entries[1u64].label == amethyst.util.basename(root_b.clone())
+        assert entries[2u64].label == "Manage vaults…" && entries[2u64].sep
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("ctx-layer").child("ctx-anchor").child("ctx-menu")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.VaultOpen(root_b.clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        assert app.vault == root_b
+        assert app.files.contains("Beta.md".clone())
+        assert !app.files.contains("Alpha.md".clone())
+        assert app.recent_vaults.len() == 2u64
+        assert app.recent_vaults[0u64] == root_b
+        let cfg0 = amethyst.vault.Config { vault: root_b.clone(), theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: 300.0, right_w: 300.0, sync_url: "", sync_token: "", recent_vaults: app.recent_vaults.clone() }
+        let round = amethyst.vault.parse_config(amethyst.vault.format_config(cfg0))
+        assert round.recent_vaults.len() == 2u64 && round.recent_vaults[0u64] == root_b
+        assert amethyst.palette_commands().contains("App: Open vault".clone())
+    }
+}
+
+test "manage vaults dialog validates paths and removes recents" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp_a = std.r#test.TempDir.with_prefix("amethyst-mv-a")?
+        defer tmp_a.close_quiet()
+        let tmp_b = std.r#test.TempDir.with_prefix("amethyst-mv-b")?
+        defer tmp_b.close_quiet()
+        let root_a = tmp_a.path()
+        let root_b = tmp_b.path()
+        let _ = amethyst.vault.write(root_a, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root_b, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root_a)
+        app.recent_vaults = [root_a.clone(), root_b.clone()]
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let overlay = ui.key("root").child("body").child("center").child("overlay")
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.VaultManageOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .ManageVaults
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(overlay.child("mv-card")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.VaultRemove(root_b.clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.recent_vaults.contains(root_b.clone())
+        assert app.recent_vaults.contains(root_a.clone())
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetVaultInput("/nonexistent/amethyst-missing".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.VaultManageSubmit, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .ManageVaults
+        assert !app.status_ok
+        assert app.dialog_error.contains("does not exist")
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(overlay.child("mv-card").child("mv-err")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetVaultInput(root_b.clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.VaultManageSubmit, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+        assert app.vault == root_b
+        assert app.files.contains("Beta.md".clone())
+        assert app.recent_vaults[0u64] == root_b
+    }
+}
+
+test "vault tooltip reports base path and counts" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-vault-tip")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "note\n")
+        let _ = amethyst.vault.mkdir("${root}/Folder")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        assert amethyst.vault_tooltip_text(app) == "${root}\n1 files · 1 folders"
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.VaultHover(true), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let tip = ui.key("root").child("body").child("sidebar").child("vault-tooltip-wrap").child("vault-tooltip").child("vault-tip")
+        assert w.slab.shown.find(tip) is .Some(_)
+    }
+}
