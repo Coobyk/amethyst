@@ -526,6 +526,12 @@ pub fn plain_text(s: str) -> str {
     out
 }
 
+pub struct HeadingItem {
+    pub level: u64
+    pub text: str
+    pub offset: u64
+}
+
 pub fn heading_texts(src: str) -> Vec<Heading> {
     let out: Vec<Heading> = []
     let doc = parse(src)
@@ -533,6 +539,36 @@ pub fn heading_texts(src: str) -> Vec<Heading> {
         if b.kind is .Heading {
             out.push(Heading { level: b.level, text: plain_text(b.text) })
         }
+    }
+    out
+}
+
+/// Headings in document order with the byte offset of their source line.
+pub fn heading_items(src: str) -> Vec<HeadingItem> {
+    let out: Vec<HeadingItem> = []
+    let lines = src.lines()
+    let off = 0u64
+    let in_code = false
+    let in_math = false
+    for i in 0..lines.len() {
+        let raw = lines[i]
+        let line = raw.trim()
+        if in_code {
+            if line.starts_with("```") { in_code = false }
+        } else if in_math {
+            if line.ends_with("$$$$") { in_math = false }
+        } else if line.starts_with("```") {
+            in_code = true
+        } else if line.starts_with("$$$$") {
+            if !(line.len() > 4u64 && line.ends_with("$$$$")) { in_math = true }
+        } else {
+            let hl = heading_level(line)
+            if hl > 0u64 {
+                let body = if line.len() > hl + 1u64 { line[hl + 1u64..].trim().clone() } else { "" }
+                out.push(HeadingItem { level: hl, text: plain_text(body), offset: off })
+            }
+        }
+        off += raw.len() + 1u64
     }
     out
 }

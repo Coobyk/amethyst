@@ -525,6 +525,71 @@ fn filter_mentions(items: Vec<str>, query: str) -> Vec<str> {
     out
 }
 
+fn active_cursor(s: App) -> u64 {
+    if active_tab_index(s) is .Some(i) {
+        let pi = active_pane(s)
+        s.panes[pi].tabs[i].cursor
+    } else { 0u64 }
+}
+
+fn current_heading_index(items: Vec<amethyst.markdown.HeadingItem>, cursor: u64) -> u64 {
+    let out = u64.MAX
+    for i in 0..items.len() {
+        if items[i].offset <= cursor { out = i } else { break }
+    }
+    out
+}
+
+fn mention_lines(s: App, src_path: str, target: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let txt = s.contents.lookup(src_path.clone()) ?? ""
+    for line in txt.lines() {
+        let hit = false
+        for l in amethyst.links.extract(line.clone()) {
+            let r = amethyst.links.resolve_path(l.target, s.files)
+            if r is .Some(rp) && rp == target { hit = true; break }
+        }
+        if hit { out.push(line.trim().clone()) }
+    }
+    out
+}
+
+fn vault_properties(s: App) -> Vec<(str, u64)> {
+    let counts = Map.new<str, u64>()
+    for f in s.files.clone() {
+        let txt = s.contents.lookup(f.clone()) ?? ""
+        let seen: Vec<str> = []
+        for p in amethyst.frontmatter.props_of(txt) {
+            let dup = false
+            for k in seen.clone() { if k == p.key { dup = true; break } }
+            if dup { continue }
+            seen.push(p.key.clone())
+            let prev = counts.lookup(p.key.clone()) ?? 0u64
+            counts.insert(p.key.clone(), prev + 1u64)
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    for k in counts.keys_view() {
+        out.push((k.clone(), counts.lookup(k.clone()) ?? 0u64))
+    }
+    out.sort_by { a, b =>
+        let c = std.Ord.cmp(b.1, a.1)
+        if c is std.Ordering.Equal { std.Ord.cmp(amethyst.util.lower(a.0.clone()), amethyst.util.lower(b.0.clone())) } else { c }
+    }
+    out
+}
+
+fn notes_with_property(s: App, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in s.files.clone() {
+        let txt = s.contents.lookup(f.clone()) ?? ""
+        if amethyst.frontmatter.keys_include(amethyst.frontmatter.props_of(txt), key.clone()) {
+            out.push(f.clone())
+        }
+    }
+    out
+}
+
 fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(0.0, 0.0), animate: true })
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets { top: 6.0, bottom: 2.0, left: 2.0, right: 2.0, specified: true } })
@@ -539,6 +604,7 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             icon_button_wh(mut v, "rt-backlinks", "link", p, s.right_tab == 0u64, 32.0, 28.0, .SetRightTab(0u64))
             icon_button_wh(mut v, "rt-outline", "list", p, s.right_tab == 1u64, 32.0, 28.0, .SetRightTab(1u64))
             icon_button_wh(mut v, "rt-properties", "tag", p, s.right_tab == 2u64, 32.0, 28.0, .SetRightTab(2u64))
+            icon_button_wh(mut v, "rt-allprops", "type", p, s.right_tab == 3u64, 32.0, 28.0, .SetRightTab(3u64))
             v.spacer("g", .Fill, .Fixed(1.0))
             icon_button_wh(mut v, "r-close", "panel-right", p, s.right, 28.0, 28.0, .ToggleRight)
         })
@@ -559,13 +625,29 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                     v.text("bl-lt", "Linked mentions (${backs.len()})", hdr)
                 })
                 if backs.len() == 0u64 { v.text("bl-none", "No backlinks found.", sub) }
+                let badge_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.MEDIUM), bg: .Some(p.hover), radius: 8.0, pad: ui.Insets.xy(5.0, 1.0) })
+                let snip_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.REGULAR), pad: ui.Insets { left: 16.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true } })
                 for i in 0..backs.len() {
                     let bp = backs[i].clone()
+                    let mlines = mention_lines(s, bp.clone(), path.clone())
+                    let cnt = mlines.len()
+                    let is_col = s.backlinks_collapsed.lookup(bp.clone()) ?? false
                     let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.border), animate: true })
                     v.col("bl-l${i}", ui.Box { gap: 1.0, style: st }, |mut v| {
-                        v.on_click(.BacklinkClick(bp.clone()))
-                        v.text("bl-n", amethyst.util.stem(amethyst.util.basename(bp.clone())), body)
+                        v.row("bl-head", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
+                            v.on_click(.BacklinkClick(bp.clone()))
+                            tiny_icon(mut v, "bl-chev", if is_col { "chevron-right" } else { "chevron-down" }, p.muted, 10.0)
+                            v.on_click(.ToggleBacklinkGroup(bp.clone()))
+                            v.text("bl-n", amethyst.util.stem(amethyst.util.basename(bp.clone())), body)
+                            v.spacer("bl-gap", .Fill, .Fixed(1.0))
+                            if cnt > 1u64 { v.text("bl-c", "${cnt}", badge_st) }
+                        })
                         v.text("bl-p", bp.clone(), sub)
+                        if !is_col {
+                            for j in 0..mlines.len() {
+                                v.text("bl-m${j}", mlines[j].clone(), snip_st)
+                            }
+                        }
                     })
                 }
                 v.space()
@@ -593,19 +675,37 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             } else if s.right_tab == 1u64 {
                 let nm = amethyst.util.stem(amethyst.util.basename(path.clone()))
                 v.text("ol-heading", if path.len() > 0u64 { "Outline of ${nm}" } else { "Outline" }, v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets.xy(2.0, 4.0) }))
-                let headings = amethyst.markdown.heading_texts(active_text(s))
-                if headings.len() == 0u64 { v.text("ol-none", "No headings found.", sub) }
-                for i in 0..headings.len() {
-                    let h = headings[i].clone()
+                let items = amethyst.markdown.heading_items(active_text(s))
+                if items.len() == 0u64 { v.text("ol-none", "No headings found.", sub) }
+                let active_idx = current_heading_index(items.clone(), active_cursor(s))
+                let hidden_from = u64.MAX
+                for i in 0..items.len() {
+                    let h = items[i].clone()
+                    if hidden_from != u64.MAX {
+                        if h.level > hidden_from { continue }
+                        hidden_from = u64.MAX
+                    }
+                    let has_kids = i + 1u64 < items.len() && items[i + 1u64].level > h.level
+                    let ckey = "${path}#${i}"
+                    let is_col = s.outline_collapsed.lookup(ckey) ?? false
+                    let active = i == active_idx
                     let indent = if h.level > 1u64 { ((h.level - 1u64) * 14u64).to_f32() } else { 0.0 }
-                    let hidx = i
-                    v.row_ix(i, ui.Box { gap: 0.0, h: .Hug, align: .Center }, |mut v| {
-                        v.on_click(.OpenHeading(hidx))
+                    let row_st = v.style(ui.Style { bg: .Some(if active { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(4.0, 3.0) })
+                    let txt_st = if active { v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.MEDIUM) }) } else { body }
+                    v.row_at("ol-row", i, ui.Box { gap: 2.0, h: .Hug, w: .Fill, align: .Center, style: row_st }, |mut v| {
+                        v.on_click(.OpenHeading(i))
                         if indent > 0.0 { v.spacer("i", .Fixed(indent), .Fixed(1.0)) }
-                        v.text("o", h.text.clone(), body)
+                        if has_kids {
+                            tiny_icon(mut v, "ol-chev", if is_col { "chevron-right" } else { "chevron-down" }, p.muted, 11.0)
+                            v.on_click(.ToggleOutline(i))
+                        } else {
+                            v.spacer("ol-pad", .Fixed(11.0), .Fixed(1.0))
+                        }
+                        v.text("ol-t", h.text.clone(), txt_st)
                     })
+                    if is_col && has_kids { hidden_from = h.level }
                 }
-            } else {
+            } else if s.right_tab == 2u64 {
                 let props = amethyst.frontmatter.props_of(active_text(s))
                 v.text("prop-heading", "File properties", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets.xy(2.0, 4.0) }))
                 if props.len() == 0u64 { v.text("prop-none", "No properties found.", sub) }
@@ -623,6 +723,42 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                     tiny_icon(mut v, "prop-add-ic", "plus", p.muted, 12.0)
                     v.text("prop-add", "Add property", sub)
                 })
+            } else {
+                // All properties
+                v.text("ap-heading", "All properties", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets.xy(2.0, 4.0) }))
+                let entries = vault_properties(s)
+                if entries.len() == 0u64 { v.text("ap-none", "No properties found.", sub) }
+                for i in 0..entries.len() {
+                    let k = entries[i].0.clone()
+                    let cnt = entries[i].1
+                    let selected = s.all_props_key == k
+                    let st = v.style(ui.Style { bg: .Some(if selected { p.selected } else { p.surface }), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.border), animate: true })
+                    v.row_at("ap-row", i, ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center, style: st }, |mut v| {
+                        v.on_click(.SelectAllProp(k.clone()))
+                        tiny_icon(mut v, "ap-ic", "type", p.muted, 12.0)
+                        v.text(k.clone(), k.clone(), body)
+                        v.spacer("ap-g", .Fill, .Fixed(1.0))
+                        v.text("ap-c", "${cnt}", sub)
+                    })
+                }
+                if s.all_props_key.len() > 0u64 {
+                    let key = s.all_props_key.clone()
+                    let notes = notes_with_property(s, key.clone())
+                    v.row("ap-notes-h", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
+                        tiny_icon(mut v, "ap-ni", "files", p.muted, 11.0)
+                        v.text("ap-nt", "Notes with ${key} (${notes.len()})", hdr)
+                    })
+                    if notes.len() == 0u64 { v.text("ap-notes-none", "No notes with this property.", sub) }
+                    for i in 0..notes.len() {
+                        let nf = notes[i].clone()
+                        let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.border), animate: true })
+                        v.col_at("ap-note", i, ui.Box { gap: 1.0, style: st }, |mut v| {
+                            v.on_click(.OpenPath(nf.clone()))
+                            v.text("ap-n", amethyst.util.stem(amethyst.util.basename(nf.clone())), body)
+                            v.text(nf.clone(), nf.clone(), sub)
+                        })
+                    }
+                }
             }
         })
     })
