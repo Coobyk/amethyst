@@ -555,7 +555,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                     v.on_input { move e => match e.kind {
                         .Down { button, .. } => {
                             if button is .Right {
-                                if row_dir { .Pass }
+                                if row_dir { .Send(.MenuOpen(amethyst.menu.for_folder(ep.clone(), e.rect.x + e.x, e.rect.y + e.y))) }
                                 else { .Send(.MenuOpen(amethyst.menu.for_file(ep.clone(), e.rect.x + e.x, e.rect.y + e.y))) }
                             } else if button is .Middle {
                                 if row_dir { .Pass } else { .Send(.OpenPathNewTab(ep.clone())) }
@@ -2053,8 +2053,8 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     if s.overlay is .NewFolder {
         v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("nf-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
-                v.text("nf-title", "New folder", title_st)
-                v.field("nf-name", "Folder path (e.g. Projects/2026)", s.folder_name, fspec, |move x| .SetFolderInput(x))
+                v.text("nf-title", if s.new_folder_base.len() > 0u64 { "New folder in ${s.new_folder_base}" } else { "New folder" }, title_st)
+                v.field("nf-name", if s.new_folder_base.len() > 0u64 { "Folder name" } else { "Folder path (e.g. Projects/2026)" }, s.folder_name, fspec, |move x| .SetFolderInput(x))
                 v.row("nf-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
                     action_button(mut v, "nf-go", "Create folder", p, true, .CreateFolderSubmit)
                     action_button(mut v, "nf-cancel", "Cancel", p, false, .CloseOverlay)

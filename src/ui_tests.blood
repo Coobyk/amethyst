@@ -3116,6 +3116,46 @@ test "explorer renders indent guides for nested rows" {
     }
 }
 
+test "folder context menu renders and creates a note inside the folder" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-folder-menu")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Projects/Existing.md", "existing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(amethyst.menu.for_folder("Projects".clone(), 80.0, 70.0)), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .Folder
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let menu = ui.key("root").child("ctx-layer").child("ctx-anchor").child("ctx-menu")
+        assert w.slab.shown.find(menu) is .Some(_)
+
+        // First entry: New note here.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuMove(0i64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        assert amethyst.vault.exists("${root}/Projects/Untitled.md")
+        assert app.files.contains("Projects/Untitled.md")
+        assert amethyst.current_tab(app) == .Some("Projects/Untitled.md")
+
+        // Last entry: Copy path.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(amethyst.menu.for_folder("Projects".clone(), 80.0, 70.0)), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        for _ in 0..5u64 {
+            ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuMove(0i64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        }
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        assert app.toasts.len() >= 1u64
+        let toast = app.toasts[app.toasts.len() - 1u64].clone()
+        let ok_msg = toast.message == "Copied path to clipboard" || toast.message == "Clipboard unavailable"
+        assert ok_msg
+    }
+}
+
 fn sort_order_names(s: amethyst.App) -> Vec<str> {
     let rs = amethyst.tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode, s.file_stamps.clone())
     let out: Vec<str> = []
