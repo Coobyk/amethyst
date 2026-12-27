@@ -5,7 +5,7 @@ by a dirty room that analysed Obsidian 1.16.2, and implemented by clean-room
 agents from the spec only. No Obsidian source or assets are in this repo.
 
 Verified with: `BLOOD_CC="$PWD/tools/bloodcc" ~/.blood/toolchains/v0.0.22/blood check`
-and `... blood test` → **199 passed**.
+and `... blood test` → **203 passed**.
 
 ## Ported and verified
 
@@ -19,7 +19,7 @@ and `... blood test` → **199 passed**.
 | Reading view is read-only | tests |
 | Quick switcher (Ctrl+O): recents-first, aliases, create row, Tab completion, hover, highlight spans | tests |
 | Command palette (Ctrl+P): category groups, pins/recents, score-ranked search, hotkey hints, row padding | tests |
-| Search (Ctrl+Shift+F): operators (`path: file: content: tag: task:`), phrases, regex, OR/grouping, line/block/section, properties, match-case, explain, recents, copy results, per-file grouping | search tests |
+| Search (Ctrl+Shift+F, docked tab): operators (`path: file: content: tag: task:`), phrases, regex, OR/grouping, line/block/section, properties, match-case, explain, recents, copy results, per-file grouping | search tests |
 | Canvas: full JSON Canvas schema round-trip, cards (text/file/media/link/group), drag/resize/snap, marquee multi-select, connect, drag-create, edge labels/curves, undo/redo, clipboard, wheel pan/zoom, in-place text editing, zoom-to-fit, chrome | canvas tests |
 | Graph: force simulation + sliders, colour groups, filters (tags/attachments/orphans/existing), local depth, zoom 1/128–8× | graph tests |
 | Right sidebar: Backlinks (grouped, filter, Link), Outline (collapsible, cursor-follow, jump), Properties, All properties | right-sidebar tests |
@@ -31,8 +31,8 @@ and `... blood test` → **199 passed**.
 
 ## Known gaps
 
-- Split panes support a two-pane ratio divider; nested/multi-pane splits fall back to equal shares.
-- Search opens as an overlay rather than a docked workspace view.
+- Split panes support multi-pane ratios and mixed (nested) axes; arbitrary deeper nesting is simplified to a flat per-pane axis list.
+- Global search opens as a docked workspace tab; the old overlay code is still present but unreachable.
 - Search `\\regex\\` is a small built-in matcher (no groups/backrefs).
 - Canvas and media viewers remain lightweight (no native video/PDF controls).
 - Mobile layout is basic.
