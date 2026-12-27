@@ -149,6 +149,10 @@ pub enum Msg {
     NewFolderOpen
     SetRenameName(str)
     ConfirmRename
+    ExplorerRename(str)
+    ExplorerRenameEdit(ui.FieldChange)
+    ExplorerRenameCommit
+    ExplorerRenameCancel
     ConfirmDelete
     SetFolderInput(str)
     CreateFolderSubmit
@@ -396,6 +400,10 @@ pub struct App {
     pub explorer_drag_rows: Vec<str>
     pub explorer_drop: str
     pub explorer_drop_valid: bool
+    pub explorer_rename: bool
+    pub explorer_rename_path: str
+    pub explorer_rename_error: str
+    pub explorer_rename_field: ui.TextField
     pub delete_paths: Vec<str>
     pub collapse_all: bool
     pub backlinks_query: str
@@ -593,6 +601,10 @@ pub fn fresh_app() -> App {
         explorer_drag_rows: []
         explorer_drop: ""
         explorer_drop_valid: false
+        explorer_rename: false
+        explorer_rename_path: ""
+        explorer_rename_error: ""
+        explorer_rename_field: ui.TextField {}
         delete_paths: []
         collapse_all: false
         backlinks_query: ""

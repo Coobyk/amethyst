@@ -488,9 +488,10 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             }
             for i in 0..rows.len() {
                 let r = rows[i].clone()
+                let renaming = s.explorer_rename && s.explorer_rename_path == r.path
                 let active = if r.dir { false } else { cur_path == r.path }
                 let multi = s.explorer_selected.contains(r.path.clone())
-                let focused = s.explorer_focus == r.path && s.overlay == .None
+                let focused = s.explorer_focus == r.path && s.overlay == .None && !renaming
                 let drop_hi = s.explorer_drag_active && s.explorer_drop == r.path && r.dir
                 let dragged = s.explorer_drag_active && s.explorer_drag.contains(r.path.clone())
                 let bg = if drop_hi { p.accent_soft } else if multi { p.selected } else if active { p.hover } else { ui.Color.clear() }
@@ -508,28 +509,46 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                     if !r.dir && r.path.ends_with(".canvas") {
                         tiny_icon(mut v, "fic", "canvas", ink, 14.0)
                     }
-                    let shown = if r.dir { r.name.clone() } else { amethyst.util.stem(r.name.clone()) }
-                    v.text("name", "${shown}${if dirty { "  •" } else { "" }}", name_st)
+                    if renaming {
+                        let fst = v.style(ui.Style { bg: .Some(p.bg), border_w: 2.0, border: .Some(p.accent), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(6.0, 2.0), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                        let fspec = ui.FieldSpec { w: .Fill, h: .Fixed(23.0), font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)), style: fst }
+                        v.text_field("name-edit", "Rename", s.explorer_rename_field, fspec, |move ch| .ExplorerRenameEdit(move ch))
+                        v.on_key(ui.KeyIn.Enter, ui.Mods {}, .ExplorerRenameCommit)
+                        v.on_key(ui.KeyIn.Escape, ui.Mods {}, .ExplorerRenameCancel)
+                        v.on_input { move e => match e.kind {
+                            .Blur => .Send(.ExplorerRenameCommit),
+                            _ => .Pass
+                        } }
+                    } else {
+                        let shown = if r.dir { r.name.clone() } else { amethyst.util.stem(r.name.clone()) }
+                        v.text("name", "${shown}${if dirty { "  •" } else { "" }}", name_st)
+                    }
                 })
-                let ep = row_path.clone()
-                v.on_input { move e => match e.kind {
-                    .Down { button, .. } => {
-                        if button is .Right {
-                            if row_dir { .Pass }
-                            else { .Send(.MenuOpen(amethyst.menu.for_file(ep.clone(), e.rect.x + e.x, e.rect.y + e.y))) }
-                        } else if button is .Middle {
-                            if row_dir { .Pass } else { .Send(.OpenPathNewTab(ep.clone())) }
-                        } else {
-                            let mb = (if e.mods.shift { 1u8 } else { 0u8 }) | (if e.mods.cmd || e.mods.ctrl { 2u8 } else { 0u8 }) | (if e.mods.opt { 4u8 } else { 0u8 })
-                            .Send(.ExplorerDown(ep.clone(), mb, e.rect.y + e.y))
-                        }
-                    },
-                    .Move => .Send(.ExplorerMove(ep.clone(), e.rect.x + e.x, e.rect.y + e.y)),
-                    .Up { .. } => .Send(.ExplorerUp(ep.clone())),
-                    .Cancel => .Send(.ExplorerCancel),
-                    .Key { key, .. } => .Send(.ExplorerKey(key, e.mods)),
-                    _ => .Pass
-                } }
+                if renaming && s.explorer_rename_error.len() > 0u64 {
+                    let err_st = v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(11.0, amethyst.fonts.REGULAR), pad: ui.Insets { left: 24.0 + (r.depth * 16u64).to_f32(), right: 8.0, top: 0.0, bottom: 2.0, specified: true } })
+                    v.text("name-err", s.explorer_rename_error.clone(), err_st)
+                }
+                if !renaming {
+                    let ep = row_path.clone()
+                    v.on_input { move e => match e.kind {
+                        .Down { button, .. } => {
+                            if button is .Right {
+                                if row_dir { .Pass }
+                                else { .Send(.MenuOpen(amethyst.menu.for_file(ep.clone(), e.rect.x + e.x, e.rect.y + e.y))) }
+                            } else if button is .Middle {
+                                if row_dir { .Pass } else { .Send(.OpenPathNewTab(ep.clone())) }
+                            } else {
+                                let mb = (if e.mods.shift { 1u8 } else { 0u8 }) | (if e.mods.cmd || e.mods.ctrl { 2u8 } else { 0u8 }) | (if e.mods.opt { 4u8 } else { 0u8 })
+                                .Send(.ExplorerDown(ep.clone(), mb, e.rect.y + e.y))
+                            }
+                        },
+                        .Move => .Send(.ExplorerMove(ep.clone(), e.rect.x + e.x, e.rect.y + e.y)),
+                        .Up { .. } => .Send(.ExplorerUp(ep.clone())),
+                        .Cancel => .Send(.ExplorerCancel),
+                        .Key { key, .. } => .Send(.ExplorerKey(key, e.mods)),
+                        _ => .Pass
+                    } }
+                }
             }
         })
         // Vault profile footer.

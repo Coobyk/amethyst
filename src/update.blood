@@ -42,6 +42,14 @@ fn canvas_inline_focus_id(s: App) -> ui.Id {
     pane_root(s).child("canvas-view").child("canvas-area").child("c-inline").child("c-inline-field")
 }
 
+fn explorer_rename_focus_id(s: App) -> ui.Id {
+    if s.explorer_rename_path.len() == 0u64 { return ui.key("root") }
+    let rows = explorer_visible(s)
+    let idx = explorer_index_of(rows, s.explorer_rename_path.clone())
+    if idx == u64.MAX { return ui.key("root") }
+    ui.key("root").child("body").child("sidebar").child("file-scroll").index(idx).child("name-edit")
+}
+
 fn recent_rank(s: App, path: str) -> u64 {
     let i = 0u64
     for r in s.recent {
@@ -937,26 +945,87 @@ fn valid_file_name(name: str) -> bool {
 }
 
 fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let inline = s.explorer_rename
     let p = if s.rename_target.len() > 0u64 { s.rename_target.clone() } else { current_tab(s) ?? "" }
     let name = s.rename_name.trim().clone()
-    if p.len() == 0u64 { s.overlay = .None; return }
+    if p.len() == 0u64 {
+        s.overlay = .None
+        explorer_rename_cancel(mut s)
+        return
+    }
     if name.len() == 0u64 {
-        s.status = "File name cannot be empty"
+        let msg = "File name cannot be empty"
+        if inline { s.explorer_rename_error = msg.clone() }
+        s.status = msg
         s.status_ok = false
         return
     }
     if !valid_file_name(name.clone()) {
-        s.status = "Invalid file name"
+        let msg = "Invalid file name"
+        if inline { s.explorer_rename_error = msg.clone() }
+        s.status = msg
         s.status_ok = false
         return
     }
     let dir = amethyst.util.dirname(p.clone())
-    let ext = if p.ends_with(".canvas") { ".canvas" } else { ".md" }
-    let new_rel = if dir.len() == 0u64 { "${name}${ext}" } else { "${dir}/${name}${ext}" }
-    if new_rel == p { s.overlay = .None; return }
+    let is_dir = s.folders.contains(p.clone())
+    let ext = if is_dir { "" } else if p.ends_with(".canvas") { ".canvas" } else if p.ends_with(".md") { ".md" } else { "" }
+    let final_name = if ext.len() > 0u64 && !name.ends_with(ext.clone()) { "${name}${ext}" } else { name.clone() }
+    let new_rel = if dir.len() == 0u64 { final_name.clone() } else { "${dir}/${final_name}" }
+    if new_rel == p {
+        s.overlay = .None
+        if inline { explorer_rename_cancel(mut s) }
+        return
+    }
     if amethyst.vault.exists("${s.vault}/${new_rel}") {
-        s.status = "There's already a file with the same name"
+        let msg = "There's already a file with the same name"
+        if inline { s.explorer_rename_error = msg.clone() }
+        s.status = msg
         s.status_ok = false
+        return
+    }
+    if is_dir {
+        let cmd = std.sys.shell_command("mv ${shell_quote("${s.vault}/${p}")} ${shell_quote("${s.vault}/${new_rel}")}")
+        let ok = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+        if !ok {
+            let msg = "Could not rename folder"
+            if inline { s.explorer_rename_error = msg.clone() }
+            s.status = msg
+            s.status_ok = false
+            return
+        }
+        for pi in 0..s.panes.len() {
+            for ti in 0..s.panes[pi].tabs.len() {
+                let tp = s.panes[pi].tabs[ti].path.clone()
+                let np = explorer_relocate(tp.clone(), p.clone(), new_rel.clone())
+                if np != tp { s.panes[pi].tabs[ti].path = np }
+            }
+        }
+        let keys = content_keys(s)
+        for k in keys {
+            let np = explorer_relocate(k.clone(), p.clone(), new_rel.clone())
+            if np != k {
+                let c = s.contents.remove(k.clone()) ?? ""
+                s.contents.insert(np, c)
+            }
+        }
+        s.files = amethyst.vault.scan(s.vault)
+        s.folders = amethyst.vault.scan_dirs(s.vault)
+        for f in s.files.clone() {
+            if !s.contents.contains(f.clone()) { s.contents.insert(f.clone(), amethyst.vault.read(s.vault, f)) }
+        }
+        rebuild_index(mut s)
+        let nf = explorer_relocate(s.explorer_focus.clone(), p.clone(), new_rel.clone())
+        s.explorer_focus = nf
+        s.explorer_anchor = explorer_relocate(s.explorer_anchor.clone(), p.clone(), new_rel.clone())
+        let sel: Vec<str> = []
+        for q in s.explorer_selected.clone() { sel.push(explorer_relocate(q, p.clone(), new_rel.clone())) }
+        s.explorer_selected = sel
+        s.overlay = .None
+        s.status = "Renamed to ${final_name}"
+        s.status_ok = true
+        s.rename_target = ""
+        if inline { explorer_rename_cancel(mut s) }
         return
     }
     if active_tab_index(s) is .Some(ti) { save_tab(mut s, active_pane(s), ti) }
@@ -999,12 +1068,19 @@ fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
         }
     }
     touch_recent(mut s, new_rel.clone())
+    let nf2 = explorer_relocate(s.explorer_focus.clone(), p.clone(), new_rel.clone())
+    s.explorer_focus = nf2
+    s.explorer_anchor = explorer_relocate(s.explorer_anchor.clone(), p.clone(), new_rel.clone())
+    let sel2: Vec<str> = []
+    for q in s.explorer_selected.clone() { sel2.push(explorer_relocate(q, p.clone(), new_rel.clone())) }
+    s.explorer_selected = sel2
     s.folders = amethyst.vault.scan_dirs(s.vault)
     rebuild_index(mut s)
     s.overlay = .None
-    s.status = "Renamed to ${name}"
+    s.status = "Renamed to ${final_name}"
     s.status_ok = true
     s.rename_target = ""
+    if inline { explorer_rename_cancel(mut s) }
 }
 
 fn do_delete(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -1070,6 +1146,41 @@ fn prune_contents(mut s: App) {
     for k in keys {
         if !keep.contains(k.clone()) { let _ = s.contents.remove(k) }
     }
+}
+
+fn explorer_rename_prefill(s: App, path: str) -> str {
+    if s.folders.contains(path.clone()) { return amethyst.util.basename(path) }
+    if path.ends_with(".md") || path.ends_with(".canvas") {
+        return amethyst.util.stem(amethyst.util.basename(path))
+    }
+    amethyst.util.basename(path)
+}
+
+fn explorer_rename_begin(mut s: App, path: str) {
+    let prefill = explorer_rename_prefill(s, path.clone())
+    let n = prefill.len()
+    s.explorer_rename = true
+    s.explorer_rename_path = path.clone()
+    s.explorer_rename_error = ""
+    s.explorer_rename_field = ui.TextField { value: prefill, selection: ui.FieldSelection { anchor: 0u64, caret: n } }
+    s.explorer_focus = path.clone()
+    s.explorer_selected = [path.clone()]
+    s.explorer_anchor = path.clone()
+}
+
+fn explorer_rename_cancel(mut s: App) {
+    s.explorer_rename = false
+    s.explorer_rename_path = ""
+    s.explorer_rename_error = ""
+    s.explorer_rename_field = ui.TextField {}
+}
+
+fn explorer_rename_commit(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !s.explorer_rename { return }
+    let p = s.explorer_rename_path.clone()
+    s.rename_target = p.clone()
+    s.rename_name = s.explorer_rename_field.value.clone()
+    do_rename(mut s)
 }
 
 fn explorer_visible(s: App) -> Vec<TreeRow> {
@@ -1230,10 +1341,7 @@ fn handle_explorer_key(mut s: App, key: ui.KeyIn, mods: ui.Mods) needs { std.sys
         },
         .F { n } => {
             if n == 2u8 && cur != u64.MAX {
-                let p = rows[cur].path.clone()
-                s.rename_target = p.clone()
-                s.rename_name = amethyst.util.stem(p)
-                s.overlay = .Rename
+                explorer_rename_begin(mut s, rows[cur].path.clone())
             }
         },
         .Delete => {
@@ -1500,6 +1608,27 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.overlay = .Rename
             }
         },
+        .ExplorerRename(path) => {
+            if path.len() > 0u64 && (s.files.contains(path.clone()) || s.folders.contains(path.clone())) {
+                explorer_rename_begin(mut s, path)
+                cmds.focus(explorer_rename_focus_id(s))
+            }
+        },
+        .ExplorerRenameEdit(change) => {
+            let _ = s.explorer_rename_field.apply_change(change)
+        },
+        .ExplorerRenameCommit => {
+            explorer_rename_commit(mut s)
+            if s.explorer_rename {
+                cmds.focus(explorer_rename_focus_id(s))
+            } else {
+                cmds.focus(focus_id(s))
+            }
+        },
+        .ExplorerRenameCancel => {
+            explorer_rename_cancel(mut s)
+            cmds.focus(focus_id(s))
+        },
         .DeletePath(path) => {
             if path.len() > 0u64 {
                 s.rename_name = path.clone()
@@ -1508,10 +1637,15 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
         },
         .ExplorerDown(path, bits, abs_y) => {
-            let opened = explorer_pointer_down(mut s, path, bits, abs_y)
-            if opened {
-                save_ui_state(s)
-                cmds.focus(focus_id(s))
+            if s.explorer_rename && s.explorer_rename_path != path {
+                explorer_rename_commit(mut s)
+            }
+            if !s.explorer_rename {
+                let opened = explorer_pointer_down(mut s, path, bits, abs_y)
+                if opened {
+                    save_ui_state(s)
+                    cmds.focus(focus_id(s))
+                }
             }
         },
         .ExplorerMove(path, abs_x, abs_y) => {
@@ -1526,7 +1660,10 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             explorer_clear_drag(mut s)
         },
         .ExplorerCancel => { explorer_clear_drag(mut s) },
-        .ExplorerKey(key, mods) => { handle_explorer_key(mut s, key, mods) },
+        .ExplorerKey(key, mods) => {
+            handle_explorer_key(mut s, key, mods)
+            if s.explorer_rename { cmds.focus(explorer_rename_focus_id(s)) }
+        },
         .CloseOtherTabs(pi, ti) => {
             if pi < s.panes.len() && ti < s.panes[pi].tabs.len() {
                 let k = s.panes[pi].tabs.len()
@@ -1692,6 +1829,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
         },
         .CloseOverlay => {
+            if s.explorer_rename { explorer_rename_cancel(mut s) }
             if s.canvas_inline { canvas_inline_commit(mut s) }
             s.overlay = .None
             s.prop_error = ""
@@ -2478,7 +2616,13 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
         },
         .RenameOpen => {
-            if current_tab(s) is .Some(p) { s.rename_target = p.clone(); s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
+            let focused = s.explorer_focus.clone()
+            if s.overlay == .None && s.sidebar && s.ready && focused.len() > 0u64 && (s.files.contains(focused.clone()) || s.folders.contains(focused.clone())) {
+                explorer_rename_begin(mut s, focused)
+                cmds.focus(explorer_rename_focus_id(s))
+            } else if current_tab(s) is .Some(p) {
+                s.rename_target = p.clone(); s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone())
+            }
         },
         .DeleteOpen => {
             if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone(); s.delete_paths = [p.clone()] }
@@ -3817,7 +3961,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Up, ui.Mods { shift: true }, .CanvasNudge(0.0, -1.0))
             v.key(ui.KeyIn.Down, ui.Mods { shift: true }, .CanvasNudge(0.0, 1.0))
         }
-        let tree_keys = s.sidebar && s.ready && s.overlay == .None && s.menu.kind == .None && s.explorer_focus.len() > 0u64
+        let tree_keys = s.sidebar && s.ready && s.overlay == .None && s.menu.kind == .None && s.explorer_focus.len() > 0u64 && !s.explorer_rename
         if tree_keys {
             v.key(ui.KeyIn.Up, ui.Mods {}, .ExplorerKey(.Up, ui.Mods {}))
             v.key(ui.KeyIn.Up, ui.Mods { shift: true }, .ExplorerKey(.Up, ui.Mods { shift: true }))

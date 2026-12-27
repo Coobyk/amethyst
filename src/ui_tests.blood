@@ -1277,7 +1277,7 @@ test "file tree keyboard navigation moves focus, collapses and opens" {
         ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Up, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.explorer_focus == "Alpha.md"
         ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.F { n: 2u8 }, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
-        assert app.overlay is .Rename && app.rename_target == "Alpha.md" && app.rename_name == "Alpha"
+        assert app.explorer_rename && app.explorer_rename_path == "Alpha.md" && app.explorer_rename_field.value == "Alpha"
         ui.dispatch_with(mut w, mut app, .CloseOverlay, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, .ExplorerKey(ui.KeyIn.Delete, ui.Mods {}), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay is .Delete && app.delete_paths.len() == 1u64 && app.delete_paths[0u64] == "Alpha.md"
@@ -2483,5 +2483,164 @@ test "vault tooltip reports base path and counts" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let tip = ui.key("root").child("body").child("sidebar").child("vault-tooltip-wrap").child("vault-tooltip").child("vault-tip")
         assert w.slab.shown.find(tip) is .Some(_)
+    }
+}
+
+test "explorer F2 opens inline rename and Enter renames the file" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-inline-f2")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Alpha.md")
+        app.explorer_focus = "Alpha.md".clone()
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        // F2 turns the focused row into an inline field prefilled with the stem, fully selected.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RenameOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_rename
+        assert app.overlay == .None
+        assert app.explorer_rename_path == "Alpha.md"
+        assert app.explorer_rename_field.value == "Alpha"
+        assert app.explorer_rename_field.selection.anchor == 0u64
+        assert app.explorer_rename_field.selection.caret == 5u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("sidebar").child("file-scroll")
+        let field = scroll.index(0u64).child("name-edit")
+        assert w.slab.shown.find(field) is .Some(_)
+        assert w.focused() == field
+
+        // Typing replaces the selected text; Enter commits to disk and retargets the tab.
+        w.input_with(mut app, .Commit { text: "Renamed".clone() }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_rename_field.value == "Renamed"
+        w.input_with(mut app, .Key { key: .Enter, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.explorer_rename
+        assert app.explorer_rename_path == ""
+        assert amethyst.vault.exists("${root}/Renamed.md")
+        assert !amethyst.vault.exists("${root}/Alpha.md")
+        assert app.files.contains("Renamed.md")
+        assert !app.files.contains("Alpha.md")
+        assert app.panes[0u64].tabs[0u64].path == "Renamed.md"
+    }
+}
+
+test "explorer inline rename Escape cancels" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-inline-esc")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Beta.md")
+        app.explorer_focus = "Beta.md".clone()
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RenameOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_rename
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Commit { text: "Nope".clone() }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Key { key: .Escape, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.explorer_rename
+        assert app.explorer_rename_path == ""
+        assert amethyst.vault.exists("${root}/Beta.md")
+        assert !amethyst.vault.exists("${root}/Nope.md")
+        assert amethyst.current_tab(app) == .Some("Beta.md")
+    }
+}
+
+test "explorer inline rename shows an error and stays open for invalid names" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-inline-err")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Alpha.md")
+        app.explorer_focus = "Alpha.md".clone()
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RenameOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Commit { text: "Bad/Name".clone() }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Key { key: .Enter, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_rename
+        assert app.explorer_rename_error.len() > 0u64
+        assert !app.status_ok
+        assert amethyst.vault.exists("${root}/Alpha.md")
+        assert !amethyst.vault.exists("${root}/Bad/Name.md")
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("sidebar").child("file-scroll")
+        assert w.slab.shown.find(scroll.index(0u64).child("name-edit")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("name-err")) is .Some(_)
+    }
+}
+
+test "explorer inline rename works for folders" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-inline-folder")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Folder/Inside.md", "inside\n")
+        let _ = amethyst.vault.write(root, "Top.md", "top\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Folder/Inside.md")
+        app.explorer_focus = "Folder".clone()
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RenameOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.explorer_rename
+        assert app.explorer_rename_field.value == "Folder"
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Commit { text: "Renamed Folder".clone() }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Key { key: .Enter, mods: ui.Mods {} }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.explorer_rename
+        assert amethyst.vault.exists("${root}/Renamed Folder/Inside.md")
+        assert !amethyst.vault.exists("${root}/Folder")
+        assert app.folders.contains("Renamed Folder")
+        assert app.files.contains("Renamed Folder/Inside.md")
+        assert app.panes[0u64].tabs[0u64].path == "Renamed Folder/Inside.md"
+        assert app.explorer_focus == "Renamed Folder"
+    }
+}
+
+test "explorer inline rename commits when clicking another row" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-inline-blur")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Alpha.md")
+        app.explorer_focus = "Alpha.md".clone()
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RenameOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Commit { text: "Committed".clone() }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        // Pointer down on another row commits the pending rename.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerDown("Beta.md".clone(), 0u8, 0.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.explorer_rename
+        assert amethyst.vault.exists("${root}/Committed.md")
+        assert !amethyst.vault.exists("${root}/Alpha.md")
+        assert app.explorer_focus == "Beta.md"
     }
 }
