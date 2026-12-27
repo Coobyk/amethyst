@@ -622,10 +622,22 @@ fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     for f in s.files.clone() {
         if f != new_rel {
             let c = s.contents.lookup(f.clone()) ?? ""
-            if c.contains("[[${old_stem}") {
-                let nc = c.replace("[[${old_stem}", "[[${new_stem}")
-                let _ = amethyst.vault.write(s.vault, f.clone(), nc.clone())
-                s.contents.insert(f.clone(), nc)
+            let mut_c = c.clone()
+            if mut_c.contains("[[${old_stem}") {
+                mut_c = mut_c.replace("[[${old_stem}", "[[${new_stem}")
+            }
+            if mut_c.contains("](${old_stem}.md)") {
+                mut_c = mut_c.replace("](${old_stem}.md)", "](${new_stem}.md)")
+            }
+            if dir.len() > 0u64 && mut_c.contains("](${dir}/${old_stem}.md)") {
+                mut_c = mut_c.replace("](${dir}/${old_stem}.md)", "](${dir}/${new_stem}.md)")
+            }
+            if f.ends_with(".canvas") && mut_c.contains("\"file\": \"${p}\"") {
+                mut_c = mut_c.replace("\"file\": \"${p}\"", "\"file\": \"${new_rel}\"")
+            }
+            if mut_c != c {
+                let _ = amethyst.vault.write(s.vault, f.clone(), mut_c.clone())
+                s.contents.insert(f.clone(), mut_c.clone())
             }
         }
     }
@@ -647,7 +659,10 @@ fn do_delete(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
         if s.panes[pi].active >= s.panes[pi].tabs.len() && s.panes[pi].tabs.len() > 0u64 { s.panes[pi].active = s.panes[pi].tabs.len() - 1u64 }
         if s.panes[pi].tabs.len() == 0u64 { s.panes[pi].active = 0u64 }
     }
-    let cmd = std.sys.shell_command("rm -f ${shell_quote("${s.vault}/${p}")}")
+    // Move to the vault's .trash instead of deleting outright (spec 15).
+    let trash = "${s.vault}/.trash"
+    let _ = amethyst.vault.mkdir(trash.clone())
+    let cmd = std.sys.shell_command("mv -f ${shell_quote("${s.vault}/${p}")} ${shell_quote("${trash}/${p}")}")
     let ok = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
     let _ = s.contents.remove(p.clone())
     s.files = amethyst.vault.scan(s.vault)
