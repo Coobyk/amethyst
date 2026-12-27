@@ -1,5 +1,15 @@
 namespace amethyst.canvas
 
+pub const SNAP_STEP: f64 = 20.0
+pub const NUDGE_STEP: f64 = 10.0
+pub const NUDGE_SHIFT_STEP: f64 = 1.0
+pub const RESIZE_MIN_W: f64 = 120.0
+pub const RESIZE_MIN_H: f64 = 60.0
+pub const CONTENT_ZOOM_MIN: f32 = 0.308
+pub const ZOOM_STEP_IN: f32 = 1.41421356
+pub const ZOOM_STEP_OUT: f32 = 0.70710678
+pub const NO_HANDLE: u8 = 255u8
+
 pub struct CNode {
     pub id: str
     pub kind: str
@@ -35,6 +45,7 @@ pub struct Canvas {
     pub zoom: f64 = 1.0
     pub sel: str = ""
     pub sel_ids: Vec<str> = []
+    pub snap_grid: bool = false
 }
 
 pub fn empty() -> Canvas {
@@ -258,6 +269,168 @@ pub fn Canvas.move_selected(mut c: Canvas, dx: f64, dy: f64) {
             c.nodes[i].y += dy
         }
     }
+}
+
+pub fn snap_value(v: f64) -> f64 {
+    std.f64.floor((v + SNAP_STEP * 0.5) / SNAP_STEP) * SNAP_STEP
+}
+
+pub fn snap_delta(c: Canvas, id: str, dx: f64, dy: f64) -> (f64, f64) {
+    let i = find(c, id.clone())
+    if i == u64.MAX { return (dx, dy) }
+    let ax = c.nodes[i].x
+    let ay = c.nodes[i].y
+    if is_selected(c, id.clone()) && c.sel_ids.len() > 1u64 {
+        let first = true
+        for s in c.sel_ids {
+            let si = find(c, s.clone())
+            if si != u64.MAX {
+                let nd = c.nodes[si]
+                if first || nd.x < ax { ax = nd.x }
+                if first || nd.y < ay { ay = nd.y }
+                first = false
+            }
+        }
+    }
+    (snap_value(ax + dx) - ax, snap_value(ay + dy) - ay)
+}
+
+pub fn resize_rect(x: f64, y: f64, w: f64, h: f64, corner: u8, dx: f64, dy: f64) -> (f64, f64, f64, f64) {
+    let nx = x
+    let ny = y
+    let nw = w
+    let nh = h
+    if corner == 0u8 || corner == 3u8 {
+        let right = x + w
+        nx = x + dx
+        if nx > right - RESIZE_MIN_W { nx = right - RESIZE_MIN_W }
+        nw = right - nx
+    } else {
+        nw = w + dx
+        if nw < RESIZE_MIN_W { nw = RESIZE_MIN_W }
+    }
+    if corner == 0u8 || corner == 1u8 {
+        let bottom = y + h
+        ny = y + dy
+        if ny > bottom - RESIZE_MIN_H { ny = bottom - RESIZE_MIN_H }
+        nh = bottom - ny
+    } else {
+        nh = h + dy
+        if nh < RESIZE_MIN_H { nh = RESIZE_MIN_H }
+    }
+    (nx, ny, nw, nh)
+}
+
+fn abs_f64(v: f64) -> f64 {
+    if v < 0.0 { 0.0 - v } else { v }
+}
+
+/// Corner handle under a world-space point for a single selected card.
+/// Returns 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left, or NO_HANDLE.
+pub fn resize_handle_at(c: Canvas, wx: f64, wy: f64, zoom: f64) -> u8 {
+    let sid = ""
+    if c.sel_ids.len() == 1u64 {
+        sid = c.sel_ids[0].clone()
+    } else if c.sel_ids.len() == 0u64 && c.sel.len() > 0u64 {
+        sid = c.sel.clone()
+    } else {
+        return NO_HANDLE
+    }
+    let i = find(c, sid)
+    if i == u64.MAX { return NO_HANDLE }
+    let nd = c.nodes[i]
+    let r = if zoom > 0.01 { 10.0 / zoom } else { 10.0 }
+    if abs_f64(wx - nd.x) <= r && abs_f64(wy - nd.y) <= r { return 0u8 }
+    if abs_f64(wx - (nd.x + nd.w)) <= r && abs_f64(wy - nd.y) <= r { return 1u8 }
+    if abs_f64(wx - (nd.x + nd.w)) <= r && abs_f64(wy - (nd.y + nd.h)) <= r { return 2u8 }
+    if abs_f64(wx - nd.x) <= r && abs_f64(wy - (nd.y + nd.h)) <= r { return 3u8 }
+    NO_HANDLE
+}
+
+pub fn Canvas.resize_card(mut c: Canvas, id: str, x: f64, y: f64, w: f64, h: f64) -> bool {
+    let i = find(c, id.clone())
+    if i == u64.MAX { return false }
+    c.nodes[i].x = x
+    c.nodes[i].y = y
+    c.nodes[i].w = if w < RESIZE_MIN_W { RESIZE_MIN_W } else { w }
+    c.nodes[i].h = if h < RESIZE_MIN_H { RESIZE_MIN_H } else { h }
+    true
+}
+
+/// Deep-copy the selected cards and edges whose endpoints are both selected.
+pub fn copy_selected(c: Canvas) -> Canvas {
+    let out = empty()
+    let old_ids: Vec<str> = []
+    for i in 0..c.nodes.len() {
+        let nd = c.nodes[i]
+        if is_selected(c, nd.id.clone()) {
+            out.nodes.push(nd.clone())
+            old_ids.push(nd.id.clone())
+        }
+    }
+    for e in c.edges {
+        let fi = u64.MAX
+        let ti = u64.MAX
+        for j in 0..old_ids.len() {
+            if old_ids[j] == e.from { fi = j }
+            if old_ids[j] == e.to { ti = j }
+        }
+        if fi != u64.MAX && ti != u64.MAX {
+            out.edges.push(e.clone())
+        }
+    }
+    out
+}
+
+fn edge_id_exists(c: Canvas, id: str) -> bool {
+    for i in 0..c.edges.len() {
+        let have = if c.edges[i].id.len() > 0u64 { c.edges[i].id.clone() } else { "edge-${i + 1u64}" }
+        if have == id { return true }
+    }
+    false
+}
+
+fn next_edge_id(c: Canvas) -> str {
+    let n = c.edges.len() + 1u64
+    let id = "edge-${n}"
+    while edge_id_exists(c, id.clone()) {
+        n += 1u64
+        id = "edge-${n}"
+    }
+    id
+}
+
+/// Duplicate a clipboard canvas into this canvas with fresh node and edge ids.
+pub fn Canvas.paste(mut c: Canvas, clip: Canvas, ox: f64, oy: f64) -> u64 {
+    if clip.nodes.len() == 0u64 { return 0u64 }
+    let added: Vec<str> = []
+    for i in 0..clip.nodes.len() {
+        let src = clip.nodes[i]
+        let id = next_card_id(c)
+        let nd = src.clone()
+        nd.id = id.clone()
+        nd.x += ox
+        nd.y += oy
+        c.nodes.push(nd)
+        added.push(id)
+    }
+    for e in clip.edges {
+        let fi = find(clip, e.from.clone())
+        let ti = find(clip, e.to.clone())
+        if fi != u64.MAX && ti != u64.MAX && fi < added.len() && ti < added.len() {
+            let eid = next_edge_id(c)
+            let ne = e.clone()
+            ne.id = eid
+            ne.from = added[fi].clone()
+            ne.to = added[ti].clone()
+            c.edges.push(ne)
+        }
+    }
+    if added.len() > 0u64 {
+        c.sel_ids = added.clone()
+        c.sel = added[added.len() - 1u64].clone()
+    }
+    added.len()
 }
 
 pub fn Canvas.remove_selected(mut c: Canvas) -> u64 {

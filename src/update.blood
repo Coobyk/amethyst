@@ -2230,6 +2230,9 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     let shift = (mods & 1u8) != 0u8
                     s.canvas_px = x
                     s.canvas_py = y
+                    s.canvas_drag_mod = (mods & 2u8) != 0u8
+                    s.canvas_drag = ""
+                    s.canvas_resize = ""
                     if target == 3u8 {
                         s.canvas_pan = true
                     } else if target == 2u8 {
@@ -2237,6 +2240,22 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                         if from.len() > 0u64 {
                             s.canvas_connect = from
                             s.canvas_connect_prev = amethyst.canvas.encode(cv.clone())
+                        }
+                    } else if target >= 5u8 && target <= 8u8 {
+                        let sid = if cv.sel_ids.len() == 1u64 { cv.sel_ids[0].clone() } else { cv.sel.clone() }
+                        let ix = amethyst.canvas.find(cv, sid)
+                        if ix != u64.MAX {
+                            let nd = cv.nodes[ix]
+                            s.canvas_resize = nd.id.clone()
+                            s.canvas_resize_corner = target - 5u8
+                            s.canvas_resize_prev = amethyst.canvas.encode(cv.clone())
+                            s.canvas_resize_x0 = nd.x
+                            s.canvas_resize_y0 = nd.y
+                            s.canvas_resize_w0 = nd.w
+                            s.canvas_resize_h0 = nd.h
+                            s.canvas_resize_px = x
+                            s.canvas_resize_py = y
+                            s.canvas_resize_moved = false
                         }
                     } else if target == 1u8 {
                         let ix = amethyst.canvas.hit(cv, wx, wy)
@@ -2264,6 +2283,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                                 s.canvas_drag = nd.id.clone()
                                 s.canvas_drag_prev = amethyst.canvas.encode(cv.clone())
                                 s.canvas_drag_moved = false
+                                s.canvas_drag_x0 = x
+                                s.canvas_drag_y0 = y
                             }
                         }
                     } else if target == 4u8 {
@@ -2299,17 +2320,27 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 }
             }
         },
-        .CanvasMove(x, y) => {
+        .CanvasMove(x, y, mods) => {
             let dx = x - s.canvas_px
             let dy = y - s.canvas_py
             s.canvas_px = x
             s.canvas_py = y
+            s.canvas_drag_mod = (mods & 2u8) != 0u8
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)
                 if s.panes[pi].tabs[ti].view is .Canvas {
                     let zoom = s.panes[pi].tabs[ti].canvas.zoom.to_f32()
                     if zoom > 0.0 {
-                        if s.canvas_pan {
+                        if s.canvas_resize.len() > 0u64 {
+                            let id = s.canvas_resize.clone()
+                            let corner = s.canvas_resize_corner
+                            let wdx = ((x - s.canvas_resize_px) / zoom).to_f64()
+                            let wdy = ((y - s.canvas_resize_py) / zoom).to_f64()
+                            let rect = amethyst.canvas.resize_rect(s.canvas_resize_x0, s.canvas_resize_y0, s.canvas_resize_w0, s.canvas_resize_h0, corner, wdx, wdy)
+                            if s.panes[pi].tabs[ti].canvas.resize_card(id, rect.0, rect.1, rect.2, rect.3) {
+                                if wdx != 0.0 || wdy != 0.0 { s.canvas_resize_moved = true }
+                            }
+                        } else if s.canvas_pan {
                             s.panes[pi].tabs[ti].canvas.view_x -= (dx / zoom).to_f64()
                             s.panes[pi].tabs[ti].canvas.view_y -= (dy / zoom).to_f64()
                         } else if s.canvas_marquee {
@@ -2319,13 +2350,21 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                             s.panes[pi].tabs[ti].canvas.select_rect(s.canvas_mx0, s.canvas_my0, s.canvas_mx1, s.canvas_my1, s.canvas_marquee_add)
                         } else if s.canvas_drag.len() > 0u64 {
                             let id = s.canvas_drag.clone()
-                            let wdx = (dx / zoom).to_f64()
-                            let wdy = (dy / zoom).to_f64()
-                            let cvh = s.panes[pi].tabs[ti].canvas
-                            if amethyst.canvas.is_selected(cvh, id.clone()) {
+                            let wdx = ((x - s.canvas_drag_x0) / zoom).to_f64()
+                            let wdy = ((y - s.canvas_drag_y0) / zoom).to_f64()
+                            let base = amethyst.canvas.parse(s.canvas_drag_prev.clone())
+                            let snap_on = s.canvas_drag_mod || s.panes[pi].tabs[ti].canvas.snap_grid
+                            if snap_on {
+                                let adj = amethyst.canvas.snap_delta(base.clone(), id.clone(), wdx, wdy)
+                                wdx = adj.0
+                                wdy = adj.1
+                            }
+                            s.panes[pi].tabs[ti].canvas.nodes = base.nodes
+                            s.panes[pi].tabs[ti].canvas.edges = base.edges
+                            if amethyst.canvas.is_selected(s.panes[pi].tabs[ti].canvas, id.clone()) {
                                 s.panes[pi].tabs[ti].canvas.move_selected(wdx, wdy)
                             } else {
-                                s.panes[pi].tabs[ti].canvas.move_card(id, wdx, wdy)
+                                s.panes[pi].tabs[ti].canvas.move_card(id.clone(), wdx, wdy)
                             }
                             if dx != 0.0 || dy != 0.0 { s.canvas_drag_moved = true }
                         }
@@ -2344,7 +2383,17 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     let zoom = cv.zoom.to_f32()
                     let wx = cv.view_x + (x / zoom).to_f64()
                     let wy = cv.view_y + (y / zoom).to_f64()
-                    if s.canvas_connect.len() > 0u64 {
+                    if s.canvas_resize.len() > 0u64 {
+                        if s.canvas_resize_moved {
+                            let prev = s.canvas_resize_prev.clone()
+                            canvas_commit(mut s, pi, ti, prev)
+                            s.status = "Resized card"
+                            s.status_ok = true
+                        }
+                        s.canvas_resize = ""
+                        s.canvas_resize_prev = ""
+                        s.canvas_resize_moved = false
+                    } else if s.canvas_connect.len() > 0u64 {
                         let ix = amethyst.canvas.hit(cv, wx, wy)
                         let prev = s.canvas_connect_prev.clone()
                         if ix != u64.MAX {
@@ -2368,12 +2417,19 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     } else if s.canvas_drag.len() > 0u64 {
                         if s.canvas_drag_moved {
                             let id = s.canvas_drag.clone()
-                            let ixs = amethyst.canvas.find(s.panes[pi].tabs[ti].canvas, id.clone())
-                            if ixs != u64.MAX {
-                                let nd = s.panes[pi].tabs[ti].canvas.nodes[ixs]
-                                let sx = std.f64.floor((nd.x + 5.0) / 10.0) * 10.0
-                                let sy = std.f64.floor((nd.y + 5.0) / 10.0) * 10.0
-                                s.panes[pi].tabs[ti].canvas.move_selected(sx - nd.x, sy - nd.y)
+                            let snap_on = s.canvas_drag_mod || s.panes[pi].tabs[ti].canvas.snap_grid
+                            if snap_on {
+                                let base = amethyst.canvas.parse(s.canvas_drag_prev.clone())
+                                let wdx = ((x - s.canvas_drag_x0) / zoom).to_f64()
+                                let wdy = ((y - s.canvas_drag_y0) / zoom).to_f64()
+                                let adj = amethyst.canvas.snap_delta(base.clone(), id.clone(), wdx, wdy)
+                                s.panes[pi].tabs[ti].canvas.nodes = base.nodes
+                                s.panes[pi].tabs[ti].canvas.edges = base.edges
+                                if amethyst.canvas.is_selected(s.panes[pi].tabs[ti].canvas, id.clone()) {
+                                    s.panes[pi].tabs[ti].canvas.move_selected(adj.0, adj.1)
+                                } else {
+                                    s.panes[pi].tabs[ti].canvas.move_card(id.clone(), adj.0, adj.1)
+                                }
                             }
                             let prev = s.canvas_drag_prev.clone()
                             canvas_commit(mut s, pi, ti, prev)
@@ -2403,6 +2459,18 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     s.panes[pi].tabs[ti].canvas.zoom = z1.to_f64()
                     s.panes[pi].tabs[ti].canvas.view_x = pxc - (x / z1).to_f64()
                     s.panes[pi].tabs[ti].canvas.view_y = pyc - (y / z1).to_f64()
+                }
+            }
+        },
+        .CanvasPan(dx, dy) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let cv = s.panes[pi].tabs[ti].canvas.clone()
+                    let z = if cv.zoom > 0.01 { cv.zoom } else { 1.0 }
+                    let step = 40.0 / z
+                    s.panes[pi].tabs[ti].canvas.view_x += dx.to_f64() * step
+                    s.panes[pi].tabs[ti].canvas.view_y += dy.to_f64() * step
                 }
             }
         },
@@ -2526,6 +2594,82 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .CanvasEditText(t) => { s.canvas_edit_text = t.clone() },
         .CanvasEditSave => { canvas_edit_save(mut s) },
+        .CanvasCopy => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let clip = amethyst.canvas.copy_selected(s.panes[pi].tabs[ti].canvas)
+                    if clip.nodes.len() > 0u64 {
+                        s.canvas_clip = clip.clone()
+                        s.canvas_paste_seq = 0u64
+                        s.status = "Copied ${clip.nodes.len()} cards"
+                        s.status_ok = true
+                    }
+                }
+            }
+        },
+        .CanvasCut => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let clip = amethyst.canvas.copy_selected(s.panes[pi].tabs[ti].canvas)
+                    if clip.nodes.len() > 0u64 {
+                        s.canvas_clip = clip.clone()
+                        s.canvas_paste_seq = 0u64
+                        let prev = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
+                        if s.panes[pi].tabs[ti].canvas.remove_selected() > 0u64 {
+                            canvas_commit(mut s, pi, ti, prev)
+                            s.status = "Cut ${clip.nodes.len()} cards"
+                            s.status_ok = true
+                        }
+                    }
+                }
+            }
+        },
+        .CanvasPaste => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    if s.canvas_clip.nodes.len() > 0u64 {
+                        let prev = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
+                        s.canvas_paste_seq += 1u64
+                        let off = 20.0 * s.canvas_paste_seq.to_f64()
+                        let n = s.panes[pi].tabs[ti].canvas.paste(s.canvas_clip.clone(), off, off)
+                        if n > 0u64 {
+                            canvas_commit(mut s, pi, ti, prev)
+                            s.status = "Pasted ${n} cards"
+                            s.status_ok = true
+                        }
+                    }
+                }
+            }
+        },
+        .CanvasNudge(dx, dy) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let cv = s.panes[pi].tabs[ti].canvas
+                    if cv.sel_ids.len() > 0u64 || cv.sel.len() > 0u64 {
+                        let prev = amethyst.canvas.encode(cv.clone())
+                        s.panes[pi].tabs[ti].canvas.move_selected(dx, dy)
+                        canvas_commit(mut s, pi, ti, prev)
+                        s.status = "Nudged cards"
+                        s.status_ok = true
+                    }
+                }
+            }
+        },
+        .CanvasToggleSnap => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let cur = s.panes[pi].tabs[ti].canvas.snap_grid
+                    s.panes[pi].tabs[ti].canvas.snap_grid = !cur
+                    s.status = if cur { "Snap to grid off" } else { "Snap to grid on" }
+                    s.status_ok = true
+                }
+            }
+        },
 
         .CycleMode => {
             cycle_mode(mut s)
@@ -2888,6 +3032,15 @@ fn save_tab_if_dirty(mut s: App) needs { std.sys.Fs, std.sys.Process } {
     save_active_tab(mut s)
 }
 
+fn canvas_active(s: App) -> bool {
+    if s.overlay != .None || s.menu.kind != .None { return false }
+    if active_tab_index(s) is .Some(ti) {
+        let pi = active_pane(s)
+        return s.panes[pi].tabs[ti].view is .Canvas
+    }
+    false
+}
+
 pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     let p = amethyst.theme.th(s.dark)
     let vp = v.vp()
@@ -2958,6 +3111,19 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Tab, ui.Mods { cmd: true, shift: true }, .CycleTab(-1i64))
         v.key(ui.KeyIn.Left, ui.Mods { opt: true }, .NavBack)
         v.key(ui.KeyIn.Right, ui.Mods { opt: true }, .NavForward)
+        if canvas_active(s) {
+            v.key(ui.KeyIn.Char { ch: 99u32 }, ui.Mods { cmd: true }, .CanvasCopy)
+            v.key(ui.KeyIn.Char { ch: 120u32 }, ui.Mods { cmd: true }, .CanvasCut)
+            v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { cmd: true }, .CanvasPaste)
+            v.key(ui.KeyIn.Left, ui.Mods {}, .CanvasNudge(-10.0, 0.0))
+            v.key(ui.KeyIn.Right, ui.Mods {}, .CanvasNudge(10.0, 0.0))
+            v.key(ui.KeyIn.Up, ui.Mods {}, .CanvasNudge(0.0, -10.0))
+            v.key(ui.KeyIn.Down, ui.Mods {}, .CanvasNudge(0.0, 10.0))
+            v.key(ui.KeyIn.Left, ui.Mods { shift: true }, .CanvasNudge(-1.0, 0.0))
+            v.key(ui.KeyIn.Right, ui.Mods { shift: true }, .CanvasNudge(1.0, 0.0))
+            v.key(ui.KeyIn.Up, ui.Mods { shift: true }, .CanvasNudge(0.0, -1.0))
+            v.key(ui.KeyIn.Down, ui.Mods { shift: true }, .CanvasNudge(0.0, 1.0))
+        }
         let tree_keys = s.sidebar && s.ready && s.overlay == .None && s.menu.kind == .None && s.explorer_focus.len() > 0u64
         if tree_keys {
             v.key(ui.KeyIn.Up, ui.Mods {}, .ExplorerKey(.Up, ui.Mods {}))

@@ -23,10 +23,11 @@ test "context menu entries map to handlers" {
 
     let c = amethyst.menu.for_canvas(20.0, 30.0, 100.0, 200.0)
     let ci = amethyst.menu.items(c)
-    assert ci.len() == 4u64
+    assert ci.len() == 5u64
     assert ci[0u64].label == "Add card"
     assert ci[1u64].label == "Zoom in" && ci[2u64].label == "Zoom out"
     assert ci[3u64].label == "Reset zoom"
+    assert ci[4u64].label == "Snap to grid"
 
     let card = amethyst.menu.for_card("n1".clone(), 20.0, 30.0, 100.0, 200.0)
     let cardi = amethyst.menu.items(card)
