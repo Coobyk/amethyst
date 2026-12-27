@@ -218,6 +218,57 @@ pub fn fuzzy_score(query: str, text: str) -> u64 {
     if score > penalty { score - penalty } else { 1u64 }
 }
 
+/// Byte offsets in `text` to highlight for `query` in the quick switcher.
+/// Token matches highlight each contiguous token occurrence; otherwise the
+/// fuzzy subsequence positions are returned. Returns an empty list when the
+/// text does not match.
+pub fn matched_indices(query: str, text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let q = query.trim()
+    if q.len() == 0u64 || text.len() == 0u64 { return out }
+    let toks = q.split(" ")
+    let all_tokens = true
+    let any = false
+    for tk in toks.clone() {
+        let t = tk.trim()
+        if t.len() == 0u64 { continue }
+        any = true
+        if amethyst.util.find_ci(text.clone(), t.clone()) is .None {
+            all_tokens = false
+            break
+        }
+    }
+    if any && all_tokens {
+        for tk in toks {
+            let t = tk.trim()
+            if t.len() == 0u64 { continue }
+            if amethyst.util.find_ci(text.clone(), t.clone()) is .Some(pos) {
+                for i in pos..pos + t.len() {
+                    if !out.contains(i) { out.push(i) }
+                }
+            }
+        }
+        out.sort_by { a, b => std.Ord.cmp(a, b) }
+        return out
+    }
+    let qb: [u8] = q
+    let tb: [u8] = text
+    let qi = 0u64
+    let ti = 0u64
+    while qi < qb.len && ti < tb.len {
+        if amethyst.util.ascii_lower(qb[qi]) == amethyst.util.ascii_lower(tb[ti]) {
+            out.push(ti)
+            qi += 1u64
+        }
+        ti += 1u64
+    }
+    if qi < qb.len {
+        let empty: Vec<u64> = []
+        return empty
+    }
+    out
+}
+
 pub fn fuzzy(query: str, paths: Vec<str>) -> Vec<FuzzyHit> {
     let out: Vec<FuzzyHit> = []
     let q = query.trim()

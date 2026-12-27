@@ -59,6 +59,7 @@ pub struct Palette {
     pub tab_inactive: ui.Color
     pub titlebar: ui.Color
     pub scrim: ui.Color
+    pub cover: ui.Color
     pub focus_border: ui.Color
     pub tag_bg: ui.Color
 }
@@ -90,6 +91,7 @@ pub fn dark() -> Palette {
         tab_inactive: ui.Color.srgb(40u8, 40u8, 40u8, 1.0)
         titlebar: ui.Color.srgb(40u8, 40u8, 40u8, 1.0)
         scrim: ui.Color.srgb(10u8, 10u8, 10u8, 0.4)
+        cover: ui.Color.srgb(0u8, 0u8, 0u8, 0.55)
         focus_border: ui.Color.srgb(85u8, 85u8, 85u8, 1.0)
         tag_bg: ui.Color.srgb(138u8, 92u8, 245u8, 0.1)
     }
@@ -122,6 +124,7 @@ pub fn light() -> Palette {
         tab_inactive: ui.Color.srgb(246u8, 246u8, 246u8, 1.0)
         titlebar: ui.Color.srgb(246u8, 246u8, 246u8, 1.0)
         scrim: ui.Color.srgb(220u8, 220u8, 220u8, 0.4)
+        cover: ui.Color.srgb(0u8, 0u8, 0u8, 0.45)
         focus_border: ui.Color.srgb(189u8, 189u8, 189u8, 1.0)
         tag_bg: ui.Color.srgb(138u8, 92u8, 245u8, 0.1)
     }

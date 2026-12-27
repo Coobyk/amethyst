@@ -102,6 +102,12 @@ fn draw_mobile(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f3
         })
         v.stack("m-body", ui.Box { h: .Fill, w: .Fill }, |mut v| {
             draw_center(s, mut v, p, width)
+            if s.overlay != .None && s.overlay != .LinkSuggest {
+                let scrim_st = v.style(ui.Style { bg: .Some(p.cover) })
+                v.row("overlay-scrim", ui.Box { h: .Fill, w: .Fill, style: scrim_st }, |mut v| {
+                    v.on_click(.CloseOverlay)
+                })
+            }
             if s.sidebar && s.ready {
                 v.col("m-drawer-l", ui.Box { h: .Fill, w: .Fixed(264.0) }, |mut v| {
                     draw_sidebar(s, mut v, p)
