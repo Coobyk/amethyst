@@ -467,7 +467,7 @@ test "ctrl+e toggles editing and reading and code blocks get a copy button" {
     }
 }
 
-test "ctrl+k opens the quick switcher" {
+test "ctrl+o opens the quick switcher and ctrl+k does not" {
     provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-ctrlk")?
         defer tmp.close_quiet()
@@ -480,8 +480,86 @@ test "ctrl+k opens the quick switcher" {
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         w.input_with(mut app, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .None
+        w.input_with(mut app, .Key { key: .Char { ch: 111u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.overlay is .QuickSwitcher
         assert app.results.len() == 2u64
+    }
+}
+
+test "ctrl+b toggles bold on the selection and frees the sidebar key" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-ctrlb")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Hello.md", "hello")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let sidebar_before = app.sidebar
+        app.sel_anchor = 0u64
+        app.panes[0u64].tabs[0u64].cursor = 5u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Key { key: .Char { ch: 98u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].text == "**hello**"
+        assert app.sidebar == sidebar_before
+    }
+}
+
+test "tab shortcuts create close cycle and select tabs" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tabs")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let _ = amethyst.vault.write(root, "C.md", "c\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let before = app.panes[0u64].tabs.len()
+        w.input_with(mut app, .Key { key: .Char { ch: 116u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == before + 1u64
+        assert app.panes[0u64].tabs[app.panes[0u64].active].text == ""
+        w.input_with(mut app, .Key { key: .Char { ch: 119u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == before
+        amethyst.open_note(mut app, "B.md")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("C".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SwitcherNewTab, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 3u64
+        assert amethyst.current_tab(app) == .Some("C.md")
+        w.input_with(mut app, .Key { key: .Tab, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("A.md")
+        w.input_with(mut app, .Key { key: .Tab, mods: ui.Mods { cmd: true, shift: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("C.md")
+        w.input_with(mut app, .Key { key: .Char { ch: 50u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("B.md")
+        w.input_with(mut app, .Key { key: .Char { ch: 57u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("C.md")
+    }
+}
+
+test "alt left and right navigate recent note history" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-navkeys")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "B.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        w.input_with(mut app, .Key { key: .Left, mods: ui.Mods { opt: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("A.md")
+        w.input_with(mut app, .Key { key: .Right, mods: ui.Mods { opt: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("B.md")
     }
 }
 
