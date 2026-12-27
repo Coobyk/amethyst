@@ -1,0 +1,125 @@
+namespace amethyst.search_tests
+
+fn hits_for(query: str, text: str) -> u64 {
+    let paths: Vec<str> = ["doc.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("doc.md".clone(), text.clone())
+    amethyst.search.search(query, paths, contents).len()
+}
+
+test "search matches quoted exact phrases" {
+    let paths: Vec<str> = ["a.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("a.md".clone(), "the quick brown fox jumps\n".clone())
+    assert amethyst.search.search("\"quick brown\"", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("\"quick fox\"", paths.clone(), contents.clone()).len() == 0u64
+    assert amethyst.search.search("quick brown", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("\"brown fox\"", paths, contents).len() == 1u64
+}
+
+test "search matches regex patterns" {
+    let paths: Vec<str> = ["a.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("a.md".clone(), "order 123 shipped\norder abc shipped\n".clone())
+    assert amethyst.search.search("order /[0-9][0-9][0-9]/", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("/\\d+/", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("/shipped$/", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("/^zzz/", paths.clone(), contents.clone()).len() == 0u64
+    assert amethyst.search.regex_match("a.c", "xxabcxx", false)
+    assert !amethyst.search.regex_match("^a.c$", "xxabcxx", false)
+}
+
+test "search supports uppercase OR and grouping" {
+    let paths: Vec<str> = ["a.md".clone(), "b.md".clone(), "c.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("a.md".clone(), "alpha gamma\n".clone())
+    contents.insert("b.md".clone(), "beta gamma\n".clone())
+    contents.insert("c.md".clone(), "alpha beta\n".clone())
+    let both = amethyst.search.search("alpha OR beta", paths.clone(), contents.clone())
+    assert both.len() == 3u64
+    let grouped = amethyst.search.search("(alpha OR beta) gamma", paths.clone(), contents.clone())
+    assert grouped.len() == 2u64
+    let lower = amethyst.search.search("alpha or beta", paths.clone(), contents.clone())
+    assert lower.len() == 0u64
+    let anded = amethyst.search.search("alpha beta", paths, contents)
+    assert anded.len() == 1u64 && anded[0u64].path == "c.md"
+}
+
+test "search matches line block and section scopes" {
+    let text = "alpha beta\ngamma\ndelta\n\nepsilon\nzeta\n\n# One\nfoo\nbar\n\n# Two\nfoo\nbaz\n"
+    assert hits_for("line:(alpha beta)", text.clone()) == 1u64
+    assert hits_for("line:(alpha gamma)", text.clone()) == 0u64
+    assert hits_for("block:(epsilon zeta)", text.clone()) == 1u64
+    assert hits_for("block:(alpha epsilon)", text.clone()) == 0u64
+    assert hits_for("section:(foo bar)", text.clone()) == 1u64
+    assert hits_for("section:(foo baz)", text.clone()) == 1u64
+    assert hits_for("section:(bar baz)", text) == 0u64
+}
+
+test "search matches frontmatter property queries" {
+    let text = "---\nstatus: done\npriority: 5\ntags: [work]\ndone: TRUE\n---\n\nbody text\n"
+    assert hits_for("[status]", text.clone()) == 1u64
+    assert hits_for("[status: done]", text.clone()) == 1u64
+    assert hits_for("[status: open]", text.clone()) == 0u64
+    assert hits_for("[priority: >3]", text.clone()) == 1u64
+    assert hits_for("[priority: <3]", text.clone()) == 0u64
+    assert hits_for("[done: TRUE]", text.clone()) == 1u64
+    assert hits_for("[missing]", text) == 0u64
+}
+
+test "search match case is respected" {
+    let paths: Vec<str> = ["a.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("a.md".clone(), "Hello World\nhello world\n".clone())
+    assert amethyst.search.search_with("HELLO", paths.clone(), contents.clone(), false).len() == 1u64
+    assert amethyst.search.search_with("HELLO", paths.clone(), contents.clone(), true).len() == 0u64
+    assert amethyst.search.search_with("Hello", paths.clone(), contents.clone(), true).len() == 1u64
+    assert amethyst.search.search_with("hello", paths, contents, true).len() == 1u64
+}
+
+test "search keeps existing operators working" {
+    let paths: Vec<str> = ["notes/Alpha Note.md".clone()]
+    let contents = Map.new<str, str>()
+    contents.insert("notes/Alpha Note.md".clone(), "the quick brown fox\n#work\n- [ ] call bob\n".clone())
+    assert amethyst.search.search("path:notes", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("file:alpha", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("tag:#work", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("task:todo call", paths.clone(), contents.clone()).len() == 1u64
+    assert amethyst.search.search("brown -quick", paths.clone(), contents.clone()).len() == 0u64
+    assert amethyst.search.search("content:brown", paths, contents).len() == 1u64
+}
+
+test "explain lists parsed conditions" {
+    let lines = amethyst.search.explain("math path:notes", false)
+    assert lines.len() == 2u64
+    assert lines[0u64] == "Match text: math"
+    assert lines[1u64] == "Match file path: notes"
+    let text = amethyst.search.explain_text("\"exact phrase\" /re/ -skip", false)
+    assert text.contains("Contains exact text: \"exact phrase\"")
+    assert text.contains("Matches regex: /re/")
+    assert text.contains("Excluding: Match text: skip")
+    let scoped = amethyst.search.explain_text("line:(alpha beta)", false)
+    assert scoped.contains("Match line: alpha beta")
+    let any = amethyst.search.explain_text("alpha OR beta", false)
+    assert any.contains("Match any of:")
+    let prop = amethyst.search.explain_text("[status: done]", false)
+    assert prop.contains("Property: status done")
+}
+
+test "recent queries keep last 20 newest first" {
+    let r: Vec<str> = []
+    r = amethyst.search.push_recent_query(r, "one")
+    r = amethyst.search.push_recent_query(r, "two")
+    r = amethyst.search.push_recent_query(r, "one")
+    assert r.len() == 2u64
+    assert r[0u64] == "one" && r[1u64] == "two"
+    let big: Vec<str> = []
+    for i in 0..25 { big = amethyst.search.push_recent_query(big, "q${i}") }
+    assert big.len() == 20u64
+    assert big[0u64] == "q24" && big[19u64] == "q5"
+}
+
+test "plain results text for copy" {
+    let txt = amethyst.search.plain_results(["a.md".clone(), "b.md".clone()], [4u64, 9u64], ["needle line".clone(), "other".clone()])
+    assert txt == "a.md:4 — needle line\nb.md:9 — other"
+}

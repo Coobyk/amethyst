@@ -68,7 +68,7 @@ fn refresh_overlay(mut s: App) {
     } else if s.overlay is .Search {
         if s.query.trim().len() > 0u64 {
             if s.index_dirty { rebuild_index(mut s) }
-            let hits = amethyst.search.search(s.query, s.files, s.contents)
+            let hits = amethyst.search.search_with(s.query.clone(), s.files.clone(), s.contents, s.search_match_case)
             for h in hits {
                 s.results.push(h.path.clone())
                 s.result_lines.push(h.line)
@@ -119,6 +119,12 @@ fn refresh_overlay(mut s: App) {
             }
         }
     }
+}
+
+fn record_search_query(mut s: App) {
+    let q = s.query.trim().clone()
+    if q.len() == 0u64 { return }
+    s.search_recent = amethyst.search.push_recent_query(s.search_recent.clone(), q.clone())
 }
 
 fn canvas_media_file(path: str) -> bool {
@@ -1529,6 +1535,34 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.query = q.clone()
             refresh_overlay(mut s)
         },
+        .ToggleSearchCase => {
+            s.search_match_case = !s.search_match_case
+            refresh_overlay(mut s)
+        },
+        .ToggleSearchCollapse => {
+            s.search_collapse = !s.search_collapse
+        },
+        .ToggleSearchExplain => {
+            s.search_explain = !s.search_explain
+        },
+        .CopySearchResults => {
+            let text = amethyst.search.plain_results(s.results.clone(), s.result_lines.clone(), s.result_snips.clone())
+            if text.len() == 0u64 {
+                s.status = "No results to copy"
+                s.status_ok = false
+            } else if copy_to_clipboard(text.clone()) {
+                s.search_copy_text = ""
+                s.status = "Copied ${s.results.len()} results"
+                s.status_ok = true
+            } else {
+                s.search_copy_text = text.clone()
+                s.status = "Clipboard unavailable — results shown in the search view"
+                s.status_ok = false
+            }
+        },
+        .CloseCopyModal => {
+            s.search_copy_text = ""
+        },
         .SetSettingsCat(i) => {
             s.settings_cat = i
         },
@@ -1726,6 +1760,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .SetImportDst(x) => { s.import_dst = x.clone() },
         .Submit => {},
         .ClickResult(i) => {
+            if s.overlay is .Search { record_search_query(mut s) }
             accept_result(mut s, i)
             if s.overlay == .None { cmds.focus(focus_id(s)) }
         },
@@ -1736,6 +1771,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if s.overlay is .CanvasText {
                 canvas_edit_save(mut s)
             } else if s.overlay != .None {
+                if s.overlay is .Search { record_search_query(mut s) }
                 let i = s.selected
                 accept_result(mut s, i)
                 if s.overlay == .None { cmds.focus(focus_id(s)) }

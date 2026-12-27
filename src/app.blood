@@ -198,6 +198,11 @@ pub enum Msg {
     ExplorerUp(str)
     ExplorerCancel
     ExplorerKey(ui.KeyIn, ui.Mods)
+    ToggleSearchCase
+    ToggleSearchCollapse
+    ToggleSearchExplain
+    CopySearchResults
+    CloseCopyModal
 }
 
 pub struct App {
@@ -222,6 +227,11 @@ pub struct App {
     pub result_snips: Vec<str>
     pub result_counts: Vec<u64>
     pub result_more: Vec<Vec<str>>
+    pub search_match_case: bool
+    pub search_collapse: bool
+    pub search_explain: bool
+    pub search_recent: Vec<str>
+    pub search_copy_text: str
     pub settings_cat: u64
     pub settings_query: str
     pub selected: u64
@@ -352,6 +362,11 @@ pub fn fresh_app() -> App {
         result_snips: []
         result_counts: []
         result_more: []
+        search_match_case: false
+        search_collapse: false
+        search_explain: false
+        search_recent: []
+        search_copy_text: ""
         settings_cat: 0u64
         settings_query: ""
         selected: 0u64
