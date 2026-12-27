@@ -795,6 +795,123 @@ test "settings modal has categories, search and working toggles" {
     }
 }
 
+test "settings hotkeys list shows grouped commands and filters by name" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-hotkeys")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(3u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("center").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
+        assert w.slab.shown.find(scroll.child("sec-hotkeys")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("hk-cat-0")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("hk-row-0")) is .Some(_)
+        let all = amethyst.hotkey_rows(app, "")
+        assert all.len() == amethyst.active_commands(app).len()
+        assert all.len() > 40u64
+        assert amethyst.command_category("Editor: Toggle bold") == "Editor"
+        assert amethyst.command_hotkey("Editor: Toggle bold") == "Ctrl+B"
+        let filtered = amethyst.hotkey_rows(app, "toggle bold")
+        assert filtered.len() == 1u64 && filtered[0u64] == "Editor: Toggle bold"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsQuery("toggle bold".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("hk-row-0")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("hk-row-1")) is .None
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsQuery("zzzznope".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("settings-empty")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("hk-row-0")) is .None
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsQuery("toggle bold".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("hk-row-0")) is .Some(_)
+    }
+}
+
+test "core plugin toggles persist and disable graph and daily notes" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-core-plugins")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "hello\n")
+        let app = amethyst.fresh_app()
+        assert app.plugin_graph && app.plugin_canvas && app.plugin_backlinks && app.plugin_outline
+        assert app.plugin_templates && app.plugin_daily_notes && app.plugin_bookmarks && app.plugin_sync
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(4u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("center").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
+        let ribbon = ui.key("root").child("body").child("ribbon")
+        assert w.slab.shown.find(scroll.child("sec-core")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("row-plugin-graph")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("row-plugin-sync")) is .Some(_)
+        assert w.slab.shown.find(ribbon.child("r-graph")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TogglePlugin("graph".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.plugin_graph
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ribbon.child("r-graph")) is .None
+        assert w.slab.shown.find(scroll.child("row-plugin-graph")) is .Some(_)
+        assert !amethyst.active_commands(app).contains("Graph: Open graph view".clone())
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteRun("Graph: Open graph view".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].view is .Note
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TogglePlugin("daily_notes".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.plugin_daily_notes
+        assert !amethyst.active_commands(app).contains("Daily notes: Open today's daily note".clone())
+        let tabs_before = app.panes[0u64].tabs.len()
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenDaily, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == tabs_before
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TogglePlugin("graph".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.plugin_graph
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ribbon.child("r-graph")) is .Some(_)
+    }
+}
+
+test "settings about shows app info and spec link with search" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-about")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(5u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("center").child("overlay").child("settings-card").child("settings-body").child("settings-pane").child("settings-scroll")
+        assert w.slab.shown.find(scroll.child("sec-about")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("row-app")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("about-desc")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("row-spec")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("row-vault")) is .Some(_)
+        assert amethyst.app_version() == "1.0.0"
+        assert amethyst.app_description().len() > 0u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsQuery("spec".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("row-spec")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("row-app")) is .None
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsCat(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetSettingsQuery("graph".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("row-plugin-graph")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("row-theme")) is .None
+    }
+}
+
 test "search view groups matches per file with counts and operator hints" {
     provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-search-view")?
