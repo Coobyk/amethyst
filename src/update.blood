@@ -311,6 +311,11 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
             let home = amethyst.vault.home_dir()
             s.import_dst = if s.vault.len() > 0u64 { s.vault.clone() } else { "${home}/AmethystVault" }
         }
+    } else if cname == "Open vault" {
+        s.overlay = .ManageVaults
+        s.vault_input = ""
+        s.status = ""
+        s.status_ok = true
     } else if cname == "Open today's daily note" {
         open_daily(mut s)
     } else if cname == "Insert template" {
@@ -1388,9 +1393,30 @@ fn explorer_pointer_move(mut s: App, path: str, abs_x: f32, abs_y: f32) {
     s.explorer_drop_valid = explorer_drop_ok(s.explorer_drag.clone(), dest)
 }
 
+fn open_vault_path(mut s: App, root: str) needs { std.sys.Env, std.sys.Fs } {
+    let path = amethyst.vault.normalize_vault_path(root)
+    if path.len() == 0u64 {
+        s.status = "Enter a vault folder path"
+        s.status_ok = false
+        return
+    }
+    if !amethyst.vault.exists(path) {
+        s.status = "Vault folder does not exist: ${path}"
+        s.status_ok = false
+        return
+    }
+    load_vault(mut s, "", path.clone())
+    s.vault_input = path.clone()
+    s.overlay = .None
+    touch_recent_vault(mut s, path)
+    s.status = "Opened vault ${amethyst.util.basename(s.vault.clone())}"
+    s.status_ok = true
+    save_ui_state(s)
+}
+
 pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
     // Any interaction other than the context menu's own messages dismisses it.
-    if !(msg is .MenuOpen(_) | .MenuClose | .MenuMove(_) | .MenuAccept) {
+    if !(msg is .MenuOpen(_) | .MenuClose | .MenuMove(_) | .MenuAccept | .VaultHover(_)) {
         s.menu = amethyst.menu.none()
         s.menu_index = -1i64
     }
@@ -1886,6 +1912,28 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .SetWorkspaceName(x) => { s.workspace_name = x.clone() },
         .SetVaultInput(x) => { s.vault_input = x.clone() },
+        .VaultOpen(path) => {
+            open_vault_path(mut s, path)
+        },
+        .VaultManageOpen => {
+            s.overlay = .ManageVaults
+            s.vault_input = ""
+            s.status = ""
+            s.status_ok = true
+        },
+        .VaultManageSubmit => {
+            let root = s.vault_input.trim().clone()
+            open_vault_path(mut s, root)
+        },
+        .VaultRemove(path) => {
+            s.recent_vaults = amethyst.vault.remove_recent_vault(s.recent_vaults, path)
+            s.status = "Removed vault from recent list"
+            s.status_ok = true
+            save_ui_state(s)
+        },
+        .VaultHover(on) => {
+            if s.vault_hover != on { s.vault_hover = on }
+        },
         .SetNewName(x) => { s.new_name = x.clone() },
         .SetNewFolder(x) => { s.new_folder = x.clone() },
         .SetImportSrc(x) => { s.import_src = x.clone() },
@@ -1984,8 +2032,9 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if res.ok {
                 let root = s.import_dst.trim().clone()
                 s.vault_input = root.clone()
-                load_vault(mut s, "", root)
+                load_vault(mut s, "", root.clone())
                 s.overlay = .None
+                touch_recent_vault(mut s, root.clone())
                 s.status = "Imported ${res.notes} notes, ${res.canvases} canvases, ${res.attachments} attachments"
                 s.status_ok = true
                 save_ui_state(s)
@@ -1997,8 +2046,9 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .WelcomeOpen => {
             let root = s.vault_input.trim().clone()
             if amethyst.vault.exists(root) {
-                load_vault(mut s, "", root)
+                load_vault(mut s, "", root.clone())
                 s.overlay = .None
+                touch_recent_vault(mut s, root.clone())
                 s.status = "Opened vault ${amethyst.util.basename(s.vault)}"
                 s.status_ok = true
                 save_ui_state(s)
@@ -2013,8 +2063,9 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 s.status = "Enter a folder path first"
                 s.status_ok = false
             } else if amethyst.vault.mkdir(root) {
-                load_vault(mut s, "", root)
+                load_vault(mut s, "", root.clone())
                 s.overlay = .None
+                touch_recent_vault(mut s, root.clone())
                 s.status = "Created vault ${amethyst.util.basename(s.vault)}"
                 s.status_ok = true
                 save_ui_state(s)

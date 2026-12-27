@@ -10,6 +10,52 @@ pub struct Config {
     pub right_w: f32
     pub sync_url: str
     pub sync_token: str
+    pub recent_vaults: Vec<str>
+}
+
+/// Trims whitespace and trailing slashes from a vault folder path.
+pub fn normalize_vault_path(path: str) -> str {
+    let out = path.trim().clone()
+    while out.len() > 1u64 && out.ends_with("/") {
+        out = out[..out.len() - 1u64].clone()
+    }
+    out
+}
+
+/// Puts `root` at the front of the recent-vault list, de-duplicating and capping it.
+pub fn push_recent_vault(list: Vec<str>, root: str) -> Vec<str> {
+    let p = normalize_vault_path(root)
+    if p.len() == 0u64 { return list.clone() }
+    let out: Vec<str> = [p.clone()]
+    for v in list {
+        let n = normalize_vault_path(v)
+        if n.len() > 0u64 && n != p && out.len() < 12u64 { out.push(n) }
+    }
+    out
+}
+
+/// Removes `root` from the recent-vault list, returning a new list.
+pub fn remove_recent_vault(list: Vec<str>, root: str) -> Vec<str> {
+    let p = normalize_vault_path(root)
+    let out: Vec<str> = []
+    for v in list {
+        let n = normalize_vault_path(v)
+        if n.len() > 0u64 && n != p { out.push(n) }
+    }
+    out
+}
+
+/// Formats the known/recent vault paths for the vault-switcher menu, keeping the
+/// current vault present even when it was never recorded in the recent list.
+pub fn vault_menu_list(list: Vec<str>, current: str) -> Vec<str> {
+    let cur = normalize_vault_path(current)
+    let out: Vec<str> = []
+    for v in list {
+        let p = normalize_vault_path(v)
+        if p.len() > 0u64 && !out.contains(p.clone()) && out.len() < 10u64 { out.push(p) }
+    }
+    if cur.len() > 0u64 && !out.contains(cur.clone()) && out.len() < 10u64 { out.push(cur) }
+    out
 }
 
 pub fn home_dir() -> str needs { std.sys.Env } {
@@ -122,10 +168,8 @@ pub fn config_dir() -> str needs { std.sys.Env } {
     "${home}/.config/amethyst"
 }
 
-pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
-    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: amethyst.theme.SIDEBAR_W, right_w: amethyst.theme.RIGHT_SIDEBAR_W, sync_url: "", sync_token: "" }
-    let path = "${config_dir()}/config.conf"
-    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+pub fn parse_config(text: str) -> Config {
+    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: amethyst.theme.SIDEBAR_W, right_w: amethyst.theme.RIGHT_SIDEBAR_W, sync_url: "", sync_token: "", recent_vaults: [] }
     if text.len() == 0u64 { return c }
     for line in text.lines() {
         let t = line.trim()
@@ -138,14 +182,35 @@ pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
         else if t.starts_with("right_w=") { c.right_w = (try { std.num.parse_f64(t[8..])? } catch { std.Malformed { .. } => amethyst.theme.RIGHT_SIDEBAR_W.to_f64() }).to_f32() }
         else if t.starts_with("sync_url=") { c.sync_url = t[9..].clone() }
         else if t.starts_with("sync_token=") { c.sync_token = t[11..].clone() }
+        else if t.starts_with("recent_vault=") {
+            let rv = normalize_vault_path(t[13..].clone())
+            if rv.len() > 0u64 && !c.recent_vaults.contains(rv.clone()) && c.recent_vaults.len() < 12u64 {
+                c.recent_vaults.push(rv)
+            }
+        }
     }
     c
+}
+
+pub fn format_config(c: Config) -> str {
+    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\nsidebar_w=${c.sidebar_w}\nright_w=${c.right_w}\nsync_url=${c.sync_url}\nsync_token=${c.sync_token}\n"
+    for v in c.recent_vaults {
+        let rv = normalize_vault_path(v)
+        if rv.len() > 0u64 { text.push("recent_vault=${rv}\n") }
+    }
+    text
+}
+
+pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
+    let path = "${config_dir()}/config.conf"
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    parse_config(text)
 }
 
 pub fn save_config(c: Config) -> bool needs { std.sys.Env, std.sys.Fs } {
     let path = "${config_dir()}/config.conf"
     if !mkdir(config_dir()) { return false }
-    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\nsidebar_w=${c.sidebar_w}\nright_w=${c.right_w}\nsync_url=${c.sync_url}\nsync_token=${c.sync_token}\n"
+    let text = format_config(c)
     try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
 }
 

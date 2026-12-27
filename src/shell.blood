@@ -54,6 +54,7 @@ pub fn palette_commands() -> Vec<str> {
     c.push("App: Toggle left sidebar".clone())
     c.push("App: Toggle right sidebar".clone())
     c.push("App: Toggle theme".clone())
+    c.push("App: Open vault".clone())
     c.push("App: Import vault".clone())
     c.push("Daily notes: Open today's daily note".clone())
     c.push("Templates: Insert template".clone())
@@ -464,10 +465,33 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         })
         // Vault profile footer.
         let foot = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.all(8.0) })
+        if s.vault_hover && s.vault.len() > 0u64 {
+            let tip_bg = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 6.0, pad: ui.Insets.xy(8.0, 6.0), shadow_blur: 12.0, shadow_dy: 2.0, shadow_alpha: 0.2 })
+            let tip_tx = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+            v.row("vault-tooltip-wrap", ui.Box { h: .Hug, w: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, top: 4.0, bottom: 0.0, specified: true } }, |mut v| {
+                v.col("vault-tooltip", ui.Box { style: tip_bg, h: .Hug, w: .Fill, gap: 2.0 }, |mut v| {
+                    v.text("vault-tip", amethyst.vault_tooltip_text(s), tip_tx)
+                })
+            })
+        }
+        let switcher_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: 4.0, animate: true })
+        let vlist = amethyst.vault.vault_menu_list(s.recent_vaults.clone(), s.vault.clone())
+        let cur_vault = s.vault.clone()
+        let menu_open = s.menu.kind != .None
         v.row("vault-footer", ui.Box { gap: 4.0, h: .Fixed(40.0), align: .Center, justify: .SpaceBetween, style: foot }, |mut v| {
-            v.row("vault-switcher", ui.Box { gap: 4.0, h: .Hug, align: .Center, pad: ui.Insets.xy(8.0, 4.0) }, |mut v| {
+            v.row("vault-switcher", ui.Box { gap: 4.0, h: .Hug, align: .Center, pad: ui.Insets.xy(8.0, 4.0), style: switcher_st }, |mut v| {
                 tiny_icon(mut v, "vchev", "chevrons-up-down", p.muted, 14.0)
                 v.text("vault-name", amethyst.util.basename(s.vault.clone()), vault_st)
+                v.on_input { move e => match e.kind {
+                    .Down { button, .. } => {
+                        if button is .Left {
+                            .Send(.MenuOpen(amethyst.menu.for_vaults(vlist.clone(), cur_vault.clone(), e.rect.x + e.x, e.rect.y + e.y)))
+                        } else { .Pass }
+                    },
+                    .Move => if menu_open { .Pass } else { .Send(.VaultHover(true)) },
+                    .Leave => .Send(.VaultHover(false)),
+                    _ => .Pass
+                } }
             })
             v.row("vault-actions", ui.Box { gap: 2.0, h: .Hug, align: .Center }, |mut v| {
                 icon_button_wh(mut v, "s-help", "help", p, false, 28.0, 24.0, .OpenHelp)
@@ -2016,6 +2040,59 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                     }
                 })
                 v.text("pal-hints", "↑↓ navigate · ↵ run", hint_st)
+            })
+        })
+        return
+    }
+    if s.overlay is .ManageVaults {
+        let close_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(18.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(8.0, 2.0), radius: 5.0, hover_bg: .Some(p.hover), animate: true })
+        let err_st = v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
+        let row_st = v.style(ui.Style { bg: .Some(p.surface), hover_bg: .Some(p.hover), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(10.0, 6.0), animate: true })
+        let row_active_st = v.style(ui.Style { bg: .Some(p.accent_soft), hover_bg: .Some(p.accent_soft), radius: 6.0, border_w: 1.0, border: .Some(p.accent), pad: ui.Insets.xy(10.0, 6.0), animate: true })
+        let name_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.MEDIUM) })
+        let path_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR) })
+        let rm_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.selected), pressed_bg: .Some(p.border), radius: 4.0, pad: ui.Insets.xy(6.0, 2.0), animate: true })
+        let rm_tx = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(15.0, amethyst.fonts.REGULAR) })
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+            v.col("mv-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
+                v.row("mv-head", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                    tiny_icon(mut v, "mv-ic", "chevrons-up-down", p.accent, 18.0)
+                    v.text("mv-title", "Manage vaults", title_st)
+                    v.spacer("g", .Fill, .Fixed(1.0))
+                    v.text("mv-close", "×", close_st)
+                    v.on_click(.CloseOverlay)
+                })
+                v.text("mv-hint", "Recent vaults", hint_st)
+                if s.recent_vaults.len() == 0u64 {
+                    v.text("mv-empty", "No recent vaults yet.", hint_st)
+                } else {
+                    v.scroll("mv-list", ui.Box { h: .Fill, w: .Fill, gap: 4.0, max_h: 260.0 }, |mut v| {
+                        for i in 0..s.recent_vaults.len() {
+                            let path = s.recent_vaults[i].clone()
+                            let active = path == s.vault
+                            let rst = if active { row_active_st } else { row_st }
+                            v.row_ix(i, ui.Box { gap: 8.0, h: .Fixed(44.0), w: .Fill, align: .Center, style: rst }, |mut v| {
+                                tiny_icon(mut v, "mv-folder", "folder", if active { p.accent } else { p.muted }, 15.0)
+                                v.col("mv-info", ui.Box { gap: 1.0, h: .Hug, w: .Fill }, |mut v| {
+                                    v.text("mv-name", amethyst.util.basename(path.clone()), name_st)
+                                    v.text("mv-path", path.clone(), path_st)
+                                })
+                                v.row("mv-remove", ui.Box { h: .Hug, w: .Hug, align: .Center, style: rm_st }, |mut v| {
+                                    v.on_click(.VaultRemove(path.clone()))
+                                    v.text("mv-x", "×", rm_tx)
+                                })
+                            })
+                        }
+                    })
+                }
+                v.field("mv-path", "Vault folder path", s.vault_input, fspec, |move x| .SetVaultInput(x))
+                v.row("mv-actions", ui.Box { gap: 8.0, h: .Hug }, |mut v| {
+                    action_button(mut v, "mv-open", "Open vault", p, true, .VaultManageSubmit)
+                    action_button(mut v, "mv-cancel", "Close", p, false, .CloseOverlay)
+                })
+                if !s.status_ok && s.status.len() > 0u64 {
+                    v.text("mv-err", s.status.clone(), err_st)
+                }
             })
         })
         return
