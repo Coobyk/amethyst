@@ -66,8 +66,34 @@ fn canvas_side_pair(a: amethyst.canvas.CNode, b: amethyst.canvas.CNode) -> (u8, 
         if dx >= 0.0 { return (0u8, 1u8) }
         return (1u8, 0u8)
     }
-    if dy >= 0.0 { return (2u8, 3u8) }
-    (3u8, 2u8)
+    if dy >= 0.0 { return (3u8, 2u8) }
+    (2u8, 3u8)
+}
+
+/// Resolve a stored side name ("right"/"left"/"top"/"bottom") to its index.
+fn canvas_side_index(name: str, fallback: u8) -> u8 {
+    if name == "right" { return 0u8 }
+    if name == "left" { return 1u8 }
+    if name == "top" { return 2u8 }
+    if name == "bottom" { return 3u8 }
+    fallback
+}
+
+/// Name shown in the header above file, link and group cards.
+fn canvas_card_name(nd: amethyst.canvas.CNode) -> str {
+    if nd.label.len() > 0u64 { return nd.label.clone() }
+    if nd.kind == "file" && nd.file.len() > 0u64 {
+        let name = nd.file.clone()
+        for part in nd.file.split("/") { name = part.clone() }
+        return name
+    }
+    if nd.kind == "link" && nd.url.len() > 0u64 {
+        let url = nd.url.clone()
+        if url.starts_with("https://") { return url[8u64..url.len()].clone() }
+        if url.starts_with("http://") { return url[7u64..url.len()].clone() }
+        return url
+    }
+    "".clone()
 }
 
 fn canvas_fit_line(mut v: ui.View<Msg>, raw: str, font: ui.Font, w: f32) -> str {
@@ -93,6 +119,21 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
         if sx + sw < 0.0 || sx > cw || sy + sh < 0.0 || sy > ch || sw < 30.0 || sh < 16.0 { continue }
         let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone())
         let is_file = nd.kind == "file"
+        if zoom >= 0.308 {
+            let name = canvas_card_name(nd.clone())
+            if name.len() > 0u64 {
+                let nfsize = if 12.0 * zoom < 6.0 { 6.0 } else if 12.0 * zoom > 20.0 { 20.0 } else { 12.0 * zoom }
+                let nfont = ui.Font.sized(nfsize, amethyst.fonts.REGULAR)
+                let label = canvas_fit_line(mut v, name, nfont, sw)
+                let nlh = nfsize * 1.35
+                let nty = sy - nlh - 2.0
+                if nty > -2.0 {
+                    v.row("ch${i}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: sx + 2.0, top: nty, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+                        v.text("l", label, v.style(ui.Style { color: .Some(ui.Color.with_alpha(p.muted, 0.95)), font: nfont }))
+                    })
+                }
+            }
+        }
         let ink = if is_file { p.link } else if is_sel { p.text } else { ui.Color.with_alpha(p.text, 0.92) }
         let fsize = if 14.0 * zoom < 6.0 { 6.0 } else if 14.0 * zoom > 26.0 { 26.0 } else { 14.0 * zoom }
         let font = ui.Font.sized(fsize, if is_sel { amethyst.fonts.MEDIUM } else { amethyst.fonts.REGULAR })
@@ -127,6 +168,8 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
     let connecting = s.canvas_connect.clone()
     let cur_x = s.canvas_px
     let cur_y = s.canvas_py
+    let undo_len = (s.undo_stacks.lookup(tab.path.clone()) ?? []).len()
+    let redo_len = (s.redo_stacks.lookup(tab.path.clone()) ?? []).len()
     let ctl_st = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), radius: 8.0, shadow_blur: 12.0, shadow_dy: 2.0, shadow_alpha: 0.18, pad: ui.Insets.xy(6.0, 4.0) })
     let zoom_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0) })
 
@@ -168,8 +211,10 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                     let a = cv.nodes[fi]
                     let b = cv.nodes[ti]
                     let pair = canvas_side_pair(a, b)
-                    let a0 = canvas_side_pt(a, pair.0)
-                    let b0 = canvas_side_pt(b, pair.1)
+                    let from_side = canvas_side_index(e.from_side.clone(), pair.0)
+                    let to_side = canvas_side_index(e.to_side.clone(), pair.1)
+                    let a0 = canvas_side_pt(a, from_side)
+                    let b0 = canvas_side_pt(b, to_side)
                     let ax = ((a0.0 - vx.to_f64()) * zoom.to_f64()).to_f32()
                     let ay = ((a0.1 - vy.to_f64()) * zoom.to_f64()).to_f32()
                     let bx = ((b0.0 - vx.to_f64()) * zoom.to_f64()).to_f32()
@@ -179,9 +224,13 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                     let ddx = bx - ax
                     let ddy = by - ay
                     let dist = std.f32.sqrt(ddx * ddx + ddy * ddy)
-                    let k = if dist * 0.4 > 30.0 * zoom { dist * 0.4 } else { 30.0 * zoom }
-                    let na = canvas_normal(pair.0)
-                    let nb = canvas_normal(pair.1)
+                    let kmin = 40.0 * zoom
+                    let kmax = 150.0 * zoom
+                    let k = dist * 0.4
+                    if k < kmin { k = kmin }
+                    if k > kmax { k = kmax }
+                    let na = canvas_normal(from_side)
+                    let nb = canvas_normal(to_side)
                     let c1 = ui.canvas.Pt.new(ax + na.0 * k, ay + na.1 * k)
                     let c2 = ui.canvas.Pt.new(bx + nb.0 * k, by + nb.1 * k)
                     c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle { width: 1.8, ink: line_ink })
@@ -243,6 +292,24 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                 }
             })
             canvas_paint_text(s, cv.clone(), mut v, p, cw, ch, zoom, vx, vy)
+            // Upper-right control stack: settings, zoom to fit, undo/redo, help.
+            v.row("c-top-wrap", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .End, pad: ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 26.0, specified: true } }, |mut v| {
+                v.col("c-top", ui.Box { gap: 2.0, h: .Hug, w: .Hug, align: .Center, style: ctl_st }, |mut v| {
+                    icon_button(mut v, "c-settings", "settings", p, false, 30.0, .OpenSettings)
+                    icon_button(mut v, "c-fit", "target", p, false, 30.0, .CanvasZoomFit(cw, ch))
+                    if undo_len > 0u64 {
+                        icon_button(mut v, "c-undo", "undo", p, false, 30.0, .Undo)
+                    } else {
+                        icon_button_dim(mut v, "c-undo", "undo", p, 30.0)
+                    }
+                    if redo_len > 0u64 {
+                        icon_button(mut v, "c-redo", "redo", p, false, 30.0, .Redo)
+                    } else {
+                        icon_button_dim(mut v, "c-redo", "redo", p, 30.0)
+                    }
+                    icon_button(mut v, "c-help", "help", p, false, 30.0, .OpenHelp)
+                })
+            })
             v.row("c-ctl-wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 26.0, specified: true } }, |mut v| {
                 v.row("c-ctl", ui.Box { gap: 2.0, h: .Hug, w: .Hug, align: .Center, style: ctl_st }, |mut v| {
                     if cv.sel.len() > 0u64 {

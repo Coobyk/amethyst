@@ -1921,6 +1921,38 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 }
             }
         },
+        .CanvasZoomFit(aw, ah) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                if s.panes[pi].tabs[ti].view is .Canvas {
+                    let cv = s.panes[pi].tabs[ti].canvas.clone()
+                    if cv.nodes.len() > 0u64 {
+                        let minx = cv.nodes[0].x
+                        let miny = cv.nodes[0].y
+                        let maxx = cv.nodes[0].x + cv.nodes[0].w
+                        let maxy = cv.nodes[0].y + cv.nodes[0].h
+                        for i in 1u64..cv.nodes.len() {
+                            let nd = cv.nodes[i]
+                            if nd.x < minx { minx = nd.x }
+                            if nd.y < miny { miny = nd.y }
+                            if nd.x + nd.w > maxx { maxx = nd.x + nd.w }
+                            if nd.y + nd.h > maxy { maxy = nd.y + nd.h }
+                        }
+                        let bw = if maxx - minx > 1.0 { maxx - minx } else { 1.0 }
+                        let bh = if maxy - miny > 1.0 { maxy - miny } else { 1.0 }
+                        let zx = (if aw > 20.0 { aw.to_f64() } else { 320.0 }) / (bw * 1.1)
+                        let zy = (if ah > 20.0 { ah.to_f64() } else { 240.0 }) / (bh * 1.1)
+                        let z = if zx < zy { zx } else { zy }
+                        let zc = if z < 0.0625 { 0.0625 } else if z > 1.0 { 1.0 } else { z }
+                        let cx = (minx + maxx) * 0.5
+                        let cy = (miny + maxy) * 0.5
+                        s.panes[pi].tabs[ti].canvas.zoom = zc
+                        s.panes[pi].tabs[ti].canvas.view_x = cx - ((if aw > 20.0 { aw } else { 320.0 }).to_f64() * 0.5) / zc
+                        s.panes[pi].tabs[ti].canvas.view_y = cy - ((if ah > 20.0 { ah } else { 240.0 }).to_f64() * 0.5) / zc
+                    }
+                }
+            }
+        },
         .CanvasAddCard(aw, ah) => {
             if active_tab_index(s) is .Some(ti) {
                 let pi = active_pane(s)

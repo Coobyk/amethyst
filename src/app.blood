@@ -130,6 +130,7 @@ pub enum Msg {
     CanvasWheel(f32, f32, f32)
     CanvasZoomBtn(f32)
     CanvasReset
+    CanvasZoomFit(f32, f32)
     CanvasAddCard(f32, f32)
     CanvasDeleteSel
     CanvasEditSel

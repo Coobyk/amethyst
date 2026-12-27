@@ -995,6 +995,8 @@ pub fn draw_icon(mut c: ui.canvas.Ctx, name: str, x: f32, y: f32, size: f32, col
     else if name == "code-2" { stroke_pts(mut c, CODE_2, x, y, size, color) }
     else if name == "settings" { stroke_pts(mut c, SETTINGS, x, y, size, color) }
     else if name == "help" { stroke_pts(mut c, HELP, x, y, size, color) }
+    else if name == "undo" { stroke_pts(mut c, UNDO, x, y, size, color) }
+    else if name == "redo" { stroke_pts(mut c, REDO, x, y, size, color) }
     else if name == "chevrons-up-down" { stroke_pts(mut c, CHEVRONS_UP_DOWN, x, y, size, color) }
     else if name == "chevrons-down-up" { stroke_pts(mut c, CHEVRONS_DOWN_UP, x, y, size, color) }
     else if name == "arrow-right" { stroke_pts(mut c, ARROW_RIGHT, x, y, size, color) }
@@ -1022,6 +1024,18 @@ const SETTINGS: [f32; 44] = [
 const HELP: [f32; 22] = [
     99.0, 99.0, 12.0, 3.0, 17.0, 5.0, 19.0, 9.0, 19.0, 14.0, 16.0, 17.0, 12.0, 18.0,
     12.0, 20.0, 99.0, 99.0, 12.0, 23.0, 12.0, 23.1
+]
+
+const UNDO: [f32; 34] = [
+    99.0, 99.0, 9.0, 14.0, 4.0, 9.0, 9.0, 4.0, 99.0, 99.0, 4.0, 9.0, 14.5, 9.0, 16.0, 9.3,
+    17.4, 10.0, 18.5, 11.1, 19.2, 12.5, 19.5, 14.0, 19.2, 15.5, 18.5, 16.9, 17.4, 18.0,
+    16.0, 18.7, 11.0, 19.0
+]
+
+const REDO: [f32; 34] = [
+    99.0, 99.0, 15.0, 14.0, 20.0, 9.0, 15.0, 4.0, 99.0, 99.0, 20.0, 9.0, 9.5, 9.0, 8.0, 9.3,
+    6.6, 10.0, 5.5, 11.1, 4.8, 12.5, 4.5, 14.0, 4.8, 15.5, 5.5, 16.9, 6.6, 18.0,
+    8.0, 18.7, 13.0, 19.0
 ]
 
 const CHEVRONS_UP_DOWN: [f32; 16] = [

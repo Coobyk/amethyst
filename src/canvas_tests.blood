@@ -39,7 +39,17 @@ test "canvas view renders and handles drag, zoom and connect" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("canvas-view")) is .Some(_)
+        let cv_root = ui.key("root").child("body").child("center").child("pane").child("canvas-view")
+        assert w.slab.shown.find(cv_root.clone()) is .Some(_)
+        let top = cv_root.clone().child("canvas-area").child("c-top-wrap").child("c-top")
+        assert w.slab.shown.find(top.clone().child("c-settings")) is .Some(_)
+        assert w.slab.shown.find(top.clone().child("c-fit")) is .Some(_)
+        assert w.slab.shown.find(top.clone().child("c-undo")) is .Some(_)
+        assert w.slab.shown.find(top.clone().child("c-redo")) is .Some(_)
+        assert w.slab.shown.find(top.child("c-help")) is .Some(_)
+        let cardbar = cv_root.clone().child("canvas-area").child("c-cardbar-wrap").child("c-cardbar")
+        assert w.slab.shown.find(cardbar.clone().child("c-card-add")) is .Some(_)
+        assert w.slab.shown.find(cv_root.clone().child("canvas-area").child("c-ctl-wrap").child("c-ctl").child("c-zoom")) is .Some(_)
 
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.panes[0u64].tabs[0u64].canvas.sel == "n1"
@@ -55,6 +65,13 @@ test "canvas view renders and handles drag, zoom and connect" {
 
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasWheel(100.0, 100.0, 1.2), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.panes[0u64].tabs[0u64].canvas.zoom > 1.0
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasZoomFit(400.0, 200.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let fit = app.panes[0u64].tabs[0u64].canvas
+        assert fit.zoom < 0.6 && fit.zoom > 0.5
+        assert fit.view_x < 0.0
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasZoomFit(2000.0, 2000.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.zoom == 1.0
 
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         tmp.close_quiet()
@@ -92,17 +109,40 @@ test "canvas port hit finds all four card edges" {
 }
 
 test "canvas round-trips edge ids and extra fields" {
-    let src = "{\"nodes\":[{\"id\":\"n1\",\"type\":\"text\",\"text\":\"a\",\"x\":0,\"y\":0,\"width\":100,\"height\":60,\"color\":\"1\"}],\"edges\":[{\"id\":\"e1\",\"fromNode\":\"n1\",\"toNode\":\"n1\",\"label\":\"x\",\"fromSide\":\"right\"}]}"
+    let src = "{\"nodes\":[{\"id\":\"n1\",\"type\":\"text\",\"text\":\"a\",\"x\":0,\"y\":0,\"width\":100,\"height\":60,\"color\":\"1\",\"label\":\"Group A\"}],\"edges\":[{\"id\":\"e1\",\"fromNode\":\"n1\",\"toNode\":\"n1\",\"label\":\"x\",\"fromSide\":\"right\"}]}"
     let c = amethyst.canvas.parse(src)
     assert c.edges.len() == 1u64
     assert c.edges[0u64].id == "e1"
     assert c.nodes[0u64].color == "1"
+    assert c.nodes[0u64].label == "Group A"
     let enc = amethyst.canvas.encode(c)
     assert enc.contains("\"id\": \"e1\"")
     assert enc.contains("\"color\": \"1\"")
+    assert enc.contains("\"label\": \"Group A\"")
     let c2 = amethyst.canvas.parse(enc)
     assert c2.edges[0u64].id == "e1"
     assert c2.edges[0u64].from_side == "right"
+    assert c2.nodes[0u64].label == "Group A"
+}
+
+test "canvas side pairs face each other and header names resolve" {
+    let c = amethyst.canvas.parse("{\"nodes\":[{\"id\":\"a\",\"type\":\"file\",\"file\":\"notes/Alpha.md\",\"x\":0,\"y\":0,\"width\":100,\"height\":60},{\"id\":\"b\",\"type\":\"text\",\"x\":0,\"y\":200,\"width\":100,\"height\":60},{\"id\":\"c\",\"type\":\"link\",\"url\":\"https://example.com\",\"x\":300,\"y\":0,\"width\":100,\"height\":60}]}")
+    let a = c.nodes[0u64]
+    let b = c.nodes[1u64]
+    let d = c.nodes[2u64]
+    let down = amethyst.canvas_side_pair(a, b)
+    assert down.0 == 3u8 && down.1 == 2u8
+    let up = amethyst.canvas_side_pair(b, a)
+    assert up.0 == 2u8 && up.1 == 3u8
+    let right = amethyst.canvas_side_pair(a, d)
+    assert right.0 == 0u8 && right.1 == 1u8
+    let left = amethyst.canvas_side_pair(d, a)
+    assert left.0 == 1u8 && left.1 == 0u8
+    assert amethyst.canvas_card_name(a) == "Alpha.md"
+    assert amethyst.canvas_card_name(d) == "example.com"
+    assert amethyst.canvas_card_name(b) == ""
+    assert amethyst.canvas_side_index("top".clone(), 0u8) == 2u8
+    assert amethyst.canvas_side_index("".clone(), 1u8) == 1u8
 }
 
 test "canvas multi-select model helpers" {

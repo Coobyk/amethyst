@@ -114,6 +114,14 @@ fn icon_button(mut v: ui.View<Msg>, key: str, name: str, p: amethyst.theme.Palet
     v.on_click(move msg)
 }
 
+fn icon_button_dim(mut v: ui.View<Msg>, key: str, name: str, p: amethyst.theme.Palette, box: f32) {
+    let ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY * 0.35)
+    let pad = (box - amethyst.theme.ICON_S) * 0.5
+    v.canvas_static(key, ui.Size { w: box, h: box }, |mut c: ui.canvas.Ctx| {
+        amethyst.icons.draw_icon(mut c, name, pad, pad, amethyst.theme.ICON_S, ink)
+    })
+}
+
 fn icon_button_wh(mut v: ui.View<Msg>, key: str, name: str, p: amethyst.theme.Palette, active: bool, w: f32, h: f32, move msg: Msg) {
     let st = v.style(ui.Style { bg: .Some(if active { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
     let ink = if active { p.text } else { ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY) }
