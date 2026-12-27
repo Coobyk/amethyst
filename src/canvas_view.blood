@@ -6,6 +6,7 @@ fn canvas_event(e: ui.InputEvent, cv: amethyst.canvas.Canvas) -> ui.Reply<Msg> {
             let z = if cv.zoom.to_f32() > 0.01 { cv.zoom.to_f32() } else { 1.0 }
             let wx = cv.view_x + (e.x / z).to_f64()
             let wy = cv.view_y + (e.y / z).to_f64()
+            let mb = (if e.mods.shift { 1u8 } else { 0u8 }) | (if e.mods.cmd || e.mods.ctrl { 2u8 } else { 0u8 }) | (if e.mods.opt { 4u8 } else { 0u8 })
             if button is .Right {
                 let sx = e.rect.x + e.x
                 let sy = e.rect.y + e.y
@@ -15,10 +16,11 @@ fn canvas_event(e: ui.InputEvent, cv: amethyst.canvas.Canvas) -> ui.Reply<Msg> {
                 }
                 return .Send(.MenuOpen(amethyst.menu.for_canvas(sx, sy, wx, wy)))
             }
+            if button is .Middle { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 3u8, mb)) }
             let port = amethyst.canvas.port_hit(cv, wx, wy, (18.0 / z).to_f64())
-            if port.len() > 0u64 { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 2u8)) }
-            if amethyst.canvas.hit(cv, wx, wy) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 1u8)) }
-            .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 0u8))
+            if port.len() > 0u64 { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 2u8, mb)) }
+            if amethyst.canvas.hit(cv, wx, wy) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 1u8, mb)) }
+            .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 0u8, mb))
         },
         .Move => .Send(.CanvasMove(e.x, e.y)),
         .Up { .. } => .Send(.CanvasUp(e.x, e.y)),
@@ -89,7 +91,7 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
         let sw = (nd.w * zoom.to_f64()).to_f32()
         let sh = (nd.h * zoom.to_f64()).to_f32()
         if sx + sw < 0.0 || sx > cw || sy + sh < 0.0 || sy > ch || sw < 30.0 || sh < 16.0 { continue }
-        let is_sel = cv.sel == nd.id
+        let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone())
         let is_file = nd.kind == "file"
         let ink = if is_file { p.link } else if is_sel { p.text } else { ui.Color.with_alpha(p.text, 0.92) }
         let fsize = if 14.0 * zoom < 6.0 { 6.0 } else if 14.0 * zoom > 26.0 { 26.0 } else { 14.0 * zoom }
@@ -201,7 +203,7 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                     let sw = (nd.w * zoom.to_f64()).to_f32()
                     let sh = (nd.h * zoom.to_f64()).to_f32()
                     if sx + sw < -2.0 || sx > cw + 2.0 || sy + sh < -2.0 || sy > ch + 2.0 { continue }
-                    let is_sel = cv.sel == nd.id
+                    let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone())
                     let is_hov = s.canvas_hover == nd.id
                     let fill = if is_sel { ui.Color.mix_srgb(p.surface, p.accent, 0.16) } else { p.surface }
                     canvas_fill(mut c, sx, sy, sw, sh, fill)
@@ -215,6 +217,18 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                         c.arc(ui.canvas.Pt.new(sx + sw * 0.5, sy), pr, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: pr * 2.0, ink: ui.Color.with_alpha(accent_ink, 0.9) })
                         c.arc(ui.canvas.Pt.new(sx + sw * 0.5, sy + sh), pr, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: pr * 2.0, ink: ui.Color.with_alpha(accent_ink, 0.9) })
                     }
+                }
+                if s.canvas_marquee {
+                    let ax = ((s.canvas_mx0 - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let ay = ((s.canvas_my0 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let bx = ((s.canvas_mx1 - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let by = ((s.canvas_my1 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let rx = if ax < bx { ax } else { bx }
+                    let ry = if ay < by { ay } else { by }
+                    let rw = if ax < bx { bx - ax } else { ax - bx }
+                    let rh = if ay < by { by - ay } else { ay - by }
+                    canvas_fill(mut c, rx, ry, rw, rh, ui.Color.with_alpha(accent_ink, 0.12))
+                    canvas_frame(mut c, rx, ry, rw, rh, ui.canvas.StrokeStyle { width: 1.0, ink: accent_ink })
                 }
                 if connecting.len() > 0u64 {
                     let fi = amethyst.canvas.find(cv, connecting.clone())

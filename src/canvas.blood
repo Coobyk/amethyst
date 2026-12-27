@@ -33,6 +33,7 @@ pub struct Canvas {
     pub view_y: f64 = 0.0
     pub zoom: f64 = 1.0
     pub sel: str = ""
+    pub sel_ids: Vec<str> = []
 }
 
 pub fn empty() -> Canvas {
@@ -179,11 +180,103 @@ pub fn port_hit(c: Canvas, x: f64, y: f64, r: f64) -> str {
     "".clone()
 }
 
+pub fn is_selected(c: Canvas, id: str) -> bool {
+    for s in c.sel_ids {
+        if s == id { return true }
+    }
+    c.sel == id
+}
+
+pub fn Canvas.select_only(mut c: Canvas, id: str) {
+    c.sel = id.clone()
+    c.sel_ids = [id.clone()]
+}
+
+pub fn Canvas.clear_selection(mut c: Canvas) {
+    c.sel = ""
+    c.sel_ids = []
+}
+
+pub fn Canvas.toggle_select(mut c: Canvas, id: str) {
+    let next: Vec<str> = []
+    let had = is_selected(c, id.clone())
+    for s in c.sel_ids {
+        if s != id { next.push(s.clone()) }
+    }
+    if !had {
+        if c.sel_ids.len() == 0u64 && c.sel.len() > 0u64 && c.sel != id { next.push(c.sel.clone()) }
+        next.push(id.clone())
+    }
+    c.sel_ids = next
+    c.sel = if c.sel_ids.len() > 0u64 { c.sel_ids[c.sel_ids.len() - 1u64].clone() } else { "" }
+}
+
+/// Replace (or extend, when `add` is true) the selection with every node that
+/// intersects the world-space rectangle.
+pub fn Canvas.select_rect(mut c: Canvas, x0: f64, y0: f64, x1: f64, y1: f64, add: bool) {
+    let minx = if x0 < x1 { x0 } else { x1 }
+    let maxx = if x0 < x1 { x1 } else { x0 }
+    let miny = if y0 < y1 { y0 } else { y1 }
+    let maxy = if y0 < y1 { y1 } else { y0 }
+    let kept: Vec<str> = []
+    if add {
+        for s in c.sel_ids { kept.push(s.clone()) }
+    }
+    for i in 0..c.nodes.len() {
+        let nd = c.nodes[i]
+        let hit = nd.x < maxx && nd.x + nd.w > minx && nd.y < maxy && nd.y + nd.h > miny
+        if hit {
+            let have = false
+            for s in kept {
+                if s == nd.id { have = true }
+            }
+            if !have { kept.push(nd.id.clone()) }
+        }
+    }
+    c.sel_ids = kept
+    c.sel = if c.sel_ids.len() > 0u64 { c.sel_ids[c.sel_ids.len() - 1u64].clone() } else { "" }
+}
+
+pub fn Canvas.move_selected(mut c: Canvas, dx: f64, dy: f64) {
+    for i in 0..c.nodes.len() {
+        let id = c.nodes[i].id.clone()
+        if is_selected(c, id) {
+            c.nodes[i].x += dx
+            c.nodes[i].y += dy
+        }
+    }
+}
+
+pub fn Canvas.remove_selected(mut c: Canvas) -> u64 {
+    let ids: Vec<str> = []
+    for s in c.sel_ids { ids.push(s.clone()) }
+    let removed = 0u64
+    for s in ids {
+        if c.remove_node(s) { removed += 1u64 }
+    }
+    c.clear_selection()
+    removed
+}
+
+/// Restores nodes and edges from an encoded snapshot while leaving the
+/// viewport untouched and dropping selections that no longer exist.
+pub fn Canvas.restore(mut c: Canvas, snap: str) {
+    let p = parse(snap)
+    c.nodes = p.nodes
+    c.edges = p.edges
+    let kept: Vec<str> = []
+    for s in c.sel_ids {
+        if find(c, s.clone()) != u64.MAX { kept.push(s.clone()) }
+    }
+    c.sel_ids = kept
+    if c.sel.len() > 0u64 && find(c, c.sel.clone()) == u64.MAX { c.sel = "" }
+}
+
 pub fn Canvas.add_card(mut c: Canvas, x: f64, y: f64, text: str) -> str {
     let n = c.nodes.len() + 1u64
     let id = "card-${n}"
     c.nodes.push(CNode { id: id.clone(), kind: "text", text: text.clone(), file: "", x, y, w: 250.0, h: 60.0 })
-    c.sel = id.clone()
+    c.select_only(id.clone())
     id
 }
 
@@ -216,6 +309,11 @@ pub fn Canvas.remove_node(mut c: Canvas, id: str) -> bool {
         if e.from != id && e.to != id { ne.push(e.clone()) }
     }
     c.edges = ne
+    let kept: Vec<str> = []
+    for s in c.sel_ids {
+        if s != id { kept.push(s.clone()) }
+    }
+    c.sel_ids = kept
     if c.sel == id { c.sel = "" }
     true
 }

@@ -124,7 +124,7 @@ pub enum Msg {
     SetSyncUrl(str)
     SetSyncToken(str)
     SyncNow
-    CanvasDown(f32, f32, u8, u8)
+    CanvasDown(f32, f32, u8, u8, u8)
     CanvasMove(f32, f32)
     CanvasUp(f32, f32)
     CanvasWheel(f32, f32, f32)
@@ -234,8 +234,17 @@ pub struct App {
     pub sync_token: str
     pub sync_status: str
     pub canvas_drag: str
+    pub canvas_drag_prev: str
+    pub canvas_drag_moved: bool
     pub canvas_pan: bool
+    pub canvas_marquee: bool
+    pub canvas_marquee_add: bool
+    pub canvas_mx0: f64
+    pub canvas_my0: f64
+    pub canvas_mx1: f64
+    pub canvas_my1: f64
     pub canvas_connect: str
+    pub canvas_connect_prev: str
     pub canvas_hover: str
     pub canvas_px: f32
     pub canvas_py: f32
@@ -341,8 +350,17 @@ pub fn fresh_app() -> App {
         sync_token: ""
         sync_status: ""
         canvas_drag: ""
+        canvas_drag_prev: ""
+        canvas_drag_moved: false
         canvas_pan: false
+        canvas_marquee: false
+        canvas_marquee_add: false
+        canvas_mx0: 0.0
+        canvas_my0: 0.0
+        canvas_mx1: 0.0
+        canvas_my1: 0.0
         canvas_connect: ""
+        canvas_connect_prev: ""
         canvas_hover: ""
         canvas_px: 0.0
         canvas_py: 0.0

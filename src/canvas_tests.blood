@@ -41,14 +41,14 @@ test "canvas view renders and handles drag, zoom and connect" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("canvas-view")) is .Some(_)
 
-        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 1u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.panes[0u64].tabs[0u64].canvas.sel == "n1"
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasMove(80.0, 70.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].x == 30.0
         assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].y == 20.0
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(80.0, 70.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
 
-        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 3u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasMove(60.0, 40.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(60.0, 40.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.panes[0u64].tabs[0u64].canvas.view_x == -10.0
@@ -103,4 +103,107 @@ test "canvas round-trips edge ids and extra fields" {
     let c2 = amethyst.canvas.parse(enc)
     assert c2.edges[0u64].id == "e1"
     assert c2.edges[0u64].from_side == "right"
+}
+
+test "canvas multi-select model helpers" {
+    let c = amethyst.canvas.empty()
+    let a = c.add_card(0.0, 0.0, "A".clone())
+    let b = c.add_card(300.0, 0.0, "B".clone())
+    let d = c.add_card(600.0, 300.0, "D".clone())
+    assert c.sel == d && c.sel_ids.len() == 1u64
+    c.select_only(a.clone())
+    assert c.sel == a && c.sel_ids.len() == 1u64
+    c.toggle_select(b.clone())
+    assert c.sel_ids.len() == 2u64 && amethyst.canvas.is_selected(c, a.clone()) && amethyst.canvas.is_selected(c, b.clone())
+    assert c.sel == b
+    c.toggle_select(a.clone())
+    assert c.sel_ids.len() == 1u64 && !amethyst.canvas.is_selected(c, a.clone())
+    c.select_only(a.clone())
+    c.toggle_select(b.clone())
+    c.move_selected(10.0, 20.0)
+    assert c.nodes[0u64].x == 10.0 && c.nodes[0u64].y == 20.0
+    assert c.nodes[1u64].x == 310.0 && c.nodes[1u64].y == 20.0
+    assert c.nodes[2u64].x == 600.0 && c.nodes[2u64].y == 300.0
+    c.select_rect(280.0, -10.0, 500.0, 100.0, false)
+    assert c.sel_ids.len() == 1u64 && c.sel == b
+    c.select_rect(-50.0, -50.0, 50.0, 50.0, true)
+    assert c.sel_ids.len() == 2u64 && amethyst.canvas.is_selected(c, a.clone())
+    let snap = amethyst.canvas.encode(c)
+    let removed = c.remove_selected()
+    assert removed == 2u64 && c.nodes.len() == 1u64 && c.sel_ids.len() == 0u64
+    c.restore(snap)
+    assert c.nodes.len() == 3u64 && c.sel_ids.len() == 0u64
+}
+
+test "canvas shift-click, marquee, group move and undo/redo" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-canvas-multi")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let board = "{\n  \"nodes\": [\n    {\"id\": \"n1\", \"type\": \"text\", \"text\": \"One\", \"x\": 0, \"y\": 0, \"width\": 260, \"height\": 100},\n    {\"id\": \"n2\", \"type\": \"text\", \"text\": \"Two\", \"x\": 400, \"y\": 100, \"width\": 260, \"height\": 100},\n    {\"id\": \"n3\", \"type\": \"text\", \"text\": \"Three\", \"x\": 800, \"y\": 300, \"width\": 260, \"height\": 100}\n  ],\n  \"edges\": []\n}\n"
+        let _ = amethyst.vault.write(root, "Board.canvas", board)
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(50.0, 50.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.sel_ids.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(450.0, 150.0, 1u8, 1u8, 1u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(450.0, 150.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let cv = app.panes[0u64].tabs[0u64].canvas
+        assert cv.sel_ids.len() == 2u64
+        assert amethyst.canvas.is_selected(cv, "n1".clone()) && amethyst.canvas.is_selected(cv, "n2".clone())
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasMove(80.0, 70.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(80.0, 70.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let cv2 = app.panes[0u64].tabs[0u64].canvas
+        assert cv2.nodes[0u64].x == 30.0 && cv2.nodes[0u64].y == 20.0
+        assert cv2.nodes[1u64].x == 430.0 && cv2.nodes[1u64].y == 120.0
+        assert cv2.nodes[2u64].x == 800.0 && cv2.nodes[2u64].y == 300.0
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].x == 0.0
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[1u64].x == 400.0
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Redo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[0u64].x == 30.0
+        assert app.panes[0u64].tabs[0u64].canvas.nodes[1u64].x == 430.0
+
+        // Marquee on empty space selects intersecting cards.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(350.0, 20.0, 1u8, 0u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasMove(500.0, 180.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.canvas_marquee
+        assert app.panes[0u64].tabs[0u64].canvas.sel_ids.len() == 1u64
+        assert app.panes[0u64].tabs[0u64].canvas.sel == "n2"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(500.0, 180.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.canvas_marquee
+
+        // Connect n1 -> n2, then undo/redo restores the edge.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(290.0, 70.0, 1u8, 2u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(450.0, 150.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.edges.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.edges.len() == 0u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Redo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.edges.len() == 1u64
+
+        // Group delete and undo restores the nodes and incident edges.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(50.0, 50.0, 1u8, 1u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(50.0, 50.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDeleteSel, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes.len() == 2u64
+        assert app.panes[0u64].tabs[0u64].canvas.edges.len() == 0u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes.len() == 3u64
+        assert app.panes[0u64].tabs[0u64].canvas.edges.len() == 1u64
+
+        // Add card, then undo removes it.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasAddCard(600.0, 300.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes.len() == 4u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.nodes.len() == 3u64
+    }
 }
