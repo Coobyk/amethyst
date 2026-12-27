@@ -2460,7 +2460,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             s.backlinks_query = q.clone()
         },
         .TagClick(t) => {
-            s.overlay = .Search
+            open_search_tab(mut s)
             s.query = t.clone()
             refresh_overlay(mut s)
         },
