@@ -739,6 +739,58 @@ fn shell_quote(path: str) -> str {
     "'${path.replace("'", "'\\''")}'"
 }
 
+fn link_mention(mut s: App, source: str) needs { std.sys.Fs } {
+    let target_path = current_tab(s) ?? ""
+    let title = amethyst.util.stem(amethyst.util.basename(target_path.clone()))
+    if title.len() == 0u64 || source.len() == 0u64 { return }
+    let old = s.contents.lookup(source.clone()) ?? amethyst.vault.read(s.vault, source.clone())
+    let best_pos = u64.MAX
+    let best_len = 0u64
+    let best_alias = false
+    if amethyst.util.find_ci(old.clone(), title.clone()) is .Some(pos) {
+        best_pos = pos
+        best_len = title.len()
+    }
+    for a in aliases_of(active_text(s)) {
+        let al = a.trim()
+        if al.len() == 0u64 { continue }
+        if amethyst.util.find_ci(old.clone(), al.clone()) is .Some(pos) {
+            if pos < best_pos {
+                best_pos = pos
+                best_len = al.len()
+                best_alias = true
+            }
+        }
+    }
+    if best_pos == u64.MAX {
+        s.status = "No mention found to link"
+        s.status_ok = false
+        return
+    }
+    let start = old.floor_char_boundary(best_pos)
+    let end = old.floor_char_boundary(best_pos + best_len)
+    let matched = old[start..end].clone()
+    let replacement = if best_alias { "[[${title}|${matched}]]" } else { "[[${title}]]" }
+    let next = "${old[..start]}${replacement}${old[end..]}"
+    s.contents.insert(source.clone(), next.clone())
+    for pi in 0..s.panes.len() {
+        for ti in 0..s.panes[pi].tabs.len() {
+            if s.panes[pi].tabs[ti].path == source {
+                let prev = s.panes[pi].tabs[ti].text.clone()
+                record_undo(mut s, source.clone(), prev)
+                s.panes[pi].tabs[ti].text = next.clone()
+                if s.panes[pi].tabs[ti].cursor > next.len() { s.panes[pi].tabs[ti].cursor = next.len() }
+                s.panes[pi].tabs[ti].dirty = false
+            }
+        }
+    }
+    let _ = amethyst.vault.write(s.vault, source.clone(), next)
+    s.index_dirty = true
+    rebuild_index(mut s)
+    s.status = "Linked mention in ${amethyst.util.stem(amethyst.util.basename(source.clone()))}"
+    s.status_ok = true
+}
+
 fn refresh_files(mut s: App) needs { std.sys.Fs } {
     s.files = amethyst.vault.scan(s.vault)
     for p in s.files {
@@ -1868,6 +1920,12 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             save_ui_state(s)
             cmds.focus(focus_id(s))
         },
+        .LinkMention(source) => {
+            link_mention(mut s, source)
+        },
+        .SetBacklinksQuery(q) => {
+            s.backlinks_query = q.clone()
+        },
         .TagClick(t) => {
             s.overlay = .Search
             s.query = t.clone()
@@ -2909,6 +2967,12 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         })
         if s.menu.kind != .None {
             amethyst.menu.draw(s, mut v, p)
+        }
+        if s.overlay != .None && s.overlay != .LinkSuggest {
+            let scrim_st = v.style(ui.Style { bg: .Some(p.cover) })
+            v.row("overlay-scrim", ui.Box { h: .Fill, w: .Fill, style: scrim_st }, |mut v| {
+                v.on_click(.CloseOverlay)
+            })
         }
     })
 }

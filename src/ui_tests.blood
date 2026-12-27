@@ -1083,3 +1083,113 @@ test "explorer keyboard navigation, range select, and open" {
         assert opened
     }
 }
+
+test "modal scrim renders for quick switcher palette search settings and help" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-scrim")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scrim = ui.key("root").child("overlay-scrim")
+        let overlay = ui.key("root").child("body").child("center").child("overlay")
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.QuickSwitcher, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scrim) is .Some(_)
+        assert w.slab.shown.find(overlay.child("qs-card")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("al".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let hit_span = overlay.child("qs-card").child("qs-results").index(0u64).child("qs-r-row").child("qs-r").child("s0")
+        assert w.slab.shown.find(hit_span) is .Some(_)
+        w.input_with(mut app, .Move { x: 12.0, y: 730.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Down { x: 12.0, y: 730.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: 12.0, y: 730.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scrim) is .Some(_)
+        assert w.slab.shown.find(overlay.child("pal-card")) is .Some(_)
+        w.input_with(mut app, .Activate { id: scrim }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SearchOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scrim) is .Some(_)
+        assert w.slab.shown.find(overlay.child("search-card")) is .Some(_)
+        w.input_with(mut app, .Activate { id: scrim }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenSettings, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scrim) is .Some(_)
+        assert w.slab.shown.find(overlay.child("settings-card")) is .Some(_)
+        w.input_with(mut app, .Activate { id: scrim }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.OpenHelp, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scrim) is .Some(_)
+        assert w.slab.shown.find(overlay.child("help-card")) is .Some(_)
+        w.input_with(mut app, .Activate { id: scrim }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay == .None
+    }
+}
+
+test "quick switcher matched-index helper returns token and fuzzy positions" {
+    let fuzzy = amethyst.search.matched_indices("ap".clone(), "Alpha".clone())
+    assert fuzzy.len() == 2u64
+    assert fuzzy[0u64] == 0u64 && fuzzy[1u64] == 2u64
+    let token = amethyst.search.matched_indices("al".clone(), "Alpha".clone())
+    assert token.len() == 2u64
+    assert token[0u64] == 0u64 && token[1u64] == 1u64
+    let multi = amethyst.search.matched_indices("al ha".clone(), "Alpha".clone())
+    assert multi.len() == 4u64
+    assert multi[0u64] == 0u64 && multi[1u64] == 1u64
+    assert multi[2u64] == 3u64 && multi[3u64] == 4u64
+    let miss = amethyst.search.matched_indices("zz".clone(), "Alpha".clone())
+    assert miss.len() == 0u64
+    let empty = amethyst.search.matched_indices("".clone(), "Alpha".clone())
+    assert empty.len() == 0u64
+}
+
+test "backlinks link button inserts wikilink and refreshes backlinks" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-backlinks")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Target.md", "Target note\n")
+        let _ = amethyst.vault.write(root, "Source.md", "See Target for details.\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Target.md")
+        app.right = true
+        app.right_tab = 0u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let scroll = ui.key("root").child("body").child("right").child("right-scroll")
+        assert w.slab.shown.find(scroll.child("bl-header").child("bl-filter-wrap").child("bl-filter")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("bl-un0").child("bl-un-top").child("bl-un-link")) is .Some(_)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetBacklinksQuery("nomatch".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("bl-un-none")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetBacklinksQuery("".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.LinkMention("Source.md".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let updated = amethyst.vault.read(root, "Source.md")
+        assert updated.contains("[[Target]]")
+        assert !updated.contains("See Target for details.")
+        let backs: Vec<str> = app.index.backlinks.lookup("Target.md".clone()) ?? []
+        assert backs.contains("Source.md".clone())
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(scroll.child("bl-l0").child("bl-n")) is .Some(_)
+        assert w.slab.shown.find(scroll.child("bl-un0")) is .None
+    }
+}

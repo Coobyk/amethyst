@@ -450,11 +450,26 @@ fn unlinked_mentions(s: App, path: str) -> Vec<str> {
     out
 }
 
+fn filter_mentions(items: Vec<str>, query: str) -> Vec<str> {
+    let q = query.trim()
+    if q.len() == 0u64 { return items.clone() }
+    let out: Vec<str> = []
+    for it in items {
+        let nm = amethyst.util.stem(amethyst.util.basename(it.clone()))
+        if amethyst.util.contains_ci(it.clone(), q.clone()) || amethyst.util.contains_ci(nm, q.clone()) {
+            out.push(it.clone())
+        }
+    }
+    out
+}
+
 fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(0.0, 0.0), animate: true })
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets { top: 6.0, bottom: 2.0, left: 2.0, right: 2.0, specified: true } })
     let body = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(6.0, 4.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
     let sub = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(6.0, 2.0) })
+    let filter_st = v.style(ui.Style { bg: .Some(p.surface), radius: 5.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(6.0, 2.0) })
+    let filter_spec = ui.FieldSpec { style: filter_st, font: .Some(ui.Font.sized(12.0, amethyst.fonts.REGULAR)) }
     let path = current_tab(s) ?? ""
     let strip = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { left: 4.0, right: 4.0, top: 5.0, bottom: 0.0, specified: true } })
     v.col("right", ui.Box { w: .Fixed(s.right_w), h: .Fill, style: bg, gap: 0.0 }, |mut v| {
@@ -468,8 +483,15 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         v.scroll("right-scroll", ui.Box { h: .Fill, w: .Fill, gap: 2.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0, bottom: 16.0, specified: true } }, |mut v| {
             if s.right_tab == 0u64 {
                 // Backlinks
-                v.text("bl-heading", "Backlinks", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets.xy(2.0, 4.0) }))
-                let backs: Vec<str> = s.index.backlinks.lookup(path.clone()) ?? []
+                v.row("bl-header", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
+                    v.text("bl-heading", "Backlinks", v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(14.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets.xy(2.0, 4.0) }))
+                    v.spacer("bl-g", .Fill, .Fixed(1.0))
+                    v.row("bl-filter-wrap", ui.Box { w: .Fixed(124.0), h: .Hug }, |mut v| {
+                        v.field("bl-filter", "Filter", s.backlinks_query, filter_spec, |move x| .SetBacklinksQuery(x))
+                    })
+                })
+                let all_backs: Vec<str> = s.index.backlinks.lookup(path.clone()) ?? []
+                let backs = filter_mentions(all_backs, s.backlinks_query.clone())
                 v.row("bl-linked-h", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "bl-li", "link", p.muted, 11.0)
                     v.text("bl-lt", "Linked mentions (${backs.len()})", hdr)
@@ -478,14 +500,15 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 for i in 0..backs.len() {
                     let bp = backs[i].clone()
                     let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.border), animate: true })
-                    v.col_ix(i, ui.Box { gap: 1.0, style: st }, |mut v| {
+                    v.col("bl-l${i}", ui.Box { gap: 1.0, style: st }, |mut v| {
                         v.on_click(.BacklinkClick(bp.clone()))
                         v.text("bl-n", amethyst.util.stem(amethyst.util.basename(bp.clone())), body)
                         v.text("bl-p", bp.clone(), sub)
                     })
                 }
                 v.space()
-                let unl = unlinked_mentions(s, path.clone())
+                let all_unl = unlinked_mentions(s, path.clone())
+                let unl = filter_mentions(all_unl, s.backlinks_query.clone())
                 v.row("bl-unlinked-h", ui.Box { gap: 4.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "bl-ui", "type", p.muted, 11.0)
                     v.text("bl-ut", "Unlinked mentions (${unl.len()})", hdr)
@@ -494,10 +517,15 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 for i in 0..unl.len() {
                     let f = unl[i].clone()
                     let st = v.style(ui.Style { bg: .Some(p.surface), radius: 6.0, pad: ui.Insets.xy(8.0, 5.0), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.border), animate: true })
-                    v.col_ix(i, ui.Box { gap: 1.0, style: st }, |mut v| {
+                    v.col("bl-un${i}", ui.Box { gap: 1.0, style: st }, |mut v| {
                         v.on_click(.OpenPath(f.clone()))
-                        v.text("bl-un-n", amethyst.util.stem(amethyst.util.basename(f.clone())), body)
-                        v.text("bl-un-p", f.clone(), sub)
+                        v.row("bl-un-top", ui.Box { gap: 6.0, h: .Hug, w: .Fill, align: .Center }, |mut v| {
+                            v.col("bl-un-info", ui.Box { gap: 1.0, w: .Fill, h: .Hug }, |mut v| {
+                                v.text("bl-un-n", amethyst.util.stem(amethyst.util.basename(f.clone())), body)
+                                v.text("bl-un-p", f.clone(), sub)
+                            })
+                            action_button(mut v, "bl-un-link", "Link", p, false, .LinkMention(f.clone()))
+                        })
                     })
                 }
             } else if s.right_tab == 1u64 {
@@ -1018,6 +1046,31 @@ fn overlay_card_style(mut v: ui.View<Msg>, p: amethyst.theme.Palette) -> ui.Styl
     v.style(ui.Style { bg: .Some(p.surface), radius: 10.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.all(20.0), fade_enter: true, animate: true })
 }
 
+fn highlight_title(mut v: ui.View<Msg>, key: str, text: str, query: str, base: ui.StyleId, hi: ui.StyleId) {
+    let idx = amethyst.search.matched_indices(query.clone(), text.clone())
+    if idx.len() == 0u64 {
+        v.text(key.clone(), text, base)
+        return
+    }
+    v.row(key, ui.Box { gap: 0.0, h: .Hug, align: .Center }, |mut v| {
+        let n = text.len()
+        let i = 0u64
+        let seg = 0u64
+        while i < n {
+            let matched = idx.contains(i)
+            let j = i + 1u64
+            while j < n && idx.contains(j) == matched { j += 1u64 }
+            let a = text.floor_char_boundary(i)
+            let b = text.floor_char_boundary(j)
+            if b > a {
+                v.text("s${seg}", text[a..b].clone(), if matched { hi } else { base })
+                seg += 1u64
+            }
+            i = j
+        }
+    })
+}
+
 pub fn search_total(s: App) -> u64 {
     let total = 0u64
     for c in s.result_counts { total += c }
@@ -1136,6 +1189,7 @@ fn draw_settings_section(ci: u64, s: App, q: str, mut v: ui.View<Msg>, p: amethy
 
 fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
     let card = overlay_card_style(mut v, p)
+    let overlay_layer = v.style(ui.Style { overlay: true, blocks_input: false })
     let title_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(21.0, amethyst.fonts.SEMIBOLD) })
     let hint_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.5, amethyst.fonts.REGULAR) })
     let item_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(10.0, 6.0), radius: 5.0, hover_bg: .Some(p.accent_soft), animate: true })
@@ -1145,7 +1199,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let fit_w = if width > 760.0 { 560.0 } else if width > 200.0 { width - 80.0 } else { 200.0 }
     if s.overlay is .CanvasText {
         let editing_edge = s.canvas_edit_edge != u64.MAX
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("ct-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("ct-title", if editing_edge { "Edit edge label" } else { "Edit card" }, title_st)
                 v.field("ct-text", if editing_edge { "Edge label" } else { "Card text" }, s.canvas_edit_text, fspec, |move x| .CanvasEditText(x))
@@ -1163,7 +1217,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         let pick_placeholder = if is_media { "Find an attachment..." } else { "Find a note..." }
         let pick_none = if is_media { "No media found in this vault." } else { "No notes found in this vault." }
         let row_sel = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0), animate: true })
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
             v.col("cp-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 6.0 }, |mut v| {
                 v.row("cp-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "cp-ic", if is_media { "image" } else { "file" }, p.accent, 17.0)
@@ -1197,7 +1251,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Sync {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("sync-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.row("sy-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "sy-ic", "refresh", p.accent, 18.0)
@@ -1218,7 +1272,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Rename {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("ren-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("rn-title", "Rename note", title_st)
                 v.field("rn-name", "New name", s.rename_name, fspec, |move x| .SetRenameName(x))
@@ -1234,7 +1288,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Delete {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("del-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("del-title", "Delete note", title_st)
                 v.text("del-text", "Delete ${s.rename_name}? This permanently removes the file.", hint_st)
@@ -1247,7 +1301,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .NewFolder {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("nf-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("nf-title", "New folder", title_st)
                 v.field("nf-name", "Folder path (e.g. Projects/2026)", s.folder_name, fspec, |move x| .SetFolderInput(x))
@@ -1260,7 +1314,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Property {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("prop-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("pr-title", if s.prop_key.len() > 0u64 { "Edit property" } else { "Add property" }, title_st)
                 v.field("pr-key", "Key", s.prop_key, fspec, |move x| .SetPropKey(x))
@@ -1277,7 +1331,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Welcome {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("welcome-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 12.0 }, |mut v| {
                 v.row("w-head", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "w-gem", "gem", p.accent, 32.0)
@@ -1297,7 +1351,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Import {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("import-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.row("i-head", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "i-ic", "download", p.accent, 18.0)
@@ -1320,7 +1374,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     if s.overlay is .NewNote || s.overlay is .NewCanvas {
         let is_canvas = s.overlay is .NewCanvas
         let heading = if is_canvas { "New canvas" } else { "New note" }
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("new-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 10.0 }, |mut v| {
                 v.text("n-title", heading, title_st)
                 v.field("n-name", "Name", s.new_name, fspec, |move x| .SetNewName(x))
@@ -1342,7 +1396,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         let line_st = v.style(ui.Style { color: .Some(p.faint), font: ui.Font.sized(11.0, amethyst.fonts.CODE) })
         let op_st = v.style(ui.Style { bg: .Some(p.code_bg), color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.CODE), pad: ui.Insets.xy(6.0, 2.0), radius: 4.0, border_w: 1.0, border: .Some(p.border) })
         let ops: Vec<str> = ["path:", "file:", "content:", "tag:", "task:"]
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
             v.col("search-card", ui.Box { style: card, w: .Fixed(card_w), gap: 6.0 }, |mut v| {
                 v.row("search-head", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "search-ic", "search", p.accent, 16.0)
@@ -1412,7 +1466,8 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     if s.overlay is .QuickSwitcher {
         let card_w = if width > 760.0 { 680.0 } else if width > 200.0 { width - 80.0 } else { 200.0 }
         let row_sel = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0), animate: true })
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
+        let qs_hi_st = v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(13.0, amethyst.fonts.SEMIBOLD) })
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
             v.col("qs-card", ui.Box { style: card, w: .Fixed(card_w), gap: 6.0 }, |mut v| {
                 v.row("qs-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     v.text("qs-title", "Quick switcher", title_st)
@@ -1433,7 +1488,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
                             let dirp = amethyst.util.dirname(r.clone())
                             v.row("qs-r-row", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
                                 tiny_icon(mut v, "qs-ic", if r.ends_with(".canvas") { "canvas" } else { "file" }, p.muted, 12.0)
-                                v.text("qs-r", amethyst.util.stem(amethyst.util.basename(r.clone())), item_st)
+                                highlight_title(mut v, "qs-r", amethyst.util.stem(amethyst.util.basename(r.clone())), s.query.clone(), item_st, qs_hi_st)
                                 if dirp.len() > 0u64 { v.text("qs-path", dirp.clone(), sub_st) }
                             })
                         })
@@ -1446,7 +1501,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Template {
         let row_sel = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0), animate: true })
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("tpl-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("tpl-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "tpl-ic", "template", p.accent, 17.0)
@@ -1474,7 +1529,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .History {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("hist-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("hist-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "hist-ic", "history", p.accent, 17.0)
@@ -1503,7 +1558,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Workspace {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("ws-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("ws-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "ws-ic", "workspace", p.accent, 17.0)
@@ -1541,7 +1596,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     }
     if s.overlay is .Palette {
         let row_sel = v.style(ui.Style { bg: .Some(p.accent_soft), radius: 5.0, pad: ui.Insets.xy(10.0, 6.0), animate: true })
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Start, pad: ui.Insets { top: 88.0, bottom: 24.0, left: 24.0, right: 24.0, specified: true } }, |mut v| {
             v.col("pal-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 6.0 }, |mut v| {
                 v.row("pal-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "pal-ic", "command", p.accent, 17.0)
@@ -1586,7 +1641,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         let cats: Vec<str> = ["Editor", "Files and links", "Appearance", "About"]
         let q = amethyst.util.lower(s.settings_query.trim().clone())
         let searching = q.len() > 0u64
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("settings-card", ui.Box { style: modal_st, w: .Fixed(modal_w), h: .Fixed(modal_h), gap: 0.0 }, |mut v| {
                 v.row("settings-head", ui.Box { gap: 8.0, h: .Fixed(46.0), w: .Fill, align: .Center, pad: ui.Insets { left: 16.0, right: 12.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
                     tiny_icon(mut v, "set-ic", "settings", p.accent, 16.0)
@@ -1636,7 +1691,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
         return
     }
     if s.overlay is .Help {
-        v.col("overlay", ui.Box { h: .Fill, w: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
+        v.col("overlay", ui.Box { h: .Fill, w: .Fill, style: overlay_layer, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }, |mut v| {
             v.col("help-card", ui.Box { style: card, w: .Fixed(fit_w), gap: 8.0 }, |mut v| {
                 v.row("help-h", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
                     tiny_icon(mut v, "help-ic", "help", p.accent, 17.0)

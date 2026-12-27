@@ -81,6 +81,8 @@ pub enum Msg {
     WelcomeCreate
     WelcomeImport
     BacklinkClick(str)
+    LinkMention(str)
+    SetBacklinksQuery(str)
     TagClick(str)
     GraphClick(str)
     GraphHover(u64)
@@ -286,6 +288,7 @@ pub struct App {
     pub explorer_drop_valid: bool
     pub delete_paths: Vec<str>
     pub collapse_all: bool
+    pub backlinks_query: str
     pub live_preview: bool
     pub palette_pins: Vec<str>
     pub palette_recent: Vec<str>
@@ -416,6 +419,7 @@ pub fn fresh_app() -> App {
         explorer_drop_valid: false
         delete_paths: []
         collapse_all: false
+        backlinks_query: ""
         live_preview: true
         palette_pins: []
         palette_recent: []
