@@ -5,6 +5,8 @@ pub struct Hit {
     pub line: u64
     pub snippet: str
     pub score: u64
+    pub count: u64
+    pub more: Vec<str>
 }
 
 pub struct FuzzyHit {
@@ -102,22 +104,74 @@ pub fn search(query: str, paths: Vec<str>, contents: Map<str, str>) -> Vec<Hit> 
             }
         }
         if !ok || !any { continue }
-        let ln = 0u64
-        let snippet = ""
-        // Find the first line containing the first plain token for context.
         let first_term = first_positive_token(tokens.clone())
+        let match_term = first_content_token(tokens.clone())
+        let line_no = 0u64
+        let first_line = 0u64
+        let snippet = ""
+        let count = 0u64
+        let more: Vec<str> = []
+        // Scan every line: collect the first matching line plus a few more so the
+        // result list can group multiple snippets under a single file header.
         for line in content.lines() {
-            ln += 1u64
-            if snippet.len() == 0u64 && (first_term.len() == 0u64 || amethyst.util.contains_ci(line, first_term.clone())) {
-                let tline = line.trim()
-                snippet = if tline.len() > 120u64 { tline[..tline.floor_char_boundary(120u64)].clone() } else { tline.clone() }
+            line_no += 1u64
+            if match_term.len() == 0u64 { continue }
+            if !amethyst.util.contains_ci(line, match_term.clone()) { continue }
+            count += 1u64
+            let clipped = clip_snippet(line.clone())
+            if count == 1u64 {
+                first_line = line_no
+                snippet = clipped
+            } else if more.len() < 8u64 {
+                more.push(clipped)
             }
         }
+        if count == 0u64 {
+            // Operator-only query (or a term that only lives in the path/name):
+            // anchor on the first non-empty content line instead of the file end.
+            let fb_no = 0u64
+            let fallback = ""
+            for line in content.lines() {
+                fb_no += 1u64
+                if line.trim().len() > 0u64 { fallback = clip_snippet(line.clone()); break }
+            }
+            first_line = if fb_no > 0u64 { fb_no } else { 1u64 }
+            snippet = fallback
+            count = 1u64
+        }
         let title_bonus = if token_score(first_term.clone(), p.clone()) > 0u64 { 5u64 } else { 0u64 }
-        out.push(Hit { path: p.clone(), line: ln, snippet, score: score + title_bonus })
+        out.push(Hit { path: p.clone(), line: first_line, snippet, score: score + title_bonus, count, more })
     }
     out.sort_by { a, b => std.Ord.cmp(b.score, a.score) }
     out
+}
+
+fn clip_snippet(line: str) -> str {
+    let t = line.trim()
+    if t.len() > 120u64 { t[..t.floor_char_boundary(120u64)].clone() } else { t.clone() }
+}
+
+fn first_content_token(tokens: Vec<str>) -> str {
+    for tk in tokens {
+        let t = tk.trim()
+        if t.len() == 0u64 || t.starts_with("-") { continue }
+        if t.starts_with("content:") {
+            let v = t[8u64..].trim()
+            if v.len() > 0u64 { return v.clone() }
+            continue
+        }
+        if t.starts_with("tag:") {
+            let v = t[4u64..].trim()
+            if v.len() > 0u64 {
+                return if v.starts_with("#") { v.clone() } else { "#${v}" }
+            }
+            continue
+        }
+        if t.starts_with("path:") || t.starts_with("file:") || t.starts_with("task:") { continue }
+        if t.contains(":") { continue }
+        return t.clone()
+    }
+    "".clone()
 }
 
 fn first_positive_token(tokens: Vec<str>) -> str {

@@ -37,6 +37,8 @@ pub enum Msg {
     ImportOpen
     CloseOverlay
     SetQuery(str)
+    SetSettingsCat(u64)
+    SetSettingsQuery(str)
     SetVaultInput(str)
     SetNewName(str)
     SetNewFolder(str)
@@ -170,6 +172,10 @@ pub struct App {
     pub results: Vec<str>
     pub result_lines: Vec<u64>
     pub result_snips: Vec<str>
+    pub result_counts: Vec<u64>
+    pub result_more: Vec<Vec<str>>
+    pub settings_cat: u64
+    pub settings_query: str
     pub selected: u64
     pub collapsed: Map<str, bool>
     pub status: str
@@ -265,6 +271,10 @@ pub fn fresh_app() -> App {
         results: []
         result_lines: []
         result_snips: []
+        result_counts: []
+        result_more: []
+        settings_cat: 0u64
+        settings_query: ""
         selected: 0u64
         collapsed: Map.new()
         status: ""
