@@ -70,6 +70,35 @@ fn unique_path(root: str, folder: str, base: str, ext: str, n: u64) -> str needs
     rel
 }
 
+fn split_ext(name: str) -> (str, str) {
+    let b: [u8] = name
+    let at = b.len
+    let i = b.len
+    while i > 1u64 {
+        if b[i - 1u64] == 46u8 { at = i - 1u64; break }
+        i -= 1u64
+    }
+    if at < b.len { (name[..at].clone(), name[at..].clone()) } else { (name.clone(), "".clone()) }
+}
+
+fn sh_quote(path: str) -> str {
+    "'${path.replace("'", "'\\''")}'"
+}
+
+/// Moves `src_rel` into `dest_folder` (relative to the vault root), de-duplicating the
+/// destination name the same way new files are named. Returns `(ok, new_rel)`.
+pub fn move_to_folder(root: str, src_rel: str, dest_folder: str, is_dir: bool) -> (bool, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let name = amethyst.util.basename(src_rel.clone())
+    let (base, ext) = if is_dir { (name.clone(), "".clone()) } else { split_ext(name) }
+    let dest_rel = unique_path(root, dest_folder, base, ext, 0u64)
+    let dst_abs = "${root}/${dest_rel}"
+    let parent = amethyst.util.dirname(dst_abs)
+    if parent.len() > 0u64 { let _ = mkdir(parent) }
+    let cmd = std.sys.shell_command("mv ${sh_quote("${root}/${src_rel}")} ${sh_quote(dst_abs)}")
+    let ok = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+    if ok { (true, dest_rel) } else { (false, "".clone()) }
+}
+
 pub fn create_note(root: str, folder: str, base: str) -> str needs { std.sys.Fs } {
     let clean = base.trim()
     let title = if clean.len() == 0u64 { "Untitled" } else { clean.clone() }

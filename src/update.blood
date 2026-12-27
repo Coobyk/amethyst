@@ -841,27 +841,400 @@ fn do_rename(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
 }
 
 fn do_delete(mut s: App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let p = s.rename_name.trim().clone()
-    if p.len() == 0u64 { s.overlay = .None; return }
-    for pi in 0..s.panes.len() {
-        let keep: Vec<Tab> = []
-        for t in s.panes[pi].tabs { if t.path != p { keep.push(t.clone()) } }
-        s.panes[pi].tabs = keep
-        if s.panes[pi].active >= s.panes[pi].tabs.len() && s.panes[pi].tabs.len() > 0u64 { s.panes[pi].active = s.panes[pi].tabs.len() - 1u64 }
-        if s.panes[pi].tabs.len() == 0u64 { s.panes[pi].active = 0u64 }
+    let list: Vec<str> = []
+    if s.delete_paths.len() > 0u64 {
+        for p in s.delete_paths.clone() {
+            let t = p.trim().clone()
+            if t.len() > 0u64 { list.push(t) }
+        }
+    } else {
+        let p = s.rename_name.trim().clone()
+        if p.len() > 0u64 { list.push(p) }
     }
+    if list.len() == 0u64 { s.overlay = .None; return }
     // Move to the vault's .trash instead of deleting outright (spec 15).
     let trash = "${s.vault}/.trash"
     let _ = amethyst.vault.mkdir(trash.clone())
-    let cmd = std.sys.shell_command("mv -f ${shell_quote("${s.vault}/${p}")} ${shell_quote("${trash}/${p}")}")
-    let ok = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
-    let _ = s.contents.remove(p.clone())
+    let ok_all = true
+    for p in list.clone() {
+        for pi in 0..s.panes.len() {
+            let keep: Vec<Tab> = []
+            for t in s.panes[pi].tabs.clone() {
+                if t.path != p && !t.path.starts_with("${p}/") { keep.push(t.clone()) }
+            }
+            s.panes[pi].tabs = keep
+            if s.panes[pi].active >= s.panes[pi].tabs.len() && s.panes[pi].tabs.len() > 0u64 { s.panes[pi].active = s.panes[pi].tabs.len() - 1u64 }
+            if s.panes[pi].tabs.len() == 0u64 { s.panes[pi].active = 0u64 }
+        }
+        let parent = amethyst.util.dirname("${trash}/${p}")
+        if parent.len() > 0u64 { let _ = amethyst.vault.mkdir(parent) }
+        let cmd = std.sys.shell_command("mv -f ${shell_quote("${s.vault}/${p}")} ${shell_quote("${trash}/${p}")}")
+        let ok = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+        if !ok { ok_all = false }
+        let keys = content_keys(s)
+        for k in keys {
+            if k == p || k.starts_with("${p}/") { let _ = s.contents.remove(k) }
+        }
+    }
     s.files = amethyst.vault.scan(s.vault)
     s.folders = amethyst.vault.scan_dirs(s.vault)
+    prune_contents(mut s)
     rebuild_index(mut s)
+    let kept_sel: Vec<str> = []
+    for p in s.explorer_selected.clone() { if s.files.contains(p.clone()) || s.folders.contains(p.clone()) { kept_sel.push(p.clone()) } }
+    s.explorer_selected = kept_sel
+    if !s.files.contains(s.explorer_focus.clone()) && !s.folders.contains(s.explorer_focus.clone()) { s.explorer_focus = "".clone() }
     s.overlay = .None
-    s.status = if ok { "Deleted ${p}" } else { "Could not delete ${p}" }
-    s.status_ok = ok
+    s.delete_paths = []
+    s.status = if ok_all { "Deleted ${list[0u64]}" } else { "Could not delete ${list[0u64]}" }
+    s.status_ok = ok_all
+}
+
+fn content_keys(s: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in s.contents.keys_view() { out.push(k.clone()) }
+    out
+}
+
+fn prune_contents(mut s: App) {
+    let keep = Map.new<str, bool>()
+    for f in s.files.clone() { keep.insert(f.clone(), true) }
+    let keys = content_keys(s)
+    for k in keys {
+        if !keep.contains(k.clone()) { let _ = s.contents.remove(k) }
+    }
+}
+
+fn explorer_visible(s: App) -> Vec<TreeRow> {
+    let all = tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode)
+    explorer_filter_rows(all, s.explorer_query.clone())
+}
+
+fn explorer_index_of(rows: Vec<TreeRow>, path: str) -> u64 {
+    for i in 0..rows.len() {
+        if rows[i].path == path { return i }
+    }
+    u64.MAX
+}
+
+fn explorer_range_select(mut s: App, rows: Vec<TreeRow>, a: str, b: str) {
+    let ia = explorer_index_of(rows.clone(), a)
+    let ib = explorer_index_of(rows.clone(), b)
+    if ia == u64.MAX || ib == u64.MAX { return }
+    let lo = if ia < ib { ia } else { ib }
+    let hi = if ia < ib { ib } else { ia }
+    let out: Vec<str> = []
+    for i in lo..(hi + 1u64) { out.push(rows[i].path.clone()) }
+    s.explorer_selected = out
+}
+
+fn explorer_apply_selection(mut s: App, rows: Vec<TreeRow>, path: str, bits: u8) {
+    let shift = (bits & 1u8) != 0u8
+    let mod = (bits & 2u8) != 0u8 || (bits & 4u8) != 0u8
+    if shift {
+        let anchor = if s.explorer_anchor.len() > 0u64 { s.explorer_anchor.clone() } else if s.explorer_focus.len() > 0u64 { s.explorer_focus.clone() } else { path.clone() }
+        s.explorer_anchor = anchor.clone()
+        explorer_range_select(mut s, rows, anchor, path.clone())
+    } else if mod {
+        if s.explorer_selected.contains(path.clone()) {
+            let kept: Vec<str> = []
+            for p in s.explorer_selected.clone() { if p != path { kept.push(p.clone()) } }
+            s.explorer_selected = kept
+        } else {
+            s.explorer_selected.push(path.clone())
+        }
+        s.explorer_anchor = path.clone()
+    } else {
+        s.explorer_selected = [path.clone()]
+        s.explorer_anchor = path.clone()
+    }
+    s.explorer_focus = path.clone()
+}
+
+fn explorer_activate_row(mut s: App, path: str) needs { std.sys.Fs } {
+    let rows = explorer_visible(s)
+    let idx = explorer_index_of(rows.clone(), path.clone())
+    if idx == u64.MAX { return }
+    let r = rows[idx].clone()
+    if r.dir {
+        let cur = s.collapsed.lookup(r.path.clone()) ?? false
+        s.collapsed.insert(r.path.clone(), !cur)
+    } else {
+        open_note(mut s, r.path.clone())
+    }
+}
+
+fn explorer_nav(mut s: App, rows: Vec<TreeRow>, cur: u64, delta: i64, mods: ui.Mods) needs { std.sys.Fs } {
+    let n = rows.len()
+    if n == 0u64 { return }
+    let next = if cur == u64.MAX {
+        if delta > 0i64 { 0u64 } else { n - 1u64 }
+    } else {
+        let cand = cur.to_i64() + delta
+        if cand < 0i64 { 0u64 } else if cand >= n.to_i64() { n - 1u64 } else { cand.to_u64() }
+    }
+    let target = rows[next].path.clone()
+    let prev = s.explorer_focus.clone()
+    s.explorer_focus = target.clone()
+    if mods.shift {
+        let anchor = if s.explorer_anchor.len() > 0u64 { s.explorer_anchor.clone() } else if prev.len() > 0u64 { prev.clone() } else { target.clone() }
+        s.explorer_anchor = anchor.clone()
+        explorer_range_select(mut s, rows.clone(), anchor, target.clone())
+    } else {
+        s.explorer_selected = [target.clone()]
+        s.explorer_anchor = target.clone()
+    }
+    if mods.cmd || mods.ctrl {
+        let r = rows[next].clone()
+        if r.dir {
+            let collapsed = s.collapsed.lookup(r.path.clone()) ?? false
+            s.collapsed.insert(r.path.clone(), !collapsed)
+        } else {
+            open_note(mut s, r.path.clone())
+        }
+    }
+}
+
+fn explorer_collapse_all(mut s: App) {
+    let col = Map.new<str, bool>()
+    for d in s.folders.clone() { col.insert(d.clone(), true) }
+    s.collapsed = col
+    s.collapse_all = true
+}
+
+fn handle_explorer_key(mut s: App, key: ui.KeyIn, mods: ui.Mods) needs { std.sys.Fs } {
+    let rows = explorer_visible(s)
+    if rows.len() == 0u64 { return }
+    let cur = explorer_index_of(rows.clone(), s.explorer_focus.clone())
+    match key {
+        .Up => { explorer_nav(mut s, rows, cur, -1i64, mods) },
+        .Down => { explorer_nav(mut s, rows, cur, 1i64, mods) },
+        .Left => {
+            if cur == u64.MAX { return }
+            let r = rows[cur].clone()
+            if r.dir && !r.collapsed {
+                s.collapsed.insert(r.path.clone(), true)
+                return
+            }
+            let parent = amethyst.util.dirname(r.path.clone())
+            if parent.len() == 0u64 {
+                explorer_collapse_all(mut s)
+                return
+            }
+            s.explorer_focus = parent.clone()
+            s.explorer_selected = [parent.clone()]
+            s.explorer_anchor = parent
+        },
+        .Right => {
+            if cur == u64.MAX { return }
+            let r = rows[cur].clone()
+            if r.dir {
+                if r.collapsed {
+                    s.collapsed.insert(r.path.clone(), false)
+                    return
+                }
+                if cur + 1u64 < rows.len() && rows[cur + 1u64].depth > r.depth {
+                    let child = rows[cur + 1u64].path.clone()
+                    s.explorer_focus = child.clone()
+                    s.explorer_selected = [child.clone()]
+                    s.explorer_anchor = child
+                }
+            } else {
+                open_note(mut s, r.path.clone())
+            }
+        },
+        .Enter => {
+            if cur == u64.MAX {
+                let p = rows[0u64].path.clone()
+                s.explorer_focus = p.clone()
+                s.explorer_selected = [p.clone()]
+                s.explorer_anchor = p
+                return
+            }
+            let r = rows[cur].clone()
+            if mods.cmd || mods.ctrl {
+                if r.dir { explorer_activate_row(mut s, r.path.clone()) } else { open_in_new_tab(mut s, r.path.clone()) }
+            } else {
+                explorer_activate_row(mut s, r.path.clone())
+            }
+        },
+        .Space => {
+            if cur != u64.MAX { explorer_activate_row(mut s, rows[cur].path.clone()) }
+        },
+        .F { n } => {
+            if n == 2u8 && cur != u64.MAX {
+                let p = rows[cur].path.clone()
+                s.rename_target = p.clone()
+                s.rename_name = amethyst.util.stem(p)
+                s.overlay = .Rename
+            }
+        },
+        .Delete => {
+            let list: Vec<str> = []
+            if s.explorer_selected.len() > 0u64 {
+                for p in s.explorer_selected.clone() { list.push(p.clone()) }
+            } else if cur != u64.MAX {
+                list.push(rows[cur].path.clone())
+            }
+            if list.len() > 0u64 {
+                s.delete_paths = list.clone()
+                s.rename_name = list[0u64].clone()
+                s.overlay = .Delete
+            }
+        },
+        .Escape => {
+            s.explorer_selected = []
+            s.explorer_anchor = "".clone()
+        },
+        _ => {}
+    }
+}
+
+fn explorer_src_movable(src: str, dest_folder: str) -> bool {
+    if src.len() == 0u64 { return false }
+    if dest_folder == src { return false }
+    if dest_folder.starts_with("${src}/") { return false }
+    if amethyst.util.dirname(src.clone()) == dest_folder { return false }
+    true
+}
+
+fn explorer_drop_ok(sources: Vec<str>, dest_folder: str) -> bool {
+    for src in sources {
+        if explorer_src_movable(src, dest_folder.clone()) { return true }
+    }
+    false
+}
+
+fn explorer_relocate(path: str, old: str, new: str) -> str {
+    if path == old { return new.clone() }
+    if path.starts_with("${old}/") { return "${new}${path[old.len()..]}" }
+    path.clone()
+}
+
+fn do_move_paths(mut s: App, paths: Vec<str>, dest_folder: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let list: Vec<str> = []
+    for p in paths.clone() {
+        let covered = false
+        for q in paths.clone() {
+            if q != p && p.starts_with("${q}/") { covered = true; break }
+        }
+        if covered { continue }
+        if !explorer_src_movable(p.clone(), dest_folder.clone()) { continue }
+        list.push(p.clone())
+    }
+    list.sort_by { a, b => std.Ord.cmp(a.len(), b.len()) }
+    let moved = 0u64
+    for src in list {
+        let is_dir = s.folders.contains(src.clone())
+        let res = amethyst.vault.move_to_folder(s.vault, src.clone(), dest_folder.clone(), is_dir)
+        if !res.0 { continue }
+        let dst = res.1.clone()
+        moved += 1u64
+        for pi in 0..s.panes.len() {
+            for ti in 0..s.panes[pi].tabs.len() {
+                let tp = s.panes[pi].tabs[ti].path.clone()
+                let np = explorer_relocate(tp.clone(), src.clone(), dst.clone())
+                if np != tp { s.panes[pi].tabs[ti].path = np }
+            }
+        }
+        let keys = content_keys(s)
+        for k in keys {
+            let np = explorer_relocate(k.clone(), src.clone(), dst.clone())
+            if np != k {
+                let c = s.contents.remove(k.clone()) ?? ""
+                s.contents.insert(np, c)
+            }
+        }
+        for f in s.files.clone() {
+            if f == src || f.starts_with("${src}/") { continue }
+            if !f.ends_with(".canvas") { continue }
+            let c = s.contents.lookup(f.clone()) ?? ""
+            let pat = "\"file\": \"${src}\""
+            let rep = "\"file\": \"${dst}\""
+            if c.contains(pat.clone()) {
+                let nc = c.replace(pat, rep)
+                let _ = amethyst.vault.write(s.vault, f.clone(), nc.clone())
+                s.contents.insert(f.clone(), nc)
+            }
+        }
+        s.explorer_focus = explorer_relocate(s.explorer_focus.clone(), src.clone(), dst.clone())
+        s.explorer_anchor = explorer_relocate(s.explorer_anchor.clone(), src.clone(), dst.clone())
+        let sel: Vec<str> = []
+        for p in s.explorer_selected.clone() { sel.push(explorer_relocate(p, src.clone(), dst.clone())) }
+        s.explorer_selected = sel
+    }
+    if moved > 0u64 {
+        s.files = amethyst.vault.scan(s.vault)
+        s.folders = amethyst.vault.scan_dirs(s.vault)
+        prune_contents(mut s)
+        for f in s.files.clone() {
+            if !s.contents.contains(f.clone()) { s.contents.insert(f.clone(), amethyst.vault.read(s.vault, f)) }
+        }
+        rebuild_index(mut s)
+        s.status = "Moved ${moved} item${if moved == 1u64 { "" } else { "s" }}"
+        s.status_ok = true
+    }
+}
+
+fn explorer_clear_drag(mut s: App) {
+    s.explorer_drag = []
+    s.explorer_drag_active = false
+    s.explorer_drop = ""
+    s.explorer_drop_valid = false
+    s.explorer_drag_rows = []
+}
+
+fn explorer_pointer_down(mut s: App, path: str, bits: u8, abs_y: f32) -> bool needs { std.sys.Fs } {
+    let rows = explorer_visible(s)
+    let idx = explorer_index_of(rows.clone(), path.clone())
+    let shift = (bits & 1u8) != 0u8
+    let mod = (bits & 2u8) != 0u8 || (bits & 4u8) != 0u8
+    if shift || mod {
+        explorer_apply_selection(mut s, rows, path.clone(), bits)
+        explorer_clear_drag(mut s)
+        return false
+    }
+    s.explorer_focus = path.clone()
+    s.explorer_selected = [path.clone()]
+    s.explorer_anchor = path.clone()
+    let paths: Vec<str> = []
+    for r in rows.clone() { paths.push(r.path.clone()) }
+    s.explorer_drag = s.explorer_selected.clone()
+    s.explorer_drag_active = false
+    s.explorer_drag_y0 = abs_y
+    s.explorer_drag_index = if idx == u64.MAX { 0u64 } else { idx }
+    s.explorer_drag_rows = paths
+    s.explorer_drop = ""
+    s.explorer_drop_valid = false
+    if idx == u64.MAX { return false }
+    let r = rows[idx].clone()
+    if r.dir {
+        let cur = s.collapsed.lookup(r.path.clone()) ?? false
+        s.collapsed.insert(r.path.clone(), !cur)
+        false
+    } else {
+        open_note(mut s, r.path.clone())
+        true
+    }
+}
+
+fn explorer_pointer_move(mut s: App, path: str, abs_x: f32, abs_y: f32) {
+    if s.explorer_drag.len() == 0u64 { return }
+    let dy = abs_y - s.explorer_drag_y0
+    if !s.explorer_drag_active {
+        if dy < 4.0 && dy > -4.0 { return }
+        s.explorer_drag_active = true
+    }
+    let rows = s.explorer_drag_rows.clone()
+    if rows.len() == 0u64 { return }
+    let delta = std.f32.round(dy / 27.0).to_i64()
+    let raw = s.explorer_drag_index.to_i64() + delta
+    let dest = if raw >= 0i64 && raw < rows.len().to_i64() {
+        let rp = rows[raw.to_u64()].clone()
+        if s.folders.contains(rp.clone()) { rp } else { amethyst.util.dirname(rp) }
+    } else { "".clone() }
+    s.explorer_drop = dest.clone()
+    s.explorer_drop_valid = explorer_drop_ok(s.explorer_drag.clone(), dest)
 }
 
 pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
@@ -926,9 +1299,30 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .DeletePath(path) => {
             if path.len() > 0u64 {
                 s.rename_name = path.clone()
+                s.delete_paths = [path.clone()]
                 s.overlay = .Delete
             }
         },
+        .ExplorerDown(path, bits, abs_y) => {
+            let opened = explorer_pointer_down(mut s, path, bits, abs_y)
+            if opened {
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
+        },
+        .ExplorerMove(path, abs_x, abs_y) => {
+            explorer_pointer_move(mut s, path, abs_x, abs_y)
+        },
+        .ExplorerUp(path) => {
+            if s.explorer_drag_active && s.explorer_drop_valid {
+                let srcs = s.explorer_drag.clone()
+                let dest = s.explorer_drop.clone()
+                do_move_paths(mut s, srcs, dest)
+            }
+            explorer_clear_drag(mut s)
+        },
+        .ExplorerCancel => { explorer_clear_drag(mut s) },
+        .ExplorerKey(key, mods) => { handle_explorer_key(mut s, key, mods) },
         .CloseOtherTabs(pi, ti) => {
             if pi < s.panes.len() && ti < s.panes[pi].tabs.len() {
                 let k = s.panes[pi].tabs.len()
@@ -1624,7 +2018,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if current_tab(s) is .Some(p) { s.rename_target = p.clone(); s.overlay = .Rename; s.rename_name = amethyst.util.stem(p.clone()) }
         },
         .DeleteOpen => {
-            if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone() }
+            if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone(); s.delete_paths = [p.clone()] }
         },
         .NewFolderOpen => {
             if s.vault.len() > 0u64 {
@@ -2338,10 +2732,33 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Tab, ui.Mods { cmd: true, shift: true }, .CycleTab(-1i64))
         v.key(ui.KeyIn.Left, ui.Mods { opt: true }, .NavBack)
         v.key(ui.KeyIn.Right, ui.Mods { opt: true }, .NavForward)
-        v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .RenameOpen)
+        let tree_keys = s.sidebar && s.ready && s.overlay == .None && s.menu.kind == .None && s.explorer_focus.len() > 0u64
+        if tree_keys {
+            v.key(ui.KeyIn.Up, ui.Mods {}, .ExplorerKey(.Up, ui.Mods {}))
+            v.key(ui.KeyIn.Up, ui.Mods { shift: true }, .ExplorerKey(.Up, ui.Mods { shift: true }))
+            v.key(ui.KeyIn.Up, ui.Mods { cmd: true }, .ExplorerKey(.Up, ui.Mods { cmd: true }))
+            v.key(ui.KeyIn.Up, ui.Mods { ctrl: true }, .ExplorerKey(.Up, ui.Mods { ctrl: true }))
+            v.key(ui.KeyIn.Down, ui.Mods {}, .ExplorerKey(.Down, ui.Mods {}))
+            v.key(ui.KeyIn.Down, ui.Mods { shift: true }, .ExplorerKey(.Down, ui.Mods { shift: true }))
+            v.key(ui.KeyIn.Down, ui.Mods { cmd: true }, .ExplorerKey(.Down, ui.Mods { cmd: true }))
+            v.key(ui.KeyIn.Down, ui.Mods { ctrl: true }, .ExplorerKey(.Down, ui.Mods { ctrl: true }))
+            v.key(ui.KeyIn.Left, ui.Mods {}, .ExplorerKey(.Left, ui.Mods {}))
+            v.key(ui.KeyIn.Right, ui.Mods {}, .ExplorerKey(.Right, ui.Mods {}))
+            v.key(ui.KeyIn.Enter, ui.Mods {}, .ExplorerKey(.Enter, ui.Mods {}))
+            v.key(ui.KeyIn.Enter, ui.Mods { cmd: true }, .ExplorerKey(.Enter, ui.Mods { cmd: true }))
+            v.key(ui.KeyIn.Enter, ui.Mods { ctrl: true }, .ExplorerKey(.Enter, ui.Mods { ctrl: true }))
+            v.key(ui.KeyIn.Space, ui.Mods {}, .ExplorerKey(.Space, ui.Mods {}))
+            v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .ExplorerKey(.F { n: 2u8 }, ui.Mods {}))
+            v.key(ui.KeyIn.Delete, ui.Mods {}, .ExplorerKey(.Delete, ui.Mods {}))
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .ExplorerKey(.Escape, ui.Mods {}))
+        } else {
+            v.key(ui.KeyIn.F { n: 2u8 }, ui.Mods {}, .RenameOpen)
+        }
         v.key(ui.KeyIn.F { n: 1u8 }, ui.Mods {}, .OpenHelp)
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, .OpenSettings)
-        v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
+        if !tree_keys {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseOverlay)
+        }
         if s.menu.kind != .None {
             v.key(ui.KeyIn.Down, ui.Mods {}, .MenuMove(1i64))
             v.key(ui.KeyIn.Up, ui.Mods {}, .MenuMove(-1i64))
