@@ -316,6 +316,9 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
         s.overlay = .Property
         s.prop_key = ""
         s.prop_value = ""
+        s.prop_type = "text"
+        s.prop_original = ""
+        s.prop_error = ""
     } else if cname == "Open settings" {
         s.overlay = .Settings
         s.settings_query = ""
@@ -1582,6 +1585,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .CloseOverlay => {
             s.overlay = .None
+            s.prop_error = ""
             s.lightbox_path = ""
             s.lightbox_title = ""
             s.query = ""
@@ -1633,40 +1637,137 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .EditProp(key) => {
             s.overlay = .Property
             s.prop_key = key.clone()
+            s.prop_original = key.clone()
+            s.prop_type = amethyst.prop_type_of(s, key.clone())
+            s.prop_error = ""
             s.prop_value = ""
             if active_tab_index(s) is .Some(i) {
-                s.prop_value = amethyst.frontmatter.get(s.panes[active_pane(s)].tabs[i].text.clone(), key.clone()) ?? ""
-            }
-        },
-        .SetPropKey(x) => { s.prop_key = x.clone() },
-        .SetPropValue(x) => { s.prop_value = x.clone() },
-        .SaveProp => {
-            if s.prop_key.trim().len() > 0u64 {
-                if active_tab_index(s) is .Some(i) {
-                    let next = amethyst.frontmatter.set(s.panes[active_pane(s)].tabs[i].text.clone(), s.prop_key.clone(), s.prop_value.clone())
-                    s.panes[active_pane(s)].tabs[i].text = next
-                    s.panes[active_pane(s)].tabs[i].dirty = true
-                    let p = s.panes[active_pane(s)].tabs[i].path.clone()
-                    s.contents.insert(p, s.panes[active_pane(s)].tabs[i].text.clone())
-                    s.index_dirty = true
+                let text = s.panes[active_pane(s)].tabs[i].text.clone()
+                if amethyst.frontmatter.get(text, key.clone()) is .Some(v) {
+                    s.prop_value = v.clone()
+                }
+                if s.prop_type == "checkbox" {
+                    s.prop_value = amethyst.frontmatter.bool_text(amethyst.frontmatter.bool_value(s.prop_value.clone()))
                 }
             }
-            s.overlay = .None
-            save_ui_state(s)
+        },
+        .SetPropKey(x) => {
+            s.prop_key = x.clone()
+            s.prop_error = ""
+        },
+        .SetPropValue(x) => {
+            s.prop_value = x.clone()
+            s.prop_error = ""
+        },
+        .SetPropType(t) => {
+            s.prop_type = t.clone()
+            s.prop_error = ""
+            if t == "checkbox" && !amethyst.frontmatter.is_bool(s.prop_value.clone()) {
+                s.prop_value = "false".clone()
+            }
+        },
+        .SaveProp => {
+            let key = s.prop_key.trim()
+            let ty = s.prop_type.clone()
+            let ok = true
+            let err = ""
+            if !amethyst.frontmatter.valid_key(key.clone()) {
+                ok = false
+                err = "Keys cannot be empty or contain spaces or special characters.".clone()
+            }
+            if ok && active_tab_index(s) is .Some(i) {
+                let text = s.panes[active_pane(s)].tabs[i].text.clone()
+                if amethyst.frontmatter.get(text, key.clone()) is .Some(_) && !amethyst.util.eq_ci(key.clone(), s.prop_original.clone()) {
+                    ok = false
+                    err = "A property with this key already exists.".clone()
+                }
+            }
+            let val = s.prop_value.clone()
+            if ok && ty == "number" {
+                if !amethyst.frontmatter.valid_number(val.clone()) {
+                    ok = false
+                    err = "Enter a valid number.".clone()
+                }
+            } else if ok && ty == "checkbox" {
+                val = amethyst.frontmatter.bool_text(amethyst.frontmatter.bool_value(val.clone()))
+            } else if ok && ty == "list" {
+                val = amethyst.frontmatter.encode_list(amethyst.frontmatter.list_items(val.clone()))
+            }
+            if !ok {
+                s.prop_error = err.clone()
+            } else {
+                s.prop_error = ""
+                if active_tab_index(s) is .Some(i) {
+                    let pi = active_pane(s)
+                    let prev = s.panes[pi].tabs[i].text.clone()
+                    let next = prev.clone()
+                    if s.prop_original.len() > 0u64 && !amethyst.util.eq_ci(s.prop_original.clone(), key.clone()) {
+                        next = amethyst.frontmatter.rename_key(next, s.prop_original.clone(), key.clone())
+                    }
+                    next = amethyst.frontmatter.set(next, key.clone(), val.clone())
+                    let cursor = s.panes[pi].tabs[i].cursor
+                    commit_text(mut s, pi, i, prev, next, cursor, false)
+                }
+                if s.prop_original.len() > 0u64 && !amethyst.util.eq_ci(s.prop_original.clone(), key.clone()) {
+                    let _ = s.prop_types.remove(amethyst.util.lower(s.prop_original.clone()))
+                }
+                amethyst.set_prop_type(mut s, key.clone(), ty.clone())
+                s.overlay = .None
+                save_ui_state(s)
+            }
         },
         .RemoveProp => {
-            if s.prop_key.trim().len() > 0u64 {
+            let key = if s.prop_original.len() > 0u64 { s.prop_original.clone() } else { s.prop_key.clone() }
+            if key.trim().len() > 0u64 {
                 if active_tab_index(s) is .Some(i) {
-                    let next = amethyst.frontmatter.remove(s.panes[active_pane(s)].tabs[i].text.clone(), s.prop_key.clone())
-                    s.panes[active_pane(s)].tabs[i].text = next
-                    s.panes[active_pane(s)].tabs[i].dirty = true
-                    let p = s.panes[active_pane(s)].tabs[i].path.clone()
-                    s.contents.insert(p, s.panes[active_pane(s)].tabs[i].text.clone())
-                    s.index_dirty = true
+                    let pi = active_pane(s)
+                    let prev = s.panes[pi].tabs[i].text.clone()
+                    let next = amethyst.frontmatter.remove(prev.clone(), key.clone())
+                    let cursor = s.panes[pi].tabs[i].cursor
+                    commit_text(mut s, pi, i, prev, next, cursor, false)
                 }
+                let _ = s.prop_types.remove(amethyst.util.lower(key.clone()))
             }
             s.overlay = .None
+            s.prop_error = ""
             save_ui_state(s)
+        },
+        .ToggleProp(key) => {
+            if active_tab_index(s) is .Some(i) {
+                let pi = active_pane(s)
+                let prev = s.panes[pi].tabs[i].text.clone()
+                let cur = amethyst.frontmatter.get(prev.clone(), key.clone()) ?? "false"
+                let val = amethyst.frontmatter.bool_text(!amethyst.frontmatter.bool_value(cur))
+                let next = amethyst.frontmatter.set(prev.clone(), key.clone(), val)
+                let cursor = s.panes[pi].tabs[i].cursor
+                commit_text(mut s, pi, i, prev, next, cursor, false)
+            }
+        },
+        .RemovePropKey(key) => {
+            if key.trim().len() > 0u64 {
+                if active_tab_index(s) is .Some(i) {
+                    let pi = active_pane(s)
+                    let prev = s.panes[pi].tabs[i].text.clone()
+                    let next = amethyst.frontmatter.remove(prev.clone(), key.clone())
+                    let cursor = s.panes[pi].tabs[i].cursor
+                    commit_text(mut s, pi, i, prev, next, cursor, false)
+                }
+                let _ = s.prop_types.remove(amethyst.util.lower(key.clone()))
+            }
+        },
+        .SetPropTypeFor(key, ty) => {
+            amethyst.set_prop_type(mut s, key.clone(), ty.clone())
+            if ty == "checkbox" && active_tab_index(s) is .Some(i) {
+                let pi = active_pane(s)
+                let prev = s.panes[pi].tabs[i].text.clone()
+                if amethyst.frontmatter.get(prev.clone(), key.clone()) is .Some(v) {
+                    if !amethyst.frontmatter.is_bool(v.clone()) {
+                        let next = amethyst.frontmatter.set(prev.clone(), key.clone(), "false".clone())
+                        let cursor = s.panes[pi].tabs[i].cursor
+                        commit_text(mut s, pi, i, prev, next, cursor, false)
+                    }
+                }
+            }
         },
         .PlayAudio(rel) => {
             let abs = resolve_attachment(s, rel.clone())

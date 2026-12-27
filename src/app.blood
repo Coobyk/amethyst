@@ -52,8 +52,12 @@ pub enum Msg {
     EditProp(str)
     SetPropKey(str)
     SetPropValue(str)
+    SetPropType(str)
     SaveProp
     RemoveProp
+    ToggleProp(str)
+    RemovePropKey(str)
+    SetPropTypeFor(str, str)
     OpenAttachment(str)
     OpenLightbox(str)
     PlayAudio(str)
@@ -266,6 +270,10 @@ pub struct App {
     pub recent: Vec<str>
     pub prop_key: str
     pub prop_value: str
+    pub prop_type: str
+    pub prop_original: str
+    pub prop_error: str
+    pub prop_types: Map<str, str>
     pub bookmarks: Vec<str>
     pub workspaces: Vec<amethyst.features.Workspace>
     pub workspace_name: str
@@ -435,6 +443,10 @@ pub fn fresh_app() -> App {
         recent: []
         prop_key: ""
         prop_value: ""
+        prop_type: "text"
+        prop_original: ""
+        prop_error: ""
+        prop_types: Map.new()
         bookmarks: []
         workspaces: []
         workspace_name: ""
@@ -899,6 +911,22 @@ pub fn close_pane(mut s: App, pi: u64) needs { std.sys.Fs, std.sys.Process } {
     s.panes = np
     if s.active_pane > pi { s.active_pane -= 1u64 }
     if s.active_pane >= s.panes.len() { s.active_pane = s.panes.len() - 1u64 }
+}
+
+pub fn prop_type_of(s: App, key: str) -> str {
+    let k = amethyst.util.lower(key.clone())
+    if s.prop_types.contains(k.clone()) {
+        let t = s.prop_types.lookup(k) ?? ""
+        if t.len() > 0u64 { return t }
+    }
+    if amethyst.util.eq_ci(key.clone(), "tags") || amethyst.util.eq_ci(key.clone(), "aliases") || amethyst.util.eq_ci(key.clone(), "cssclasses") {
+        return "list".clone()
+    }
+    "text".clone()
+}
+
+pub fn set_prop_type(mut s: App, key: str, ty: str) {
+    s.prop_types.insert(amethyst.util.lower(key.clone()), ty.clone())
 }
 
 pub fn cycle_mode(mut s: App) needs { std.sys.Env, std.sys.Fs } {

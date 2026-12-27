@@ -1,7 +1,7 @@
 namespace amethyst.menu
 
 /// Which surface opened the context menu.
-@derive(Copy, Eq) pub enum MenuKind { None, File, Tab, TabList, Canvas, CanvasCard }
+@derive(Copy, Eq) pub enum MenuKind { None, File, Tab, TabList, Canvas, CanvasCard, Property }
 
 /// Anchor position (window points) plus the item the context menu targets.
 pub struct MenuTarget {
@@ -39,6 +39,10 @@ pub fn for_canvas(x: f32, y: f32, wx: f64, wy: f64) -> MenuTarget {
 
 pub fn for_card(id: str, x: f32, y: f32, wx: f64, wy: f64) -> MenuTarget {
     MenuTarget { kind: .CanvasCard, path: id.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: wx, wy: wy, tabs: [], active: 0u64 }
+}
+
+pub fn for_property(key: str, x: f32, y: f32) -> MenuTarget {
+    MenuTarget { kind: .Property, path: key.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: 0.0, wy: 0.0, tabs: [], active: 0u64 }
 }
 
 pub struct MenuItem {
@@ -93,6 +97,16 @@ pub fn items(t: MenuTarget) -> Vec<MenuItem> {
     } else if t.kind is .CanvasCard {
         out.push(item("Edit card", "", amethyst.Msg.CanvasEditSel))
         out.push(danger_item("Delete card", amethyst.Msg.CanvasDeleteSel))
+    } else if t.kind is .Property {
+        if t.path.len() > 0u64 {
+            let k = t.path.clone()
+            out.push(item("Edit property", "", amethyst.Msg.EditProp(k.clone())))
+            out.push(item("Type: Text", "", amethyst.Msg.SetPropTypeFor(k.clone(), "text".clone())))
+            out.push(item("Type: Number", "", amethyst.Msg.SetPropTypeFor(k.clone(), "number".clone())))
+            out.push(item("Type: Checkbox", "", amethyst.Msg.SetPropTypeFor(k.clone(), "checkbox".clone())))
+            out.push(item("Type: List", "", amethyst.Msg.SetPropTypeFor(k.clone(), "list".clone())))
+            out.push(danger_item("Remove property", amethyst.Msg.RemovePropKey(k.clone())))
+        }
     }
     out
 }

@@ -106,3 +106,83 @@ pub fn keys_include(props: Vec<Prop>, key: str) -> bool {
     for p in props { if amethyst.util.eq_ci(p.key, key) { return true } }
     false
 }
+
+pub fn valid_key(key: str) -> bool {
+    let t = key.trim()
+    let b: [u8] = t
+    if b.len == 0u64 { return false }
+    for i in 0..b.len {
+        let c = b[i]
+        let ok = (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8 || c == 45u8
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn valid_number(value: str) -> bool {
+    let t = value.trim()
+    let b: [u8] = t
+    if b.len == 0u64 { return false }
+    let i = 0u64
+    if b[0] == 45u8 || b[0] == 43u8 { i = 1u64 }
+    if i >= b.len { return false }
+    let digits = 0u64
+    let dots = 0u64
+    while i < b.len {
+        let c = b[i]
+        if c >= 48u8 && c <= 57u8 { digits += 1u64 }
+        else if c == 46u8 {
+            dots += 1u64
+            if dots > 1u64 { return false }
+        } else {
+            return false
+        }
+        i += 1u64
+    }
+    digits > 0u64
+}
+
+pub fn is_bool(value: str) -> bool {
+    let v = value.trim()
+    amethyst.util.eq_ci(v.clone(), "true") || amethyst.util.eq_ci(v.clone(), "false")
+}
+
+pub fn bool_value(value: str) -> bool {
+    amethyst.util.eq_ci(value.trim(), "true")
+}
+
+pub fn bool_text(value: bool) -> str {
+    if value { "true".clone() } else { "false".clone() }
+}
+
+pub fn list_items(value: str) -> Vec<str> {
+    let v = value.trim()
+    let clean = if v.starts_with("[") && v.ends_with("]") { v[1..v.len() - 1u64].clone() } else { v.clone() }
+    let out: Vec<str> = []
+    for part in clean.split(",") {
+        let t = part.trim()
+        if t.len() > 0u64 { out.push(t.clone()) }
+    }
+    out
+}
+
+pub fn encode_list(items: Vec<str>) -> str {
+    let out = ""
+    for it in items {
+        let t = it.trim()
+        if t.len() == 0u64 { continue }
+        if out.len() > 0u64 { out.push(", ") }
+        out.push(t)
+    }
+    out
+}
+
+pub fn rename_key(text: str, old_key: str, new_key: str) -> str {
+    let (props, body) = split(text)
+    let k = new_key.trim()
+    if k.len() == 0u64 { return text.clone() }
+    for p in mut props {
+        if amethyst.util.eq_ci(p.key, old_key) { p.key = k.clone() }
+    }
+    join_body(props, body)
+}
