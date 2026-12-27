@@ -469,7 +469,7 @@ fn editor_event(e: ui.InputEvent, lines: Vec<amethyst.editor.LineSpan>, text: st
                 .Backspace => .Send(.EditorKey(key)),
                 .Delete => .Send(.EditorKey(key)),
                 .Enter => .Send(.EditorKey(key)),
-                .Tab => .Send(.EditorKey(key)),
+                .Tab => if e.mods.shift { .Send(.EditorOutdent) } else { .Send(.EditorKey(key)) },
                 .Left => .Send(.EditorKey(key)),
                 .Right => .Send(.EditorKey(key)),
                 .Up => .Send(.EditorKey(key)),
@@ -699,6 +699,7 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                                         let mink = if kind == 2u64 { p.accent } else { p.muted }
                                         v.row("mk", ui.Box { gap: 6.0, h: .Hug, align: .Center }, |mut v| {
                                             v.text("m", mark, v.style(ui.Style { color: .Some(mink), font }))
+                                            if kind == 2u64 || kind == 3u64 { v.on_click(.EditorToggleTaskAt(span.start)) }
                                             if kind == 4u64 {
                                                 render_inline(mut v, p, body.clone(), 100000u64, 16.0, true)
                                             } else {

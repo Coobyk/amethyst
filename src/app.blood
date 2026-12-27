@@ -88,6 +88,10 @@ pub enum Msg {
     EditorText(str)
     PreviewText(str)
     EditorKey(ui.KeyIn)
+    EditorOutdent
+    EditorDuplicateLine
+    EditorMoveLine(i64)
+    EditorToggleTaskAt(u64)
     EditorClick(u64)
     EditorDrag(u64)
     EditorDragEnd

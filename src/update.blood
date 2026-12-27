@@ -773,16 +773,9 @@ fn toggle_task(text: str, target: str) -> str {
     let first = true
     for line in text.lines() {
         let t = line.trim()
-        let open = "- [ ] ${target}"
-        let done = "- [x] ${target}"
-        let res = line.clone()
-        if t == open {
-            let indent_len = line.len() - t.len()
-            res = "${line[..indent_len]}- [x] ${target}"
-        } else if t == done {
-            let indent_len = line.len() - t.len()
-            res = "${line[..indent_len]}- [ ] ${target}"
-        }
+        let res = if t == "- [ ] ${target}" || t == "- [x] ${target}" || t == "- [X] ${target}" {
+            amethyst.editor.toggle_task_line(line.clone())
+        } else { line.clone() }
         if !first { out.push("\n") }
         out.push(res)
         first = false
@@ -1907,10 +1900,16 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 let b = if s.sel_anchor < cur { cur } else { s.sel_anchor }
                 let at = prev.floor_char_boundary(a)
                 let bt = prev.floor_char_boundary(b)
-                let next = "${prev[..at]}${t}${prev[bt..]}"
-                let nc = at + t.len()
-                commit_text(mut s, pi, ti, prev, next, nc, true)
-                s.sel_anchor = nc
+                if a == b && t.len() == 1u64 {
+                    let r = amethyst.editor.autopair(prev.clone(), at, t.clone())
+                    commit_text(mut s, pi, ti, prev.clone(), r.text, r.cursor, true)
+                    s.sel_anchor = r.cursor
+                } else {
+                    let next = "${prev[..at]}${t}${prev[bt..]}"
+                    let nc = at + t.len()
+                    commit_text(mut s, pi, ti, prev, next, nc, true)
+                    s.sel_anchor = nc
+                }
             }
         },
         .EditorKey(k) => {
@@ -1933,8 +1932,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                 let r = match k {
                     .Backspace => amethyst.editor.backspace(text.clone(), cur),
                     .Delete => amethyst.editor.delete(text.clone(), cur),
-                    .Enter => amethyst.editor.insert(text.clone(), cur, "\n"),
-                    .Tab => amethyst.editor.insert(text.clone(), cur, "  "),
+                    .Enter => amethyst.editor.enter(text.clone(), cur),
+                    .Tab => amethyst.editor.indent_line(text.clone(), cur, false),
                     .Left => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.left(text.clone(), cur) },
                     .Right => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.right(text.clone(), cur) },
                     .Up => amethyst.editor.EditResult { text: text.clone(), cursor: amethyst.editor.up(text.clone(), cur) },
@@ -1949,6 +1948,58 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     s.panes[pi].tabs[ti].cursor = r.cursor
                 }
                 s.sel_anchor = s.panes[pi].tabs[ti].cursor
+            }
+        },
+        .EditorOutdent => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                let cur = s.panes[pi].tabs[ti].cursor
+                let r = amethyst.editor.indent_line(text.clone(), cur, true)
+                if r.text != text {
+                    commit_text(mut s, pi, ti, text, r.text, r.cursor, true)
+                } else {
+                    s.panes[pi].tabs[ti].cursor = r.cursor
+                }
+                s.sel_anchor = s.panes[pi].tabs[ti].cursor
+            }
+        },
+        .EditorDuplicateLine => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                let cur = s.panes[pi].tabs[ti].cursor
+                let r = amethyst.editor.duplicate_line(text.clone(), cur)
+                commit_text(mut s, pi, ti, text, r.text, r.cursor, true)
+                s.sel_anchor = r.cursor
+            }
+        },
+        .EditorMoveLine(delta) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                let cur = s.panes[pi].tabs[ti].cursor
+                let r = amethyst.editor.move_line(text.clone(), cur, delta)
+                if r.text != text {
+                    commit_text(mut s, pi, ti, text, r.text, r.cursor, true)
+                } else {
+                    s.panes[pi].tabs[ti].cursor = r.cursor
+                }
+                s.sel_anchor = s.panes[pi].tabs[ti].cursor
+            }
+        },
+        .EditorToggleTaskAt(off) => {
+            if active_tab_index(s) is .Some(ti) {
+                let pi = active_pane(s)
+                let text = s.panes[pi].tabs[ti].text.clone()
+                let ls = amethyst.editor.line_start(text.clone(), off)
+                let le = amethyst.editor.line_end(text.clone(), off)
+                let line = text[ls..le].clone()
+                let next_line = amethyst.editor.toggle_task_line(line.clone())
+                if next_line != line {
+                    let nt = "${text[..ls]}${next_line}${text[le..]}"
+                    commit_text(mut s, pi, ti, text, nt, s.panes[pi].tabs[ti].cursor, false)
+                }
             }
         },
         .EditorClick(off) => {
@@ -2822,6 +2873,9 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, .Save)
         v.key(ui.KeyIn.Char { ch: 101u32 }, ui.Mods { cmd: true }, .CycleMode)
         v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, .ToggleBold)
+        v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true }, .EditorDuplicateLine)
+        v.key(ui.KeyIn.Up, ui.Mods { opt: true }, .EditorMoveLine(-1i64))
+        v.key(ui.KeyIn.Down, ui.Mods { opt: true }, .EditorMoveLine(1i64))
         v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, .SetView(.Graph))
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true }, .Undo)
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, .Redo)

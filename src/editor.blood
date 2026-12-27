@@ -11,6 +11,15 @@ pub struct LineSpan {
     pub end: u64
 }
 
+pub struct ListInfo {
+    pub kind: u64
+    pub indent_end: u64
+    pub marker_start: u64
+    pub content_start: u64
+    pub number: u64
+    pub checked: bool
+}
+
 pub fn insert(text: str, cursor: u64, ins: str) -> EditResult {
     let at = text.floor_char_boundary(cursor)
     let out = "${text[..at]}${ins}${text[at..]}"
@@ -55,6 +64,182 @@ pub fn line_end(text: str, cursor: u64) -> u64 {
     let i = cursor
     while i < text.len() && text.byte(i) != 10u8 { i += 1u64 }
     i
+}
+
+fn is_space_byte(b: u8) -> bool { b == 32u8 || b == 9u8 }
+fn is_digit_byte(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+
+/// Parses a list marker at the start of a line (after indentation).
+/// `kind`: 0 = none, 1 = bullet, 2 = ordered, 3 = task.
+pub fn list_info(line: str) -> ListInfo {
+    let none = ListInfo { kind: 0u64, indent_end: 0u64, marker_start: 0u64, content_start: 0u64, number: 0u64, checked: false }
+    let n = line.len()
+    let i = 0u64
+    while i < n && is_space_byte(line.byte(i)) { i += 1u64 }
+    if i >= n { return none }
+    let b = line.byte(i)
+    if b == 45u8 || b == 42u8 || b == 43u8 {
+        if i + 2u64 <= n && line.byte(i + 1u64) == 32u8 {
+            let cs = i + 2u64
+            let rest_n = n - cs
+            if rest_n >= 4u64 && line.byte(cs) == 91u8 && line.byte(cs + 2u64) == 93u8 && line.byte(cs + 3u64) == 32u8 {
+                let c = line.byte(cs + 1u64)
+                if c == 32u8 {
+                    return ListInfo { kind: 3u64, indent_end: i, marker_start: i, content_start: cs + 4u64, number: 0u64, checked: false }
+                } else if c == 120u8 || c == 88u8 {
+                    return ListInfo { kind: 3u64, indent_end: i, marker_start: i, content_start: cs + 4u64, number: 0u64, checked: true }
+                }
+            }
+            return ListInfo { kind: 1u64, indent_end: i, marker_start: i, content_start: cs, number: 0u64, checked: false }
+        }
+        return none
+    }
+    if is_digit_byte(b) {
+        let d = i
+        let num = 0u64
+        while d < n && is_digit_byte(line.byte(d)) {
+            num = num * 10u64 + (line.byte(d) - 48u8).to_u64()
+            d += 1u64
+        }
+        if d + 1u64 < n && (line.byte(d) == 46u8 || line.byte(d) == 41u8) && line.byte(d + 1u64) == 32u8 {
+            return ListInfo { kind: 2u64, indent_end: i, marker_start: i, content_start: d + 2u64, number: num, checked: false }
+        }
+    }
+    none
+}
+
+fn next_list_marker(info: ListInfo, line: str) -> str {
+    if info.kind == 3u64 {
+        let bullet = line[info.marker_start..info.marker_start + 2u64].clone()
+        let cb = if info.checked { "[x] " } else { "[ ] " }
+        return "${bullet}${cb}"
+    }
+    if info.kind == 2u64 {
+        let delim = line[info.content_start - 2u64..info.content_start - 1u64].clone()
+        return "${info.number + 1u64}${delim} "
+    }
+    line[info.marker_start..info.content_start].clone()
+}
+
+/// Enter handling with Obsidian-style list continuation. On an empty list
+/// item the marker is removed; otherwise the current item is continued with
+/// the same indentation, marker and (for ordered lists) the next number.
+pub fn enter(text: str, cursor: u64) -> EditResult {
+    let ls = line_start(text.clone(), cursor)
+    let le = line_end(text.clone(), cursor)
+    let line = text[ls..le].clone()
+    let info = list_info(line.clone())
+    if info.kind == 0u64 {
+        return insert(text, cursor, "\n")
+    }
+    let content = line[info.content_start..].clone()
+    if content.trim().len() == 0u64 && cursor >= ls + info.content_start {
+        let indent = line[..info.indent_end].clone()
+        let nt = "${text[..ls]}${indent}${text[le..]}"
+        return EditResult { text: nt, cursor: ls + indent.len() }
+    }
+    let indent = line[..info.indent_end].clone()
+    let marker = next_list_marker(info, line.clone())
+    insert(text, cursor, "\n${indent}${marker}")
+}
+
+/// Tab/Shift+Tab for list lines: indent/outdent the current line by two
+/// spaces (a tab is accepted as one level when outdenting).
+pub fn indent_line(text: str, cursor: u64, outdent: bool) -> EditResult {
+    let ls = line_start(text.clone(), cursor)
+    let le = line_end(text.clone(), cursor)
+    let line = text[ls..le].clone()
+    let info = list_info(line.clone())
+    if !outdent {
+        if info.kind != 0u64 {
+            let nt = "${text[..ls]}  ${text[ls..]}"
+            return EditResult { text: nt, cursor: cursor + 2u64 }
+        }
+        return insert(text, cursor, "  ")
+    }
+    let rm = 0u64
+    if ls < le && text.byte(ls) == 9u8 {
+        rm = 1u64
+    } else {
+        while rm < 2u64 && ls + rm < le && text.byte(ls + rm) == 32u8 { rm += 1u64 }
+    }
+    if rm == 0u64 {
+        return EditResult { text: text.clone(), cursor }
+    }
+    let nt = "${text[..ls]}${text[ls + rm..]}"
+    let nc = if cursor >= ls + rm { cursor - rm } else { ls }
+    EditResult { text: nt, cursor: nc }
+}
+
+fn pair_at(text: str, at: u64, open: str, close: str) -> EditResult {
+    EditResult { text: "${text[..at]}${open}${close}${text[at..]}", cursor: at + open.len() }
+}
+
+/// Auto-pairing for brackets and quotes. Typing an opening character inserts
+/// its closer with the caret between them; typing a closing character directly
+/// before the same character skips over it.
+pub fn autopair(text: str, cursor: u64, ch: str) -> EditResult {
+    if ch.len() != 1u64 { return insert(text, cursor, ch) }
+    let at = text.floor_char_boundary(cursor)
+    let b = ch.byte(0u64)
+    if b == 40u8 { return pair_at(text.clone(), at, "(", ")") }
+    if b == 91u8 { return pair_at(text.clone(), at, "[", "]") }
+    if b == 123u8 { return pair_at(text.clone(), at, "{", "}") }
+    if b == 34u8 || b == 39u8 || b == 96u8 {
+        if at < text.len() && text.byte(at) == b { return EditResult { text: text.clone(), cursor: at + 1u64 } }
+        let s = ch.clone()
+        return pair_at(text, at, s.clone(), s)
+    }
+    if b == 41u8 || b == 93u8 || b == 125u8 {
+        if at < text.len() && text.byte(at) == b { return EditResult { text: text.clone(), cursor: at + 1u64 } }
+    }
+    insert(text, at, ch)
+}
+
+/// Duplicate the line containing the caret; the caret follows the duplicate.
+pub fn duplicate_line(text: str, cursor: u64) -> EditResult {
+    let ls = line_start(text.clone(), cursor)
+    let le = line_end(text.clone(), cursor)
+    let line = text[ls..le].clone()
+    let nt = "${text[..le]}\n${line}${text[le..]}"
+    EditResult { text: nt, cursor: cursor + line.len() + 1u64 }
+}
+
+/// Move the current line up (`delta < 0`) or down (`delta > 0`); the caret
+/// stays on the moved line at the same column.
+pub fn move_line(text: str, cursor: u64, delta: i64) -> EditResult {
+    let ls = line_start(text.clone(), cursor)
+    let le = line_end(text.clone(), cursor)
+    let col = cursor - ls
+    if delta < 0i64 {
+        if ls == 0u64 { return EditResult { text: text.clone(), cursor } }
+        let prev_end = ls - 1u64
+        let prev_start = line_start(text.clone(), prev_end)
+        let cur_line = text[ls..le].clone()
+        let prev_line = text[prev_start..prev_end].clone()
+        let nt = "${text[..prev_start]}${cur_line}\n${prev_line}${text[le..]}"
+        return EditResult { text: nt, cursor: prev_start + col }
+    }
+    if delta > 0i64 {
+        if le >= text.len() { return EditResult { text: text.clone(), cursor } }
+        let next_start = le + 1u64
+        let next_end = line_end(text.clone(), next_start)
+        let cur_line = text[ls..le].clone()
+        let next_line = text[next_start..next_end].clone()
+        let nt = "${text[..ls]}${next_line}\n${cur_line}${text[next_end..]}"
+        return EditResult { text: nt, cursor: ls + next_line.len() + 1u64 + col }
+    }
+    EditResult { text: text.clone(), cursor }
+}
+
+/// Flip the checkbox state of a single task line.
+pub fn toggle_task_line(line: str) -> str {
+    let info = list_info(line.clone())
+    if info.kind != 3u64 { return line.clone() }
+    let p = info.marker_start + 3u64
+    if p >= line.len() { return line.clone() }
+    let c = if line.byte(p) == 32u8 { "x" } else { " " }
+    "${line[..p]}${c}${line[p + 1u64..]}"
 }
 
 pub fn up(text: str, cursor: u64) -> u64 {

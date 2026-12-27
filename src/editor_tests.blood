@@ -97,3 +97,117 @@ test "editor heading folds hide until next same or higher heading" {
     assert amethyst.editor.has_offset([0u64, 10u64], 10u64)
     assert !amethyst.editor.has_offset([0u64, 10u64], 18u64)
 }
+
+test "editor list continuation bullets" {
+    let r = amethyst.editor.enter("- item", 6u64)
+    assert r.text == "- item\n- " && r.cursor == 9u64
+    let r2 = amethyst.editor.enter("  * item", 8u64)
+    assert r2.text == "  * item\n  * " && r2.cursor == 13u64
+    let r3 = amethyst.editor.enter("+ item", 6u64)
+    assert r3.text == "+ item\n+ " && r3.cursor == 9u64
+    let plain = amethyst.editor.enter("plain", 5u64)
+    assert plain.text == "plain\n" && plain.cursor == 6u64
+}
+
+test "editor list continuation ordered increments" {
+    let r = amethyst.editor.enter("1. one", 6u64)
+    assert r.text == "1. one\n2. " && r.cursor == 10u64
+    let r2 = amethyst.editor.enter("9) nine", 7u64)
+    assert r2.text == "9) nine\n10) " && r2.cursor == 12u64
+}
+
+test "editor list continuation tasks" {
+    let r = amethyst.editor.enter("  - [ ] task", 12u64)
+    assert r.text == "  - [ ] task\n  - [ ] " && r.cursor == 21u64
+    let done = amethyst.editor.enter("- [x] done", 10u64)
+    assert done.text == "- [x] done\n- [x] " && done.cursor == 17u64
+    let star = amethyst.editor.enter("* [ ] task", 10u64)
+    assert star.text == "* [ ] task\n* [ ] " && star.cursor == 17u64
+}
+
+test "editor list continuation removes empty item marker" {
+    let r = amethyst.editor.enter("- ", 2u64)
+    assert r.text == "" && r.cursor == 0u64
+    let r2 = amethyst.editor.enter("  - ", 4u64)
+    assert r2.text == "  " && r2.cursor == 2u64
+    let r3 = amethyst.editor.enter("  - [ ] ", 8u64)
+    assert r3.text == "  " && r3.cursor == 2u64
+    let mid = amethyst.editor.enter("- one\n- two", 11u64)
+    assert mid.text == "- one\n- two\n- " && mid.cursor == 14u64
+}
+
+test "editor list tab indent and shift tab outdent" {
+    let a = amethyst.editor.indent_line("- item", 6u64, false)
+    assert a.text == "  - item" && a.cursor == 8u64
+    let b = amethyst.editor.indent_line("    - item", 10u64, true)
+    assert b.text == "  - item" && b.cursor == 8u64
+    let c = amethyst.editor.indent_line("\t- item", 7u64, true)
+    assert c.text == "- item" && c.cursor == 6u64
+    let d = amethyst.editor.indent_line("1. item", 7u64, false)
+    assert d.text == "  1. item" && d.cursor == 9u64
+    let e = amethyst.editor.indent_line("1. item", 0u64, true)
+    assert e.text == "1. item" && e.cursor == 0u64
+    let f = amethyst.editor.indent_line("plain", 1u64, false)
+    assert f.text == "p  lain" && f.cursor == 3u64
+}
+
+test "editor autopair inserts pair and cursor between" {
+    let a = amethyst.editor.autopair("", 0u64, "(")
+    assert a.text == "()" && a.cursor == 1u64
+    let b = amethyst.editor.autopair("a", 1u64, "[")
+    assert b.text == "a[]" && b.cursor == 2u64
+    let c = amethyst.editor.autopair("x", 1u64, "{")
+    assert c.text == "x{}" && c.cursor == 2u64
+    let d = amethyst.editor.autopair("", 0u64, "\"")
+    assert d.text == "\"\"" && d.cursor == 1u64
+    let e = amethyst.editor.autopair("", 0u64, "'")
+    assert e.text == "''" && e.cursor == 1u64
+    let f = amethyst.editor.autopair("x", 1u64, "`")
+    assert f.text == "x``" && f.cursor == 2u64
+}
+
+test "editor autopair skips closing char" {
+    let a = amethyst.editor.autopair("()", 1u64, ")")
+    assert a.text == "()" && a.cursor == 2u64
+    let b = amethyst.editor.autopair("[]", 1u64, "]")
+    assert b.text == "[]" && b.cursor == 2u64
+    let c = amethyst.editor.autopair("{}", 1u64, "}")
+    assert c.text == "{}" && c.cursor == 2u64
+    let d = amethyst.editor.autopair("\"\"", 1u64, "\"")
+    assert d.text == "\"\"" && d.cursor == 2u64
+    let e = amethyst.editor.autopair("``", 1u64, "`")
+    assert e.text == "``" && e.cursor == 2u64
+    let f = amethyst.editor.autopair("x", 1u64, ")")
+    assert f.text == "x)" && f.cursor == 2u64
+}
+
+test "editor duplicate line" {
+    let a = amethyst.editor.duplicate_line("abc\ndef", 1u64)
+    assert a.text == "abc\nabc\ndef" && a.cursor == 5u64
+    let b = amethyst.editor.duplicate_line("abc", 2u64)
+    assert b.text == "abc\nabc" && b.cursor == 6u64
+    let c = amethyst.editor.duplicate_line("a\n\nb", 2u64)
+    assert c.text == "a\n\n\nb" && c.cursor == 3u64
+}
+
+test "editor move line up and down" {
+    let t = "aa\nbb\ncc"
+    let up = amethyst.editor.move_line(t, 4u64, -1i64)
+    assert up.text == "bb\naa\ncc" && up.cursor == 1u64
+    let down = amethyst.editor.move_line(t, 4u64, 1i64)
+    assert down.text == "aa\ncc\nbb" && down.cursor == 7u64
+    let top = amethyst.editor.move_line(t, 1u64, -1i64)
+    assert top.text == t && top.cursor == 1u64
+    let bottom = amethyst.editor.move_line(t, 8u64, 1i64)
+    assert bottom.text == t && bottom.cursor == 8u64
+    let first_down = amethyst.editor.move_line("aa\nbb", 1u64, 1i64)
+    assert first_down.text == "bb\naa" && first_down.cursor == 4u64
+}
+
+test "editor toggle task line" {
+    assert amethyst.editor.toggle_task_line("- [ ] task") == "- [x] task"
+    assert amethyst.editor.toggle_task_line("- [x] task") == "- [ ] task"
+    assert amethyst.editor.toggle_task_line("  - [X] task") == "  - [ ] task"
+    assert amethyst.editor.toggle_task_line("* [ ] task") == "* [x] task"
+    assert amethyst.editor.toggle_task_line("- plain") == "- plain"
+}
