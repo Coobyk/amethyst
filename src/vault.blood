@@ -6,6 +6,8 @@ pub struct Config {
     pub last_note: str
     pub mode: u8
     pub sidebar: bool
+    pub sidebar_w: f32
+    pub right_w: f32
     pub sync_url: str
     pub sync_token: str
 }
@@ -92,7 +94,7 @@ pub fn config_dir() -> str needs { std.sys.Env } {
 }
 
 pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
-    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sync_url: "", sync_token: "" }
+    let c = Config { vault: "", theme_dark: true, last_note: "", mode: 0u8, sidebar: true, sidebar_w: amethyst.theme.SIDEBAR_W, right_w: amethyst.theme.RIGHT_SIDEBAR_W, sync_url: "", sync_token: "" }
     let path = "${config_dir()}/config.conf"
     let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     if text.len() == 0u64 { return c }
@@ -103,6 +105,8 @@ pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
         else if t.starts_with("last_note=") { c.last_note = t[10..].clone() }
         else if t.starts_with("mode=") { c.mode = (try { std.num.parse_u64(t[5..])? } catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }).to_u8() }
         else if t.starts_with("sidebar=") { c.sidebar = t[8..] == "1" }
+        else if t.starts_with("sidebar_w=") { c.sidebar_w = (try { std.num.parse_f64(t[10..])? } catch { std.Malformed { .. } => amethyst.theme.SIDEBAR_W.to_f64() }).to_f32() }
+        else if t.starts_with("right_w=") { c.right_w = (try { std.num.parse_f64(t[8..])? } catch { std.Malformed { .. } => amethyst.theme.RIGHT_SIDEBAR_W.to_f64() }).to_f32() }
         else if t.starts_with("sync_url=") { c.sync_url = t[9..].clone() }
         else if t.starts_with("sync_token=") { c.sync_token = t[11..].clone() }
     }
@@ -112,7 +116,7 @@ pub fn load_config() -> Config needs { std.sys.Env, std.sys.Fs } {
 pub fn save_config(c: Config) -> bool needs { std.sys.Env, std.sys.Fs } {
     let path = "${config_dir()}/config.conf"
     if !mkdir(config_dir()) { return false }
-    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\nsync_url=${c.sync_url}\nsync_token=${c.sync_token}\n"
+    let text = "vault=${c.vault}\ntheme=${if c.theme_dark { "dark" } else { "light" }}\nlast_note=${c.last_note}\nmode=${c.mode}\nsidebar=${if c.sidebar { "1" } else { "0" }}\nsidebar_w=${c.sidebar_w}\nright_w=${c.right_w}\nsync_url=${c.sync_url}\nsync_token=${c.sync_token}\n"
     try { std.sys.write_text(path, text)?; true } catch { std.sys.IoError { .. } => false }
 }
 

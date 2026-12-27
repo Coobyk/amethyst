@@ -984,3 +984,70 @@ test "status counts stay stable regardless of cursor or selection" {
         assert w2 == w0 && c2 == c0
     }
 }
+
+test "tab bar new tab creates an empty tab without creating a note" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-emptytab")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let files_before = app.files.len()
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.NewTab, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 2u64
+        assert app.panes[0u64].active == 1u64
+        assert app.panes[0u64].tabs[1u64].path == ""
+        assert app.panes[0u64].tabs[1u64].text == ""
+        assert app.files.len() == files_before
+        assert !app.files.contains("Untitled.md")
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("pane").child("tab-empty")) is .Some(_)
+    }
+}
+
+test "sidebar resize handles adjust and clamp both sidebars" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-resize")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        // Left sidebar handle sits right after the ribbon + sidebar.
+        let lhid = ui.key("root").child("body").child("sb-resize")
+        let lhr = w.rect_of(lhid) ?? ui.Rect.new(0.0, 0.0, 1.0, 1.0)
+        w.input_with(mut app, .Down { x: lhr.x + 1.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let left_tx = lhr.x + 102.0
+        w.input_with(mut app, .Move { x: left_tx, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sidebar_w == left_tx - amethyst.theme.RIBBON_W
+        w.input_with(mut app, .Move { x: 80.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sidebar_w == 200.0
+        w.input_with(mut app, .Move { x: 2000.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.sidebar_w == 880.0
+        w.input_with(mut app, .Up { x: 2000.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+
+        // Right sidebar handle sits before the 300 px right sidebar.
+        app.sidebar_w = 300.0
+        app.right = true
+        w.invalidate()
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let rhid = ui.key("root").child("body").child("right-resize")
+        let rhr = w.rect_of(rhid) ?? ui.Rect.new(0.0, 0.0, 1.0, 1.0)
+        w.input_with(mut app, .Down { x: rhr.x + 1.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Move { x: 698.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.right_w == 402.0
+        w.input_with(mut app, .Move { x: 1090.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.right_w == 200.0
+        w.input_with(mut app, .Move { x: 50.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.right_w == 880.0
+        w.input_with(mut app, .Up { x: 50.0, y: 200.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+    }
+}

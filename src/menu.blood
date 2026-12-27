@@ -1,7 +1,7 @@
 namespace amethyst.menu
 
 /// Which surface opened the context menu.
-@derive(Copy, Eq) pub enum MenuKind { None, File, Tab, Canvas, CanvasCard }
+@derive(Copy, Eq) pub enum MenuKind { None, File, Tab, TabList, Canvas, CanvasCard }
 
 /// Anchor position (window points) plus the item the context menu targets.
 pub struct MenuTarget {
@@ -13,26 +13,32 @@ pub struct MenuTarget {
     pub y: f32
     pub wx: f64
     pub wy: f64
+    pub tabs: Vec<str>
+    pub active: u64
 }
 
 pub fn none() -> MenuTarget {
-    MenuTarget { kind: .None, path: "", pane: 0u64, index: 0u64, x: 0.0, y: 0.0, wx: 0.0, wy: 0.0 }
+    MenuTarget { kind: .None, path: "", pane: 0u64, index: 0u64, x: 0.0, y: 0.0, wx: 0.0, wy: 0.0, tabs: [], active: 0u64 }
 }
 
 pub fn for_file(path: str, x: f32, y: f32) -> MenuTarget {
-    MenuTarget { kind: .File, path: path.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: 0.0, wy: 0.0 }
+    MenuTarget { kind: .File, path: path.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: 0.0, wy: 0.0, tabs: [], active: 0u64 }
 }
 
 pub fn for_tab(pane: u64, index: u64, path: str, x: f32, y: f32) -> MenuTarget {
-    MenuTarget { kind: .Tab, path: path.clone(), pane: pane, index: index, x: x, y: y, wx: 0.0, wy: 0.0 }
+    MenuTarget { kind: .Tab, path: path.clone(), pane: pane, index: index, x: x, y: y, wx: 0.0, wy: 0.0, tabs: [], active: 0u64 }
+}
+
+pub fn for_tab_list(pane: u64, tabs: Vec<str>, active: u64, x: f32, y: f32) -> MenuTarget {
+    MenuTarget { kind: .TabList, path: "", pane: pane, index: 0u64, x: x, y: y, wx: 0.0, wy: 0.0, tabs: tabs.clone(), active: active }
 }
 
 pub fn for_canvas(x: f32, y: f32, wx: f64, wy: f64) -> MenuTarget {
-    MenuTarget { kind: .Canvas, path: "", pane: 0u64, index: 0u64, x: x, y: y, wx: wx, wy: wy }
+    MenuTarget { kind: .Canvas, path: "", pane: 0u64, index: 0u64, x: x, y: y, wx: wx, wy: wy, tabs: [], active: 0u64 }
 }
 
 pub fn for_card(id: str, x: f32, y: f32, wx: f64, wy: f64) -> MenuTarget {
-    MenuTarget { kind: .CanvasCard, path: id.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: wx, wy: wy }
+    MenuTarget { kind: .CanvasCard, path: id.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: wx, wy: wy, tabs: [], active: 0u64 }
 }
 
 pub struct MenuItem {
@@ -71,6 +77,13 @@ pub fn items(t: MenuTarget) -> Vec<MenuItem> {
         if t.path.len() > 0u64 {
             out.push(item("Rename", "F2", amethyst.Msg.RenamePath(t.path.clone())))
         }
+    } else if t.kind is .TabList {
+        for i in 0..t.tabs.len() {
+            let name = t.tabs[i].clone()
+            let label = if i == t.active { "✓ ${name}" } else { name.clone() }
+            out.push(item(label, "", amethyst.Msg.SwitchTab(t.pane, i)))
+        }
+        out.push(item("New tab", "Ctrl+T", amethyst.Msg.NewTab))
     } else if t.kind is .Canvas {
         out.push(item("Add card", "", amethyst.Msg.CanvasAddCardAt(t.wx, t.wy)))
         out.push(item("Zoom in", "", amethyst.Msg.CanvasZoomBtn(1.18)))

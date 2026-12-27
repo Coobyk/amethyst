@@ -622,6 +622,7 @@ fn record_undo(mut s: App, path: str, prev: str) {
 
 fn auto_write(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs } {
     let path = s.panes[pi].tabs[ti].path.clone()
+    if path.len() == 0u64 { return }
     let text = s.panes[pi].tabs[ti].text.clone()
     s.contents.insert(path.clone(), text.clone())
     s.index_dirty = true
@@ -1329,6 +1330,14 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .ToggleSidebar => { s.sidebar = !s.sidebar; save_ui_state(s) },
         .ToggleRight => { s.right = !s.right; save_ui_state(s) },
+        .ResizeSidebar(w, commit) => {
+            if w >= amethyst.theme.SIDEBAR_MIN { s.sidebar_w = w }
+            if commit { save_ui_state(s) }
+        },
+        .ResizeRight(w, commit) => {
+            if w >= amethyst.theme.SIDEBAR_MIN { s.right_w = w }
+            if commit { save_ui_state(s) }
+        },
         .ToggleTheme => { s.dark = !s.dark; save_ui_state(s) },
         .SetMode(m) => {
             s.mode = m
@@ -2216,16 +2225,18 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
     }
 }
 
-fn new_empty_tab(mut s: App) needs { std.sys.Fs } {
-    if s.vault.len() == 0u64 { return }
-    let folder = amethyst.util.dirname(current_tab(s) ?? "")
-    let rel = amethyst.vault.create_note(s.vault, folder, "")
-    s.files = amethyst.vault.scan(s.vault)
-    s.contents.insert(rel.clone(), "")
-    rebuild_index(mut s)
-    open_in_new_tab(mut s, rel)
+fn new_empty_tab(mut s: App) needs { std.sys.Env, std.sys.Fs } {
+    ensure_pane(mut s)
+    let pi = active_pane(s)
+    s.panes[pi].tabs.push(Tab { path: "", text: "", cursor: 0u64, dirty: false, view: .Note, canvas: amethyst.canvas.empty() })
+    s.panes[pi].active = s.panes[pi].tabs.len() - 1u64
+    s.panes[pi].view = .Note
+    s.overlay = .None
+    s.sel_anchor = 0u64
+    s.sel_drag = false
     s.status = "New tab"
     s.status_ok = true
+    save_ui_state(s)
 }
 
 fn open_in_new_tab(mut s: App, path: str) needs { std.sys.Fs } {
@@ -2303,9 +2314,27 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     let right0 = if s.right && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) { s.right_w } else { 0.0 }
     // Narrow windows: drop the right panel first, then the left sidebar, so
     // the editor keeps a usable column instead of overflowing.
-    let rw = if width - rib_w - side0 - right0 < 360.0 { 0.0 } else { right0 }
-    let sw = if width - rib_w - side0 - rw < 360.0 { 0.0 } else { if side0 < amethyst.theme.SIDEBAR_MIN { amethyst.theme.SIDEBAR_MIN } else { side0 } }
-    let center_w = if width - rib_w - sw - rw > 320.0 { width - rib_w - sw - rw } else { 320.0 }
+    let avail = width - rib_w
+    let min_side = amethyst.theme.SIDEBAR_MIN
+    let min_center = 360.0
+    let left0 = if side0 > 0.0 { if side0 < min_side { min_side } else { side0 } } else { 0.0 }
+    let budget = avail - min_center
+    let both = left0 > 0.0 && right0 > 0.0 && budget >= min_side * 2.0
+    let sw = if both {
+        let lcap = budget - min_side
+        if left0 > lcap { lcap } else { left0 }
+    } else if left0 > 0.0 && budget >= min_side {
+        if left0 > budget { budget } else { left0 }
+    } else { 0.0 }
+    let rw = if both {
+        let rcap = budget - sw
+        if right0 > rcap { rcap } else { right0 }
+    } else if right0 > 0.0 && sw == 0.0 && budget >= min_side {
+        if right0 > budget { budget } else { right0 }
+    } else { 0.0 }
+    let handle_l = if sw > 0.0 { 4.0 } else { 0.0 }
+    let handle_r = if rw > 0.0 { 4.0 } else { 0.0 }
+    let center_w = if width - rib_w - sw - rw - handle_l - handle_r > 320.0 { width - rib_w - sw - rw - handle_l - handle_r } else { 320.0 }
     v.stack("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
         v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, .QuickSwitcher)
         v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true }, .PaletteOpen)
@@ -2359,9 +2388,15 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
         }
         v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
             if rib_w > 0.0 { draw_ribbon(s, mut v, p) }
-            if sw > 0.0 { draw_sidebar(s, mut v, p) }
+            if sw > 0.0 {
+                draw_sidebar(s, mut v, p)
+                sidebar_resize_handle(mut v, "sb-resize", p, true, width, vp.h, rib_w, s.sidebar_w)
+            }
             draw_center(s, mut v, p, center_w)
-            if rw > 0.0 { draw_right(s, mut v, p) }
+            if rw > 0.0 {
+                sidebar_resize_handle(mut v, "right-resize", p, false, width, vp.h, rib_w, s.right_w)
+                draw_right(s, mut v, p)
+            }
         })
         // Narrow windows: the sidebar becomes an overlay drawer over the editor.
         if s.sidebar && s.ready && sw == 0.0 && side0 > 0.0 {
