@@ -26,7 +26,11 @@ fn run_app(move state: App) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Proce
     let s = move state
     let turns = 0u64
     while r.next(mut s,
-        |_s, mut sh| { sh.window(ui.app.MAIN, "Amethyst", 1320.0, 860.0) },
+        |s, mut sh| {
+            let vn = amethyst.util.basename(s.vault.clone())
+            let title = if vn.len() > 0u64 { vn } else { "Amethyst".clone() }
+            sh.window(ui.app.MAIN, title, 1320.0, 860.0)
+        },
         |_w, st, mut v| { root_draw(st, mut v) },
         |mut st, move m, mut c| { handle(mut st, move m, mut c) }
     ) {
