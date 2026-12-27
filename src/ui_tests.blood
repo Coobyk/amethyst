@@ -891,3 +891,96 @@ test "heading fold toggle hides the section until the next heading" {
         }
     }
 }
+
+test "attachments open in an image audio or pdf viewer tab" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-attach")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "# Note\n")
+        let _ = try { std.sys.Fs.copy_file("screenshots/dark_graph.png", "${root}/pic.png")?; true } catch { std.sys.IoError { .. } => false }
+        let _ = amethyst.vault.write(root, "clip.mp3", "")
+        let _ = amethyst.vault.write(root, "doc.pdf", "%PDF-1.4")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(512, 1200.0, 900.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        amethyst.open_note(mut app, "pic.png")
+        let pi = app.panes[0u64].active
+        assert app.panes[0u64].tabs[pi].view is .Attachment
+        assert app.panes[0u64].tabs[pi].text.len() == 0u64
+        assert app.thumbs.contains("pic.png")
+        assert amethyst.tab_title("pic.png", .Attachment) == "pic.png"
+        assert amethyst.tab_title("Note.md", .Note) == "Note"
+        let w2 = ui.Scene.open<amethyst.Msg>(512, 1200.0, 900.0)
+        let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let row = ui.key("root").child("body").child("center").child("pane").child("attachment-row")
+        let body = row.child("attachment-col").child("attachment-scroll").child("attachment-body")
+        assert w2.slab.shown.find(row) is .Some(_)
+        assert w2.slab.shown.find(body) is .Some(_)
+        assert w2.slab.shown.find(body.child("att-image")) is .Some(_)
+
+        amethyst.open_note(mut app, "clip.mp3")
+        let w3 = ui.Scene.open<amethyst.Msg>(512, 1200.0, 900.0)
+        let _ = w3.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.panes[0u64].tabs[app.panes[0u64].active].view is .Attachment
+        assert w3.slab.shown.find(body.child("att-audio")) is .Some(_)
+        assert w3.slab.shown.find(body.child("att-audio").child("att-controls").child("att-play")) is .Some(_)
+
+        amethyst.open_note(mut app, "doc.pdf")
+        let w4 = ui.Scene.open<amethyst.Msg>(512, 1200.0, 900.0)
+        let _ = w4.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.panes[0u64].tabs[app.panes[0u64].active].view is .Attachment
+        assert w4.slab.shown.find(body.child("att-pdf")) is .Some(_)
+        assert w4.slab.shown.find(body.child("att-pdf").child("att-controls").child("att-open")) is .Some(_)
+    }
+}
+
+test "source mode renders math and heading syntax verbatim" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-srcmath")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Math.md", "# Title\n\n$$$$\nx^2\n$$$$\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.mode = .Source
+        app.live_preview = false
+        assert !amethyst.source_live_render(.Source, false)
+        assert !amethyst.source_live_render(.Split, true)
+        assert amethyst.source_live_render(.Source, true)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let ed = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("source-row").child("source-col").child("editor-scroll").child("editor-input")
+        assert w.slab.shown.find(ed.index(0u64).child("raw")) is .Some(_)
+        assert w.slab.shown.find(ed.index(3u64).child("raw")) is .Some(_)
+        app.live_preview = true
+        let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w2.slab.shown.find(ed.index(0u64).child("h")) is .Some(_)
+        assert w2.slab.shown.find(ed.index(3u64).child("m")) is .Some(_)
+    }
+}
+
+test "status counts stay stable regardless of cursor or selection" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-count-stable")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "one two three\nfour five\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let (w0, c0) = amethyst.status_counts(app)
+        assert w0 == 5u64 && c0 == 24u64
+        app.sel_anchor = 0u64
+        app.panes[0u64].tabs[0u64].cursor = 7u64
+        let (w1, c1) = amethyst.status_counts(app)
+        assert w1 == w0 && c1 == c0
+        app.sel_anchor = 1u64
+        let (w2, c2) = amethyst.status_counts(app)
+        assert w2 == w0 && c2 == c0
+    }
+}

@@ -164,6 +164,10 @@ fn action_button(mut v: ui.View<Msg>, key: str, label: str, p: amethyst.theme.Pa
     })
 }
 
+pub fn tab_title(path: str, view: ViewKind) -> str {
+    if view is .Attachment { amethyst.util.basename(path.clone()) } else { amethyst.util.stem(path.clone()) }
+}
+
 fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let strip = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { top: 5.0, bottom: 0.0, left: 8.0, right: 8.0, specified: true } })
     v.row("tabbar", ui.Box { gap: 2.0, style: strip, h: .Fixed(amethyst.theme.HEADER_H), align: .End }, |mut v| {
@@ -185,7 +189,7 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 if t.path.ends_with(".canvas") {
                     tiny_icon(mut v, "ic", "canvas", p.muted, 14.0)
                 }
-                v.text("t", "${amethyst.util.stem(t.path)}${if t.dirty { " •" } else { "" }}", ts)
+                v.text("t", "${tab_title(t.path.clone(), t.view)}${if t.dirty { " •" } else { "" }}", ts)
                 if selected {
                     v.text("x", "×", xs)
                     v.on_click(.CloseTab(api, i))
@@ -647,23 +651,11 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
     })
 }
 
-fn status_counts(s: App) -> (u64, u64) {
-    let text = active_text(s)
-    let cur = if active_tab_index(s) is .Some(ti) { s.panes[active_pane(s)].tabs[ti].cursor } else { 0u64 }
-    let anc = s.sel_anchor
-    let lo0 = if anc < cur { anc } else { cur }
-    let hi0 = if anc < cur { cur } else { anc }
-    let counted = ""
-    if hi0 > lo0 {
-        let lo = text.floor_char_boundary(lo0)
-        let hi = text.floor_char_boundary(hi0)
-        counted = text[lo..hi].clone()
-    } else {
-        counted = amethyst.frontmatter.body_of(text)
-    }
+pub fn status_counts(s: App) -> (u64, u64) {
+    let text = amethyst.frontmatter.body_of(active_text(s))
     let nchars = 0u64
-    for _c in counted.chars() { nchars += 1u64 }
-    (amethyst.markdown.count_words(counted.clone()), nchars)
+    for _c in text.chars() { nchars += 1u64 }
+    (amethyst.markdown.count_words(text.clone()), nchars)
 }
 
 fn draw_status(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
@@ -787,8 +779,12 @@ fn draw_view_header(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
             }
         }
         v.row("vh-title-row", ui.Box { gap: 0.0, h: .Hug, align: .Center, w: .Fill }, |mut v| {
-            v.text("vh-title", amethyst.util.stem(file_name.clone()), title_st)
-            v.on_click(.RenameOpen)
+            if tab.view is .Attachment {
+                v.text("vh-title", file_name.clone(), title_st)
+            } else {
+                v.text("vh-title", amethyst.util.stem(file_name.clone()), title_st)
+                v.on_click(.RenameOpen)
+            }
         })
         if tab.view is .Note {
             let mode_st = v.style(ui.Style { pad: ui.Insets.xy(4.0, 2.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
@@ -816,7 +812,7 @@ fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, wi
                     let st = v.style(ui.Style { bg: .Some(if selected { p.tab_active } else { p.tab_inactive }), radius: 5.0, pad: ui.Insets.xy(8.0, 3.0), animate: true })
                     let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) })
                     v.row_ix(ti, ui.Box { gap: 5.0, style: st, h: .Fixed(24.0), align: .Center }, |mut v| {
-                        v.text("t", "${amethyst.util.stem(t.path)}${if t.dirty { " •" } else { "" }}", ts)
+                        v.text("t", "${tab_title(t.path.clone(), t.view)}${if t.dirty { " •" } else { "" }}", ts)
                         v.on_click(.SwitchTab(pi, ti))
                     })
                 }
@@ -833,6 +829,9 @@ fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, wi
             let tab = pane.tabs[ti].clone()
             if tab.view is .Canvas {
                 draw_canvas(s, tab, mut v, p, width)
+            } else if tab.view is .Attachment {
+                if tab.path.len() > 0u64 { draw_view_header(s, tab.clone(), mut v, p, is_active) }
+                draw_attachment(s, tab, mut v, width)
             } else {
                 if tab.path.len() > 0u64 { draw_view_header(s, tab.clone(), mut v, p, is_active) }
                 draw_note_center(s, tab, mut v, p, width)
