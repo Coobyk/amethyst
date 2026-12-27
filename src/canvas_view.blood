@@ -199,7 +199,7 @@ fn canvas_inline_editor(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>,
     let fw = if sw - 16.0 > 24.0 { sw - 16.0 } else { 24.0 }
     let fh0 = if sh - 12.0 > 22.0 { sh - 12.0 } else { 22.0 }
     let fh = if fh0 > 34.0 { 34.0 } else { fh0 }
-    let st = v.style(ui.Style { bg: .Some(p.bg), border_w: 1.0, border: .Some(p.accent), radius: 4.0, pad: ui.Insets.xy(4.0, 2.0), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+    let st = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text), border_w: 1.0, border: .Some(p.accent), radius: 4.0, pad: ui.Insets.xy(4.0, 2.0), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
     let fspec = ui.FieldSpec { w: .Fixed(fw), h: .Fixed(fh), font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)), style: st }
     v.row("c-inline", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, pad: ui.Insets { left: sx + 8.0, top: sy + 6.0, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
         v.text_field("c-inline-field", "Card text", s.canvas_inline_field, fspec, |move ch| .CanvasInlineEdit(move ch))

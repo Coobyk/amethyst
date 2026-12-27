@@ -478,7 +478,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             icon_button_wh(mut v, "s-search", "search", p, s.explorer_search, 28.0, 24.0, .ToggleExplorerSearch)
         })
         if s.explorer_search || s.explorer_query.len() > 0u64 {
-            let fst = v.style(ui.Style { bg: .Some(p.surface), radius: 5.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 3.0) })
+            let fst = v.style(ui.Style { bg: .Some(p.surface), color: .Some(p.text), radius: 5.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 3.0) })
             let fspec = ui.FieldSpec { style: fst, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
             v.row("s-filter-row", ui.Box { h: .Hug, pad: ui.Insets { left: 8.0, right: 8.0, top: 2.0, bottom: 4.0, specified: true } }, |mut v| {
                 v.field("s-filter", "Filter files", s.explorer_query, fspec, |move x| .SetExplorerQuery(x))
@@ -527,7 +527,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                         tiny_icon(mut v, "fic", "canvas", ink, 14.0)
                     }
                     if renaming {
-                        let fst = v.style(ui.Style { bg: .Some(p.bg), border_w: 2.0, border: .Some(p.accent), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(6.0, 2.0), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                        let fst = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text), border_w: 2.0, border: .Some(p.accent), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(6.0, 2.0), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
                         let fspec = ui.FieldSpec { w: .Fill, h: .Fixed(23.0), font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)), style: fst }
                         v.text_field("name-edit", "Rename", s.explorer_rename_field, fspec, |move ch| .ExplorerRenameEdit(move ch))
                         v.on_key(ui.KeyIn.Enter, ui.Mods {}, .ExplorerRenameCommit)
@@ -724,7 +724,7 @@ fn draw_right(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.SEMIBOLD), pad: ui.Insets { top: 6.0, bottom: 2.0, left: 2.0, right: 2.0, specified: true } })
     let body = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(6.0, 4.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
     let sub = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(6.0, 2.0) })
-    let filter_st = v.style(ui.Style { bg: .Some(p.surface), radius: 5.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(6.0, 2.0) })
+    let filter_st = v.style(ui.Style { bg: .Some(p.surface), color: .Some(p.text), radius: 5.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(6.0, 2.0) })
     let filter_spec = ui.FieldSpec { style: filter_st, font: .Some(ui.Font.sized(12.0, amethyst.fonts.REGULAR)) }
     let path = current_tab(s) ?? ""
     let strip = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { left: 4.0, right: 4.0, top: 5.0, bottom: 0.0, specified: true } })
@@ -1086,7 +1086,7 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                 let panel = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), radius: amethyst.theme.RADIUS_M, pad: ui.Insets.all(10.0), shadow_blur: 12.0, shadow_dy: 2.0, shadow_alpha: 0.24 })
                 let theme = if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
                 let sec_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(12.0, amethyst.fonts.SEMIBOLD) })
-                let fst = v.style(ui.Style { bg: .Some(p.surface), radius: 4.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(5.0, 2.0) })
+                let fst = v.style(ui.Style { bg: .Some(p.surface), color: .Some(p.text), radius: 4.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(5.0, 2.0) })
                 let fspec = ui.FieldSpec { w: .Fixed(88.0), h: .Fixed(24.0), style: fst, font: .Some(ui.Font.sized(11.5, amethyst.fonts.REGULAR)) }
                 v.row("g-panel-wrap", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .End, pad: ui.Insets.all(10.0) }, |mut v| {
                     v.col("g-panel", ui.Box { w: .Fixed(250.0), style: panel, gap: 5.0, h: .Hug }, |mut v| {
@@ -1467,7 +1467,7 @@ fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, wi
 }
 
 fn draw_find_bar(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let field_st = v.style(ui.Style { bg: .Some(p.bg), border_w: 1.0, border: .Some(p.border), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(8.0, 4.0), animate: true })
+    let field_st = v.style(ui.Style { bg: .Some(p.bg), color: .Some(p.text), border_w: 1.0, border: .Some(p.border), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(8.0, 4.0), animate: true })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
     let bar_st = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.border), pad: ui.Insets { left: 12.0, right: 12.0, top: 6.0, bottom: 6.0, specified: true } })
     let count_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR) })
@@ -1733,7 +1733,7 @@ fn draw_overlay(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f
     let hint_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.5, amethyst.fonts.REGULAR) })
     let item_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(10.0, 6.0), radius: 5.0, hover_bg: .Some(p.accent_soft), animate: true })
     let sub_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(11.5, amethyst.fonts.REGULAR) })
-    let field_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
+    let field_st = v.style(ui.Style { bg: .Some(p.code_bg), color: .Some(p.text), radius: 6.0, border_w: 1.0, border: .Some(p.border), pad: ui.Insets.xy(8.0, 4.0) })
     let fspec = ui.FieldSpec { style: field_st, font: .Some(ui.Font.sized(13.0, amethyst.fonts.REGULAR)) }
     let fit_w = if width > 760.0 { 560.0 } else if width > 200.0 { width - 80.0 } else { 200.0 }
     if s.overlay is .Lightbox {
