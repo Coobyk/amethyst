@@ -333,6 +333,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                     .Move => .Send(.ExplorerMove(ep.clone(), e.rect.x + e.x, e.rect.y + e.y)),
                     .Up { .. } => .Send(.ExplorerUp(ep.clone())),
                     .Cancel => .Send(.ExplorerCancel),
+                    .Key { key, .. } => .Send(.ExplorerKey(key, e.mods)),
                     _ => .Pass
                 } }
             }
