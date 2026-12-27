@@ -147,8 +147,8 @@ pub fn build(paths: Vec<str>, links: Vec<amethyst.index.GraphEdge>, w: f32, h: f
 
     let nodes: Vec<Node> = []
     for i in 0..n {
-        let nx = if spanx > 0.001 { (xs[i] - minx) / spanx } else { 0.5 }
-        let ny = if spany > 0.001 { (ys[i] - miny) / spany } else { 0.5 }
+        let nx = if spanx > 0.001 { 0.12 + 0.76 * (xs[i] - minx) / spanx } else { 0.5 }
+        let ny = if spany > 0.001 { 0.12 + 0.76 * (ys[i] - miny) / spany } else { 0.5 }
         let deg = degree[i]
         let r = if maxd > 0u64 { 4.5 + 5.5 * (deg.to_f32() / maxd.to_f32()) } else { 4.5 }
         nodes.push(Node { path: paths[i].clone(), x: nx, y: ny, r, degree: deg })

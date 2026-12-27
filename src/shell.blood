@@ -495,7 +495,7 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
     let positions = amethyst.graph.project(layout, gw, gh, 46.0, zoom)
     let cur_path = current_tab(s) ?? ""
     let n = layout.nodes.len()
-    let muted_line = ui.Color.with_alpha(p.muted, 0.2)
+    let muted_line = ui.Color.with_alpha(p.muted, 0.5)
     let accent_ink = p.accent
     let hov_on = s.graph_hover != u64.MAX && s.graph_hover < n
     v.col("graph", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets.all(14.0) }, |mut v| {
