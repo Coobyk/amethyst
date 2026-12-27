@@ -197,6 +197,11 @@ pub enum Msg {
     GraphToggleTags
     GraphToggleAttachments
     GraphToggleOrphans
+    GraphToggleExistingOnly
+    GraphToggleLocal
+    GraphSetDepth(f32)
+    GraphSetNodeSize(f32)
+    GraphSetLinkThickness(f32)
     CloseCurrentTab
     SwitcherNewTab
     SwitcherSplit
@@ -390,6 +395,7 @@ pub struct App {
     pub graph_attachments: bool
     pub graph_orphans: bool
     pub graph_existing_only: bool
+    pub graph_local: bool
     pub graph_depth: u64
     pub graph_node_size: f32
     pub graph_link_thickness: f32
@@ -574,6 +580,7 @@ pub fn fresh_app() -> App {
         graph_attachments: false
         graph_orphans: true
         graph_existing_only: false
+        graph_local: false
         graph_depth: 1u64
         graph_node_size: 1.0
         graph_link_thickness: 1.0
@@ -712,6 +719,18 @@ pub fn rebuild_index(mut s: App) {
     s.index_dirty = false
 }
 
+fn graph_unresolved_path(target: str) -> str {
+    let t = target.trim()
+    if t.ends_with(".md") || t.ends_with(".canvas") { t.clone() } else { "${t}.md" }
+}
+
+fn graph_list_has(list: Vec<str>, p: str) -> bool {
+    for x in list {
+        if x == p { return true }
+    }
+    false
+}
+
 pub fn rebuild_graph(mut s: App) {
     let params = amethyst.graph.Params {
         center: s.graph_center
@@ -719,7 +738,47 @@ pub fn rebuild_graph(mut s: App) {
         link_force: s.graph_link_force
         link_distance: s.graph_link_distance
     }
-    s.graph = amethyst.graph.build_with(s.files, s.index.edges, 1000.0, 620.0, params)
+    let filters = amethyst.graph.Filters {
+        tags: s.graph_tags
+        attachments: s.graph_attachments
+        orphans: s.graph_orphans
+        existing_only: s.graph_existing_only
+        local: s.graph_local
+        depth: s.graph_depth
+    }
+    let paths: Vec<str> = []
+    for p in s.files {
+        let is_md = p.ends_with(".md")
+        if is_md || s.graph_attachments { paths.push(p.clone()) }
+    }
+    let links: Vec<amethyst.index.GraphEdge> = []
+    for e in s.index.edges { links.push(e.clone()) }
+    if !s.graph_existing_only {
+        for p in s.files {
+            let content = s.contents.lookup(p.clone()) ?? ""
+            if content.len() == 0u64 { continue }
+            for l in amethyst.links.extract(content) {
+                let resolved = amethyst.links.resolve_path(l.target.clone(), s.files)
+                if resolved is .None {
+                    let tp = graph_unresolved_path(l.target)
+                    if !graph_list_has(paths.clone(), tp.clone()) { paths.push(tp.clone()) }
+                    links.push(amethyst.index.GraphEdge { from: p.clone(), to: tp })
+                }
+            }
+        }
+    }
+    if s.graph_tags {
+        for tag in s.index.tags.keys_view() {
+            let tpath = "#${tag}"
+            if !graph_list_has(paths.clone(), tpath.clone()) { paths.push(tpath.clone()) }
+            let notes = s.index.tags.lookup(tag) ?? []
+            for note in notes {
+                links.push(amethyst.index.GraphEdge { from: note.clone(), to: tpath.clone() })
+            }
+        }
+    }
+    let root = current_tab(s) ?? ""
+    s.graph = amethyst.graph.build_with(paths, links, 1000.0, 620.0, params, filters, root)
     s.graph_hover = u64.MAX
 }
 

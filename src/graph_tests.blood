@@ -78,7 +78,7 @@ fn force_positions(center: f32, repel: f32, link_force: f32, link_distance: f32)
     edges.push(amethyst.index.GraphEdge { from: "note1.md".clone(), to: "note2.md".clone() })
     edges.push(amethyst.index.GraphEdge { from: "note2.md".clone(), to: "note3.md".clone() })
     edges.push(amethyst.index.GraphEdge { from: "note3.md".clone(), to: "note4.md".clone() })
-    amethyst.graph.build_with(paths, edges, 1000.0, 620.0, amethyst.graph.Params { center, repel, link_force, link_distance })
+    amethyst.graph.build_with(paths, edges, 1000.0, 620.0, amethyst.graph.Params { center, repel, link_force, link_distance }, amethyst.graph.default_filters(), "")
 }
 
 fn layouts_differ(a: amethyst.graph.Layout, b: amethyst.graph.Layout) -> bool {
@@ -130,4 +130,71 @@ test "graph colour groups match names and paths case-insensitively" {
     assert amethyst.graph.hex_rgb("bogus") == 0u32
     assert amethyst.graph.palette_color(0u64) == "#e05252"
     assert amethyst.graph.palette_color(7u64) == "#e05252"
+}
+
+fn layout_paths(l: amethyst.graph.Layout) -> Vec<str> {
+    let out: Vec<str> = []
+    for nd in l.nodes { out.push(nd.path.clone()) }
+    out
+}
+
+fn paths_have(paths: Vec<str>, p: str) -> bool {
+    for x in paths { if x == p { return true } }
+    false
+}
+
+test "graph local depth restricts to root neighbourhood" {
+    let paths: Vec<str> = []
+    paths.push("a.md".clone())
+    paths.push("b.md".clone())
+    paths.push("c.md".clone())
+    paths.push("d.md".clone())
+    let edges: Vec<amethyst.index.GraphEdge> = []
+    edges.push(amethyst.index.GraphEdge { from: "a.md".clone(), to: "b.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "b.md".clone(), to: "c.md".clone() })
+    edges.push(amethyst.index.GraphEdge { from: "c.md".clone(), to: "d.md".clone() })
+    let local1 = amethyst.graph.Filters { tags: false, attachments: false, orphans: true, existing_only: false, local: true, depth: 1u64 }
+    let l1 = amethyst.graph.build_with(paths.clone(), edges.clone(), 1000.0, 620.0, amethyst.graph.default_params(), local1, "a.md".clone())
+    assert l1.nodes.len() == 2u64
+    let p1 = layout_paths(l1)
+    assert paths_have(p1.clone(), "a.md")
+    assert paths_have(p1, "b.md")
+    let local2 = amethyst.graph.Filters { tags: false, attachments: false, orphans: true, existing_only: false, local: true, depth: 2u64 }
+    let l2 = amethyst.graph.build_with(paths.clone(), edges.clone(), 1000.0, 620.0, amethyst.graph.default_params(), local2, "a.md".clone())
+    assert l2.nodes.len() == 3u64
+    let p2 = layout_paths(l2)
+    assert paths_have(p2.clone(), "c.md")
+    assert !paths_have(p2, "d.md")
+    let local5 = amethyst.graph.Filters { tags: false, attachments: false, orphans: true, existing_only: false, local: true, depth: 5u64 }
+    let l5 = amethyst.graph.build_with(paths.clone(), edges, 1000.0, 620.0, amethyst.graph.default_params(), local5, "a.md".clone())
+    assert l5.nodes.len() == 4u64
+    let no_root = amethyst.graph.build_with(paths, [], 1000.0, 620.0, amethyst.graph.default_params(), local1, "".clone())
+    assert no_root.nodes.len() == 0u64
+}
+
+test "graph orphan filter drops isolated nodes" {
+    let paths: Vec<str> = []
+    paths.push("a.md".clone())
+    paths.push("b.md".clone())
+    paths.push("lonely.md".clone())
+    let edges: Vec<amethyst.index.GraphEdge> = []
+    edges.push(amethyst.index.GraphEdge { from: "a.md".clone(), to: "b.md".clone() })
+    let with_orphans = amethyst.graph.build_with(paths.clone(), edges.clone(), 1000.0, 620.0, amethyst.graph.default_params(), amethyst.graph.default_filters(), "")
+    assert with_orphans.nodes.len() == 3u64
+    let no_orphans = amethyst.graph.Filters { tags: false, attachments: false, orphans: false, existing_only: false, local: false, depth: 1u64 }
+    let l = amethyst.graph.build_with(paths, edges, 1000.0, 620.0, amethyst.graph.default_params(), no_orphans, "")
+    assert l.nodes.len() == 2u64
+    assert l.edges.len() == 1u64
+}
+
+test "graph display clamps and tag labels" {
+    assert amethyst.graph.clamp_node_size(-2.0) == 0.1
+    assert amethyst.graph.clamp_node_size(100.0) == 5.0
+    assert amethyst.graph.clamp_link_thickness(-1.0) == 0.1
+    assert amethyst.graph.clamp_link_thickness(99.0) == 5.0
+    assert amethyst.graph.clamp_depth(0.0) == 1u64
+    assert amethyst.graph.clamp_depth(9.0) == 5u64
+    assert amethyst.graph.clamp_depth(3.2) == 3u64
+    assert amethyst.graph.node_label("#topic".clone()) == "#topic"
+    assert amethyst.graph.node_label("Folder/Missing.md".clone()) == "Missing"
 }

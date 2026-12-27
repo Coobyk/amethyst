@@ -964,7 +964,7 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                 for i in 0..n {
                     let nd = layout.nodes[i].clone()
                     let pt = positions[i]
-                    let label = amethyst.util.stem(nd.path.clone())
+                    let label = amethyst.graph.node_label(nd.path.clone())
                     let is_cur = cur_path == nd.path
                     let is_hov = s.graph_hover == i
                     let color = if is_cur { p.accent } else if is_hov { p.text } else { p.muted }
@@ -1003,13 +1003,25 @@ fn draw_graph(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32
                             v.on_click(.GraphToggleOrphans)
                             v.text("gp-orphan", if s.graph_orphans { "☑ Orphans" } else { "☐ Orphans" }, hdr)
                         })
+                        v.row("gp-existing-row", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }, |mut v| {
+                            v.on_click(.GraphToggleExistingOnly)
+                            v.text("gp-existing", if s.graph_existing_only { "☑ Existing files only" } else { "☐ Existing files only" }, hdr)
+                        })
+                        v.row("gp-local-row", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }, |mut v| {
+                            v.on_click(.GraphToggleLocal)
+                            v.text("gp-local", if s.graph_local { "☑ Local" } else { "☐ Local" }, hdr)
+                        })
+                        v.text("gp-depth-v", "Depth ${s.graph_depth}", hdr)
+                        ui.kit.slider(mut v, "gp-depth", "Local depth", s.graph_depth.to_f32(), ui.kit.SliderSpec { min: 1.0, max: 5.0, step: 1.0, width: 228.0 }, theme, { x => .GraphSetDepth(x) })
                         v.row("gp-arrows-row", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }, |mut v| {
                             v.on_click(.GraphToggleArrows)
                             v.text("gp-arrows", if s.graph_arrows { "☑ Arrows" } else { "☐ Arrows" }, hdr)
                         })
                         v.text("gp-display-h", "Display", sec_st)
-                        v.text("gp-node-size", "Node size ${s.graph_node_size}", hdr)
-                        v.text("gp-link-thick", "Link thickness ${s.graph_link_thickness}", hdr)
+                        v.text("gp-node-size-v", "Node size ${fmt_slider(s.graph_node_size)}", hdr)
+                        ui.kit.slider(mut v, "gp-node-size", "Node size", s.graph_node_size, ui.kit.SliderSpec { min: 0.1, max: 5.0, step: 0.1, width: 228.0 }, theme, { x => .GraphSetNodeSize(x) })
+                        v.text("gp-link-thick-v", "Link thickness ${fmt_slider(s.graph_link_thickness)}", hdr)
+                        ui.kit.slider(mut v, "gp-link-thick", "Link thickness", s.graph_link_thickness, ui.kit.SliderSpec { min: 0.1, max: 5.0, step: 0.1, width: 228.0 }, theme, { x => .GraphSetLinkThickness(x) })
                         v.row("gp-groups-h", ui.Box { gap: 4.0, h: .Fixed(24.0), align: .Center }, |mut v| {
                             v.text("gp-groups-t", "Groups", sec_st)
                             v.spacer("g", .Fill, .Fixed(1.0))

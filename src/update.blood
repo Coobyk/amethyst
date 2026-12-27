@@ -3074,12 +3074,19 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .GraphToggleFilters => { s.graph_filters_open = !s.graph_filters_open },
         .GraphReset => {
             let d = amethyst.graph.default_params()
+            let f = amethyst.graph.default_filters()
             s.graph_center = d.center
             s.graph_repel = d.repel
             s.graph_link_force = d.link_force
             s.graph_link_distance = d.link_distance
             s.graph_node_size = 1.0
             s.graph_link_thickness = 1.0
+            s.graph_tags = f.tags
+            s.graph_attachments = f.attachments
+            s.graph_orphans = f.orphans
+            s.graph_existing_only = f.existing_only
+            s.graph_local = f.local
+            s.graph_depth = f.depth
             s.graph_zoom = 1.0
             rebuild_graph(mut s)
         },
@@ -3148,9 +3155,38 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             }
             s.status_ok = true
         },
-        .GraphToggleTags => { s.graph_tags = !s.graph_tags },
-        .GraphToggleAttachments => { s.graph_attachments = !s.graph_attachments },
-        .GraphToggleOrphans => { s.graph_orphans = !s.graph_orphans },
+        .GraphToggleTags => {
+            s.graph_tags = !s.graph_tags
+            rebuild_graph(mut s)
+        },
+        .GraphToggleAttachments => {
+            s.graph_attachments = !s.graph_attachments
+            rebuild_graph(mut s)
+        },
+        .GraphToggleOrphans => {
+            s.graph_orphans = !s.graph_orphans
+            rebuild_graph(mut s)
+        },
+        .GraphToggleExistingOnly => {
+            s.graph_existing_only = !s.graph_existing_only
+            rebuild_graph(mut s)
+        },
+        .GraphToggleLocal => {
+            s.graph_local = !s.graph_local
+            rebuild_graph(mut s)
+        },
+        .GraphSetDepth(v) => {
+            s.graph_depth = amethyst.graph.clamp_depth(v)
+            rebuild_graph(mut s)
+        },
+        .GraphSetNodeSize(v) => {
+            s.graph_node_size = amethyst.graph.clamp_node_size(v)
+            rebuild_graph(mut s)
+        },
+        .GraphSetLinkThickness(v) => {
+            s.graph_link_thickness = amethyst.graph.clamp_link_thickness(v)
+            rebuild_graph(mut s)
+        },
         .NewTab => {
             new_empty_tab(mut s)
             cmds.focus(focus_id(s))

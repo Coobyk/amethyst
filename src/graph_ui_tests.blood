@@ -80,3 +80,172 @@ test "graph panel renders force sliders and colour groups" {
         assert app.graph_groups.len() == 0u64
     }
 }
+fn layout_has_path(l: amethyst.graph.Layout, p: str) -> bool {
+    for nd in l.nodes {
+        if nd.path == p { return true }
+    }
+    false
+}
+
+fn max_line_half_width(strokes: Vec<ui.engine.StrokeInst>) -> f32 {
+    let m = 0.0
+    for st in strokes {
+        if std.simd.u32x4.to_array(st.meta)[3u64] == ui.engine.STROKE_LINE {
+            let w = std.simd.f32x4.to_array(st.end_w)[2u64]
+            if w > m { m = w }
+        }
+    }
+    m
+}
+
+fn max_arc_half_width(strokes: Vec<ui.engine.StrokeInst>) -> f32 {
+    let m = 0.0
+    for st in strokes {
+        if std.simd.u32x4.to_array(st.meta)[3u64] == ui.engine.STROKE_ARC {
+            let w = std.simd.f32x4.to_array(st.end_w)[2u64]
+            if w > m { m = w }
+        }
+    }
+    m
+}
+
+test "graph filters toggle tags attachments orphans and existing nodes" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-graph-filters")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "#topic\n[[B]] [[Missing]]\n")
+        let _ = amethyst.vault.write(root, "B.md", "nothing\n")
+        let _ = amethyst.vault.write(root, "Orphan.md", "no links\n")
+        let _ = amethyst.vault.write(root, "Pic.png", "img\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetView(.Graph), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph.nodes.len() == 4u64
+        assert layout_has_path(app.graph, "A.md")
+        assert layout_has_path(app.graph, "Orphan.md")
+        assert layout_has_path(app.graph, "Missing.md")
+        assert !layout_has_path(app.graph, "#topic")
+        assert !layout_has_path(app.graph, "Pic.png")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleAttachments, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_attachments
+        assert app.graph.nodes.len() == 5u64
+        assert layout_has_path(app.graph, "Pic.png")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleAttachments, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let before_edges = app.graph.edges.len()
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleTags, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_tags
+        assert app.graph.nodes.len() == 5u64
+        assert layout_has_path(app.graph, "#topic")
+        assert app.graph.edges.len() >= before_edges
+        assert app.graph.edges.len() == before_edges + 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleTags, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleOrphans, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.graph_orphans
+        assert app.graph.nodes.len() == 3u64
+        assert !layout_has_path(app.graph, "Orphan.md")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleOrphans, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleExistingOnly, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_existing_only
+        assert app.graph.nodes.len() == 3u64
+        assert !layout_has_path(app.graph, "Missing.md")
+    }
+}
+
+test "graph local toggle and depth restrict the neighbourhood" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-graph-local")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "[[B]]\n")
+        let _ = amethyst.vault.write(root, "B.md", "[[C]]\n")
+        let _ = amethyst.vault.write(root, "C.md", "[[D]]\n")
+        let _ = amethyst.vault.write(root, "D.md", "end\n")
+        let _ = amethyst.vault.write(root, "X.md", "isolated\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "A.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.graph.nodes.len() == 5u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleLocal, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_local
+        assert app.graph_depth == 1u64
+        assert app.graph.nodes.len() == 2u64
+        assert layout_has_path(app.graph, "A.md")
+        assert layout_has_path(app.graph, "B.md")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetDepth(3.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_depth == 3u64
+        assert app.graph.nodes.len() == 4u64
+        assert !layout_has_path(app.graph, "X.md")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetDepth(9.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_depth == 5u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleLocal, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.graph_local
+        assert app.graph.nodes.len() == 5u64
+    }
+}
+
+test "graph display sliders update app state and render widths" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-graph-display")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "[[B]]\n")
+        let _ = amethyst.vault.write(root, "B.md", "nothing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetView(.Graph), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphToggleFilters, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let base_line = max_line_half_width(w.slab.v.decl.strokes.clone())
+        let base_arc = max_arc_half_width(w.slab.v.decl.strokes.clone())
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetNodeSize(2.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetLinkThickness(4.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_node_size == 2.0
+        assert app.graph_link_thickness == 4.0
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let big_line = max_line_half_width(w.slab.v.decl.strokes.clone())
+        let big_arc = max_arc_half_width(w.slab.v.decl.strokes.clone())
+        assert big_arc > base_arc
+        assert big_line > base_line
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetNodeSize(99.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.GraphSetLinkThickness(0.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.graph_node_size == 5.0
+        assert app.graph_link_thickness == 0.1
+    }
+}
+
+test "graph panel contains filter controls and display sliders" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-graph-panel2")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "[[Beta]]\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "nothing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.graph_filters_open = true
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 800.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetView(.Graph), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let panel = ui.key("root").child("body").child("center").child("pane").child("graph").child("graph-area").child("g-panel-wrap").child("g-panel")
+        assert w.slab.shown.find(panel.child("gp-tags-row")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-attach-row")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-orphan-row")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-existing-row")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-local-row")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-depth")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-node-size")) is .Some(_)
+        assert w.slab.shown.find(panel.child("gp-link-thick")) is .Some(_)
+    }
+}
