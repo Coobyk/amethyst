@@ -1397,3 +1397,161 @@ test "backlinks link button inserts wikilink and refreshes backlinks" {
         assert w.slab.shown.find(scroll.child("bl-un0")) is .None
     }
 }
+
+test "tab drag reorders tabs and splits at the pane edge" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tab-drag")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let _ = amethyst.vault.write(root, "C.md", "c\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.panes[0u64].tabs.clear()
+        amethyst.open_note(mut app, "A.md")
+        amethyst.open_note(mut app, "B.md")
+        amethyst.open_note(mut app, "C.md")
+        assert app.panes[0u64].tabs.len() == 3u64
+        assert app.panes[0u64].tabs[0u64].path == "A.md"
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TabDown(0u64, 0u64, 100.0f32, 20.0f32, 120.0f32, 0.0f32, 1000.0f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TabMove(0u64, 340.0f32, 20.0f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.tab_drag_active
+        assert app.tab_drop_index == 2u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-drop-b-2")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TabUp(0u64, 340.0f32, 20.0f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].path == "B.md"
+        assert app.panes[0u64].tabs[1u64].path == "C.md"
+        assert app.panes[0u64].tabs[2u64].path == "A.md"
+        assert app.panes[0u64].active == 2u64
+        // Drag the middle tab into the left half of the content area to split the pane.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TabDown(0u64, 1u64, 100.0f32, 20.0f32, 120.0f32, 0.0f32, 1000.0f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TabMove(0u64, 200.0f32, 300.0f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.tab_drop_split == 1u8
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.TabUp(0u64, 200.0f32, 300.0f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes.len() == 2u64
+        assert app.panes[0u64].tabs.len() == 1u64 && app.panes[0u64].tabs[0u64].path == "C.md"
+        assert app.panes[1u64].tabs.len() == 2u64
+        assert app.active_pane == 0u64
+    }
+}
+
+test "reopen closed tab restores the last closed tab from shortcut and palette" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-reopen-tab")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "B.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert amethyst.current_tab(app) == .Some("B.md")
+        w.input_with(mut app, .Key { key: .Char { ch: 119u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 1u64
+        w.input_with(mut app, .Key { key: .Char { ch: 116u32 }, mods: ui.Mods { cmd: true, shift: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 2u64
+        assert amethyst.current_tab(app) == .Some("B.md")
+        w.input_with(mut app, .Key { key: .Char { ch: 119u32 }, mods: ui.Mods { cmd: true } }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 1u64
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteRun("Workspace: Reopen closed tab".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 2u64
+        assert amethyst.current_tab(app) == .Some("B.md")
+    }
+}
+
+test "stacked tabs toggle renders a vertical tab list" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-stacked-tabs")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "A.md", "a\n")
+        let _ = amethyst.vault.write(root, "B.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "B.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteRun("Workspace: Toggle stacked tabs".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.stacked_tabs
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let pane = ui.key("root").child("body").child("center").child("pane")
+        assert w.slab.shown.find(pane.child("stacked-tabs")) is .Some(_)
+        assert w.slab.shown.find(pane.child("stacked-tabs").child("stk-0")) is .Some(_)
+        assert w.slab.shown.find(pane.child("stacked-tabs").child("stk-1")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-0")) is .None
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleStackedTabs, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.stacked_tabs
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(pane.child("stacked-tabs")) is .None
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-0")) is .Some(_)
+    }
+}
+
+test "overflow tab strip keeps the active tab visible with scroll chevrons" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tab-overflow")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        for i in 0..10u64 {
+            let _ = amethyst.vault.write(root, "Note${i}.md", "note ${i}\n")
+        }
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        app.panes[0u64].tabs.clear()
+        for i in 0..10u64 {
+            amethyst.open_note(mut app, "Note${i}.md")
+        }
+        assert app.panes[0u64].tabs.len() == 10u64
+        assert app.panes[0u64].active == 9u64
+        let w = ui.Scene.open<amethyst.Msg>(64, 900.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let tabbar = ui.key("root").child("body").child("center").child("tabbar")
+        assert w.slab.shown.find(tabbar.child("tab-9")) is .Some(_)
+        assert w.slab.shown.find(tabbar.child("tab-0")) is .None
+        assert w.slab.shown.find(tabbar.child("tb-left")) is .Some(_)
+        assert w.slab.shown.find(tabbar.child("tb-right")) is .None
+        assert w.slab.shown.find(tabbar.child("tb-list")) is .Some(_)
+    }
+}
+
+test "pointer clicks on tab chrome switch tabs and close the active tab" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-tab-pointer")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "beta\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Beta.md")
+        assert amethyst.current_tab(app) == .Some("Beta.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let tabbar = ui.key("root").child("body").child("center").child("tabbar")
+        let ix = w.slab.shown.find(tabbar.child("tab-0")) ?? u64.MAX
+        assert ix != u64.MAX
+        let r0 = w.slab.shown.presented[ix]
+        w.input_with(mut app, .Down { x: r0.x + 20.0, y: r0.y + 14.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: r0.x + 20.0, y: r0.y + 14.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.current_tab(app) == .Some("Alpha.md")
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let xix = w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-0").child("face").child("face-row").child("x")) ?? u64.MAX
+        assert xix != u64.MAX
+        let xr = w.slab.shown.presented[xix]
+        w.input_with(mut app, .Down { x: xr.x + xr.w * 0.5, y: xr.y + xr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        w.input_with(mut app, .Up { x: xr.x + xr.w * 0.5, y: xr.y + xr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs.len() == 1u64
+        assert amethyst.current_tab(app) == .Some("Beta.md")
+    }
+}

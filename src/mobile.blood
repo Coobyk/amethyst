@@ -9,12 +9,12 @@ fn mobile_title(s: App) -> str {
     if v.len() > 0u64 { v } else { "Amethyst".clone() }
 }
 
-fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w: f32) {
+fn draw_center(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w: f32, center_x: f32) {
     let vp = v.vp()
     let center_st = v.style(ui.Style { animate: true })
     v.col("center", ui.Box { h: .Fill, w: .Fill, gap: 0.0, style: center_st }, |mut v| {
         if !s.mobile && s.ready && (s.overlay == .None || s.overlay == .LinkSuggest) {
-            draw_tabbar(s, mut v, p)
+            draw_tabbar(s, mut v, p, center_w, center_x)
         }
         if s.overlay != .None && s.overlay != .LinkSuggest {
             draw_overlay(s, mut v, p, center_w)
@@ -101,7 +101,7 @@ fn draw_mobile(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f3
             icon_button(mut v, "m-side", "panel-right", p, s.right, 34.0, .ToggleRight)
         })
         v.stack("m-body", ui.Box { h: .Fill, w: .Fill }, |mut v| {
-            draw_center(s, mut v, p, width)
+            draw_center(s, mut v, p, width, 0.0)
             if s.overlay != .None && s.overlay != .LinkSuggest {
                 let scrim_st = v.style(ui.Style { bg: .Some(p.cover) })
                 v.row("overlay-scrim", ui.Box { h: .Fill, w: .Fill, style: scrim_st }, |mut v| {

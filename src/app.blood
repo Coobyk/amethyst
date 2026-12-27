@@ -102,6 +102,13 @@ pub enum Msg {
     NewTab
     CycleTab(i64)
     SelectTab(u64)
+    ReopenClosedTab
+    ToggleStackedTabs
+    TabScroll(u64)
+    TabDown(u64, u64, f32, f32, f32, f32, f32)
+    TabMove(u64, f32, f32)
+    TabUp(u64, f32, f32)
+    TabCancel
     FindOpen
     ReplaceOpen
     CloseFind
@@ -330,6 +337,20 @@ pub struct App {
     pub find_query: str
     pub replace_query: str
     pub folds: Map<str, Vec<u64>>
+    pub closed_tabs: Vec<str>
+    pub stacked_tabs: bool
+    pub tab_scroll: u64
+    pub tab_scroll_auto: bool
+    pub tab_drag_pane: u64
+    pub tab_drag_index: u64
+    pub tab_drag_active: bool
+    pub tab_drag_x0: f32
+    pub tab_drag_y0: f32
+    pub tab_drag_w: f32
+    pub tab_drag_center_x: f32
+    pub tab_drag_center_w: f32
+    pub tab_drop_index: u64
+    pub tab_drop_split: u8
 }
 
 pub fn fresh_app() -> App {
@@ -461,6 +482,20 @@ pub fn fresh_app() -> App {
         find_query: ""
         replace_query: ""
         folds: Map.new()
+        closed_tabs: []
+        stacked_tabs: false
+        tab_scroll: 0u64
+        tab_scroll_auto: true
+        tab_drag_pane: u64.MAX
+        tab_drag_index: 0u64
+        tab_drag_active: false
+        tab_drag_x0: 0.0
+        tab_drag_y0: 0.0
+        tab_drag_w: 120.0
+        tab_drag_center_x: 0.0
+        tab_drag_center_w: 0.0
+        tab_drop_index: 0u64
+        tab_drop_split: 0u8
     }
 }
 
@@ -711,6 +746,7 @@ pub fn open_note_raw(mut s: App, path: str) needs { std.sys.Fs } {
                 s.overlay = .None
                 s.sel_anchor = s.panes[pi].tabs[ti].cursor
                 s.sel_drag = false
+                s.tab_scroll_auto = true
                 return
             }
         }
@@ -728,6 +764,7 @@ pub fn open_note_raw(mut s: App, path: str) needs { std.sys.Fs } {
     s.panes[pi].active = s.panes[pi].tabs.len() - 1u64
     s.panes[pi].view = vw
     s.overlay = .None
+    s.tab_scroll_auto = true
     if active_tab_index(s) is .Some(ti) { s.sel_anchor = s.panes[active_pane(s)].tabs[ti].cursor }
     s.sel_drag = false
     if s.index_dirty { rebuild_index(mut s) }
@@ -745,6 +782,15 @@ pub fn close_tab(mut s: App, pi: u64, ti: u64) needs { std.sys.Fs, std.sys.Proce
     if s.panes[pi].active > ti { s.panes[pi].active -= 1u64 }
     if s.panes[pi].active >= s.panes[pi].tabs.len() && s.panes[pi].tabs.len() > 0u64 { s.panes[pi].active = s.panes[pi].tabs.len() - 1u64 }
     if s.panes[pi].tabs.len() == 0u64 { s.panes[pi].active = 0u64 }
+    if removed.len() > 0u64 {
+        s.closed_tabs.push(removed.clone())
+        while s.closed_tabs.len() > 20u64 {
+            let kept: Vec<str> = []
+            for i in 1..s.closed_tabs.len() { kept.push(s.closed_tabs[i].clone()) }
+            s.closed_tabs = kept
+        }
+    }
+    s.tab_scroll_auto = true
     s.status = "Closed ${removed}"
 }
 

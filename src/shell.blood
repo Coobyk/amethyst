@@ -41,6 +41,8 @@ pub fn palette_commands() -> Vec<str> {
     c.push("File explorer: New canvas".clone())
     c.push("Workspace: New tab".clone())
     c.push("Workspace: Close current tab".clone())
+    c.push("Workspace: Reopen closed tab".clone())
+    c.push("Workspace: Toggle stacked tabs".clone())
     c.push("Workspace: Rename file".clone())
     c.push("Workspace: Delete file".clone())
     c.push("Workspace: Split right".clone())
@@ -97,6 +99,7 @@ pub fn command_hotkey(name: str) -> str {
     else if n == "New note in new pane" { "Ctrl+Shift+N".clone() }
     else if n == "New tab" { "Ctrl+T".clone() }
     else if n == "Close current tab" { "Ctrl+W".clone() }
+    else if n == "Reopen closed tab" { "Ctrl+Shift+T".clone() }
     else if n == "Rename file" { "F2".clone() }
     else if n == "Open settings" { "Ctrl+,".clone() }
     else if n == "Open help" { "F1".clone() }
@@ -194,7 +197,32 @@ fn draw_tab_ear(mut c: ui.canvas.Ctx, right: bool, p: amethyst.theme.Palette) {
     c.arc(center, r, a_start, a_end, ui.canvas.StrokeStyle { width: 1.0, ink: p.border })
 }
 
-fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
+fn tab_visible_capacity(center_w: f32) -> u64 {
+    let chrome = 188.0f32
+    let avail = if center_w > chrome { center_w - chrome } else { 0.0f32 }
+    let cap = std.f32.floor(avail / 132.0).to_u64()
+    if cap < 1u64 { 1u64 } else { cap }
+}
+
+fn tab_window_start(active: u64, n: u64, max_vis: u64, auto: bool, requested: u64) -> u64 {
+    if n <= max_vis { return 0u64 }
+    let max_start = n - max_vis
+    if auto {
+        if active + 1u64 > max_vis {
+            let s = active + 1u64 - max_vis
+            if s > max_start { max_start } else { s }
+        } else { 0u64 }
+    } else {
+        if requested > max_start { max_start } else { requested }
+    }
+}
+
+fn draw_tab_drop_indicator(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.accent), radius: 1.0 })
+    v.rect(key, ui.Box { w: .Fixed(2.0), h: .Fixed(29.0), style: st })
+}
+
+fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w: f32, center_x: f32) {
     let strip = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { top: 5.0, bottom: 0.0, left: 8.0, right: 8.0, specified: true } })
     v.row("tabbar", ui.Box { gap: 2.0, style: strip, h: .Fixed(amethyst.theme.HEADER_H), align: .End }, |mut v| {
         if !s.sidebar {
@@ -207,55 +235,88 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         let face_st = v.style(ui.Style { bg: .Some(p.tab_active), border_w: 1.0, border: .Some(p.border), radii: .Some(ui.CornerRadii.new(10.0, 10.0, 0.0, 0.0)), animate: true })
         let cover_st = v.style(ui.Style { bg: .Some(p.tab_active) })
         let tab_names: Vec<str> = []
-        for i in 0..top_tabs.len() {
-            let t = top_tabs[i].clone()
-            let selected = i == top_act
-            let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.faint }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
-            let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.selected), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: amethyst.theme.RADIUS_S, animate: true })
-            let tab_path = t.path.clone()
+        for t in top_tabs {
             let raw = amethyst.util.stem(t.path.clone())
             let fallback = if vault_label.len() > 0u64 { vault_label.clone() } else { "Untitled".clone() }
-            let shown = if raw.len() > 0u64 { raw } else { fallback }
-            tab_names.push(shown.clone())
-            let label = "${shown}${if t.dirty { " •" } else { "" }}"
-            if selected {
-                v.row_ix(i, ui.Box { gap: 0.0, h: .Fixed(29.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center }, |mut v| {
-                    v.on_click(.SwitchTab(api, i))
-                    v.canvas_static("ear-l", ui.Size { w: 10.0, h: 29.0 }, |mut c: ui.canvas.Ctx| { draw_tab_ear(mut c, false, p) })
-                    v.col("face", ui.Box { w: .Fill, h: .Fixed(29.0), gap: 0.0, style: face_st }, |mut v| {
-                        v.row("face-row", ui.Box { gap: 4.0, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 8.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
-                            if t.path.ends_with(".canvas") {
-                                tiny_icon(mut v, "ic", "canvas", p.muted, 14.0)
-                            }
-                            v.text("t", label.clone(), ts)
-                            v.text("x", "×", xs)
-                            v.on_click(.CloseTab(api, i))
-                        })
-                        v.rect("cover", ui.Box { w: .Fill, h: .Fixed(1.0), style: cover_st })
-                    })
-                    v.canvas_static("ear-r", ui.Size { w: 10.0, h: 29.0 }, |mut c: ui.canvas.Ctx| { draw_tab_ear(mut c, true, p) })
-                })
-            } else {
-                let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, animate: true })
-                v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(29.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center, pad: ui.Insets { left: 8.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
-                    v.on_click(.SwitchTab(api, i))
-                    if t.path.ends_with(".canvas") {
-                        tiny_icon(mut v, "ic", "canvas", p.muted, 14.0)
-                    }
-                    v.text("t", label.clone(), ts)
-                })
-            }
-
-            v.on_input { move e => match e.kind {
-                .Down { button, .. } => {
-                    if button is .Right {
-                        .Send(.MenuOpen(amethyst.menu.for_tab(api, i, tab_path.clone(), e.rect.x + e.x, e.rect.y + e.y)))
-                    } else { .Pass }
-                }
-                _ => .Pass
-            } }
+            tab_names.push(if raw.len() > 0u64 { raw } else { fallback })
         }
-        icon_button_wh(mut v, "tb-new", "plus", p, false, 28.0, 28.0, .NewTab)
+        if !s.stacked_tabs {
+            let n = top_tabs.len()
+            let cap = tab_visible_capacity(center_w)
+            let start = tab_window_start(top_act, n, cap, s.tab_scroll_auto, s.tab_scroll)
+            let end = if start + cap > n { n } else { start + cap }
+            let dragging = s.tab_drag_active && s.tab_drag_pane == api
+            if start > 0u64 {
+                icon_button_wh(mut v, "tb-left", "chevron-left", p, false, 24.0, 28.0, .TabScroll(start - 1u64))
+            }
+            for i in start..end {
+                let t = top_tabs[i].clone()
+                let selected = i == top_act
+                let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.faint }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.selected), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: amethyst.theme.RADIUS_S, animate: true })
+                let tab_path = t.path.clone()
+                let raw = amethyst.util.stem(t.path.clone())
+                let fallback = if vault_label.len() > 0u64 { vault_label.clone() } else { "Untitled".clone() }
+                let shown = if raw.len() > 0u64 { raw } else { fallback }
+                let label = "${shown}${if t.dirty { " •" } else { "" }}"
+                let tab_key = "tab-${i}"
+                let show_before = dragging && s.tab_drop_split == 0u8 && s.tab_drop_index == i && s.tab_drop_index <= s.tab_drag_index
+                let show_after = dragging && s.tab_drop_split == 0u8 && s.tab_drop_index == i && s.tab_drop_index > s.tab_drag_index
+                if show_before { draw_tab_drop_indicator(mut v, "tab-drop-a-${i}", p) }
+                if selected {
+                    v.row(tab_key, ui.Box { gap: 0.0, h: .Fixed(29.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center }, |mut v| {
+                        v.on_click(.SwitchTab(api, i))
+                        v.canvas_static("ear-l", ui.Size { w: 10.0, h: 29.0 }, |mut c: ui.canvas.Ctx| { draw_tab_ear(mut c, false, p) })
+                        v.col("face", ui.Box { w: .Fill, h: .Fixed(29.0), gap: 0.0, style: face_st }, |mut v| {
+                            v.row("face-row", ui.Box { gap: 4.0, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 8.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+                                if t.path.ends_with(".canvas") {
+                                    tiny_icon(mut v, "ic", "canvas", p.muted, 14.0)
+                                }
+                                v.text("t", label.clone(), ts)
+                                v.text("x", "×", xs)
+                                v.on_click(.CloseTab(api, i))
+                            })
+                            v.rect("cover", ui.Box { w: .Fill, h: .Fixed(1.0), style: cover_st })
+                        })
+                        v.canvas_static("ear-r", ui.Size { w: 10.0, h: 29.0 }, |mut c: ui.canvas.Ctx| { draw_tab_ear(mut c, true, p) })
+                    })
+                } else {
+                    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, animate: true })
+                    v.row(tab_key, ui.Box { gap: 4.0, style: st, h: .Fixed(29.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center, pad: ui.Insets { left: 8.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+                        v.on_click(.SwitchTab(api, i))
+                        if t.path.ends_with(".canvas") {
+                            tiny_icon(mut v, "ic", "canvas", p.muted, 14.0)
+                        }
+                        v.text("t", label.clone(), ts)
+                    })
+                }
+                if show_after { draw_tab_drop_indicator(mut v, "tab-drop-b-${i}", p) }
+
+                v.on_input { move e => match e.kind {
+                    .Down { button, .. } => {
+                        if button is .Right {
+                            .Send(.MenuOpen(amethyst.menu.for_tab(api, i, tab_path.clone(), e.rect.x + e.x, e.rect.y + e.y)))
+                        } else if button is .Middle {
+                            .Send(.CloseTab(api, i))
+                        } else {
+                            .Send(.TabDown(api, i, e.rect.x + e.x, e.rect.y + e.y, e.rect.w, center_x, center_w))
+                        }
+                    },
+                    .Move => .Send(.TabMove(api, e.rect.x + e.x, e.rect.y + e.y)),
+                    .Up { .. } => .Send(.TabUp(api, e.rect.x + e.x, e.rect.y + e.y)),
+                    .Cancel => .Send(.TabCancel),
+                    _ => .Pass
+                } }
+            }
+            if dragging && s.tab_drop_split == 0u8 && s.tab_drop_index >= n && n > 0u64 {
+                draw_tab_drop_indicator(mut v, "tab-drop-end", p)
+            }
+            if end < n {
+                icon_button_wh(mut v, "tb-right", "chevron-right", p, false, 24.0, 28.0, .TabScroll(start + 1u64))
+            }
+            icon_button_wh(mut v, "tb-new", "plus", p, false, 28.0, 28.0, .NewTab)
+        }
+        icon_button_wh(mut v, "tb-stack", "rows", p, s.stacked_tabs, 28.0, 28.0, .ToggleStackedTabs)
         v.spacer("grow", .Fill, .Fixed(1.0))
         let list_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
         let list_ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY)
@@ -999,6 +1060,43 @@ fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, wi
     let border = if multi && is_active { p.accent } else { p.border }
     let frame = v.style(ui.Style { bg: .Some(p.bg), border_w: if multi { 1.0 } else { 0.0 }, border: .Some(border), animate: true })
     v.col("pane", ui.Box { h: .Fill, w: .Fill, style: frame }, |mut v| {
+        if s.stacked_tabs && pane.tabs.len() > 0u64 {
+            let act = if pane.active >= pane.tabs.len() { pane.tabs.len() - 1u64 } else { pane.active }
+            let rail_bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.xy(6.0, 4.0) })
+            v.col("stacked-tabs", ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: rail_bg }, |mut v| {
+                for ti in 0..pane.tabs.len() {
+                    let t = pane.tabs[ti].clone()
+                    let selected = ti == act
+                    let st = v.style(ui.Style { bg: .Some(if selected { p.tab_active } else { ui.Color.clear() }), hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, animate: true })
+                    let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                    let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.selected), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: amethyst.theme.RADIUS_S, animate: true })
+                    let label = "${tab_title(t.path.clone(), t.view)}${if t.dirty { " •" } else { "" }}"
+                    v.row("stk-${ti}", ui.Box { gap: 6.0, h: .Fixed(28.0), w: .Fill, align: .Center, style: st, pad: ui.Insets { left: 8.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+                        v.on_click(.SwitchTab(pi, ti))
+                        if t.path.ends_with(".canvas") { tiny_icon(mut v, "ic", "canvas", p.muted, 14.0) }
+                        v.text("t", label.clone(), ts)
+                        v.spacer("g", .Fill, .Fixed(1.0))
+                        if selected {
+                            v.text("x", "×", xs)
+                            v.on_click(.CloseTab(pi, ti))
+                        }
+                    })
+                }
+                let add_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, animate: true })
+                v.row("stk-add", ui.Box { gap: 4.0, h: .Fixed(28.0), w: .Fill, align: .Center, style: add_st }, |mut v| {
+                    v.on_click(.NewTab)
+                    tiny_icon(mut v, "ic", "plus", p.muted, 14.0)
+                    v.text("t", "New tab", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) }))
+                })
+            })
+        }
+        if s.tab_drag_active && s.tab_drag_pane == pi && s.tab_drop_split != 0u8 {
+            let side_label = if s.tab_drop_split == 1u8 { "Drop to split left" } else { "Drop to split right" }
+            let preview_st = v.style(ui.Style { bg: .Some(p.accent_soft), pad: ui.Insets.xy(8.0, 4.0) })
+            v.row("split-preview", ui.Box { h: .Fixed(24.0), w: .Fill, align: .Center, style: preview_st }, |mut v| {
+                v.text("t", side_label, v.style(ui.Style { color: .Some(p.accent), font: ui.Font.sized(12.0, amethyst.fonts.MEDIUM) }))
+            })
+        }
         if multi {
             v.row("mini-tabs", ui.Box { h: .Fixed(30.0), gap: 2.0, pad: ui.Insets.xy(6.0, 3.0) }, |mut v| {
                 for ti in 0..pane.tabs.len() {
