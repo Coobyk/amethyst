@@ -574,9 +574,9 @@ test "status bar shows word and character count for a note" {
         let sh = ui.Window.headless(.Dark)
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("words")) is .Some(_)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("chars")) is .Some(_)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("read")) is .None
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("words")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("chars")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("read")) is .None
     }
 }
 
@@ -614,16 +614,16 @@ test "status counts handle an empty note and a very long note" {
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert app.panes[0u64].tabs[0u64].path == "Empty.md"
-        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status").child("words")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status").child("chars")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("words")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("chars")) is .Some(_)
         amethyst.open_note(mut app, "Long.md")
         assert app.panes[0u64].tabs[app.panes[0u64].active].path == "Long.md"
         let nw = amethyst.markdown.count_words(amethyst.active_text(app))
         assert nw == 700u64
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("words")) is .Some(_)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status").child("chars")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("words")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("chars")) is .Some(_)
     }
 }
 
@@ -683,7 +683,7 @@ test "status bar shows backlinks properties and editor mode" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let base = ui.key("root").child("status-layer").child("status")
+        let base = ui.key("root").child("status-layer").child("status-card").child("status")
         assert w.slab.shown.find(base.child("sb-backlinks")) is .Some(_)
         assert w.slab.shown.find(base.child("sb-props")) is .Some(_)
         assert w.slab.shown.find(base.child("sb-mode")) is .Some(_)
@@ -1726,5 +1726,91 @@ test "audio and PDF embeds render player controls and open attachment tab" {
         assert amethyst.current_tab(app) == .Some("doc.pdf")
         let pi = app.panes[0u64].active
         assert app.panes[0u64].tabs[pi].view is .Attachment
+    }
+}
+
+test "status bar renders restyled card and toggles via palette" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-status-style")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let card = ui.key("root").child("status-layer").child("status-card")
+        assert w.slab.shown.find(card) is .Some(_)
+        assert w.slab.shown.find(card.child("status-edge")) is .Some(_)
+        assert w.slab.shown.find(card.child("status")) is .Some(_)
+        assert amethyst.palette_commands().contains("App: Toggle status bar")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.PaletteRun("App: Toggle status bar".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert !app.status_bar
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(card) is .None
+    }
+}
+
+test "toast appears for save and expires or dismisses on click" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-toast")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Note.md", "hello\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("\nmore".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.toasts.len() >= 1u64
+        assert app.toasts[app.toasts.len() - 1u64].ok
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let toasts_root = ui.key("root").child("status-layer").child("toasts")
+        assert w.slab.shown.find(toasts_root.child("toast-0")) is .Some(_)
+        assert w.slab.shown.find(toasts_root.child("toast-0").child("toast-msg-0")) is .Some(_)
+        for _i in 0..8u64 {
+            ui.dispatch_with(mut w, mut app, amethyst.Msg.Noop, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        }
+        assert app.toasts.len() == 0u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(toasts_root) is .None
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.EditorText("\nagain".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.toasts.len() == 1u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert w.slab.shown.find(toasts_root.child("toast-0")) is .Some(_)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ToastDismiss(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        assert app.toasts.len() == 0u64
+        assert w.slab.shown.find(toasts_root) is .None
+    }
+}
+
+test "failed rename shows an error toast" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-toast-err")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Alpha.md", "a\n")
+        let _ = amethyst.vault.write(root, "Beta.md", "b\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        amethyst.open_note(mut app, "Alpha.md")
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.RenameOpen, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetRenameName("Beta".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ConfirmRename, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .Rename
+        assert app.toasts.len() == 1u64
+        assert !app.toasts[0u64].ok
+        assert app.toasts[0u64].message == "There's already a file with the same name"
+        assert app.dialog_error.len() > 0u64
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+        let toasts_root = ui.key("root").child("status-layer").child("toasts")
+        assert w.slab.shown.find(toasts_root.child("toast-0")) is .Some(_)
+        assert w.slab.shown.find(toasts_root.child("toast-0").child("toast-dot-0")) is .Some(_)
     }
 }
