@@ -2200,12 +2200,13 @@ fn open_in_new_tab(mut s: App, path: str) needs { std.sys.Fs } {
     ensure_pane(mut s)
     let pi = active_pane(s)
     let p = path.trim().clone()
-    let text = s.contents.lookup(p.clone()) ?? amethyst.vault.read(s.vault, p.clone())
-    let is_canvas = p.ends_with(".canvas")
+    let text = if amethyst.view_for_path(p.clone()) is .Attachment { "".clone() } else { s.contents.lookup(p.clone()) ?? amethyst.vault.read(s.vault, p.clone()) }
+    let vw = amethyst.view_for_path(p.clone())
+    let is_canvas = vw is .Canvas
     let cv = if is_canvas { amethyst.canvas.parse(text.clone()) } else { amethyst.canvas.empty() }
-    let vw = if is_canvas { ViewKind.Canvas } else { ViewKind.Note }
     let end_at = text.len()
     touch_recent(mut s, p.clone())
+    amethyst.ensure_attachment_thumb(mut s, p.clone())
     s.panes[pi].tabs.push(Tab { path: p.clone(), text, cursor: end_at, dirty: false, view: vw, canvas: cv })
     s.panes[pi].active = s.panes[pi].tabs.len() - 1u64
     s.panes[pi].view = vw

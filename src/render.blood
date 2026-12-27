@@ -167,6 +167,85 @@ fn cols_for(width: f32, char_w: f32) -> u64 {
 /// Reading view is read-only: typing does nothing there (switch to editing with
 /// the mode toggle or Mod+E). Scrolling and clicking links are handled by the
 /// preview nodes themselves.
+pub fn draw_attachment(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
+    let p = amethyst.theme.th(s.dark)
+    let kind = amethyst.markdown.media_kind(tab.path.clone())
+    let name = amethyst.util.basename(tab.path.clone())
+    let content_w = if width > 760.0 { 760.0 } else if width < 260.0 { 260.0 } else { width }
+    let muted_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+    let name_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(15.0, amethyst.fonts.MEDIUM) })
+    let card_st = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 10.0, pad: ui.Insets.all(16.0) })
+    let icon_name = if kind == "image" { "image" } else if kind == "audio" { "music" } else if kind == "video" { "video" } else { "file" }
+    let kind_label = if kind == "image" { "Image attachment" } else if kind == "audio" { "Audio attachment" } else if kind == "video" { "Video attachment" } else if kind == "pdf" { "PDF document" } else { "Attachment" }
+    v.row("attachment-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+        v.spacer("al", .Fill, .Fixed(1.0))
+        v.col("attachment-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
+            v.scroll("attachment-scroll", ui.Box { h: .Fill, w: .Fill, gap: 10.0, pad: ui.Insets { top: 32.0, bottom: 32.0, left: 32.0, right: 32.0, specified: true } }) { mut v =>
+                v.col("attachment-body", ui.Box { w: .Fill, gap: 10.0, align: .Center }, |mut v| {
+                    if kind == "image" && s.thumbs.lookup(tab.path.clone()) is .Some(th) {
+                        let cols = th.w
+                        let rows = th.h
+                        let cells = th.cells.clone()
+                        let max_w = if content_w - 80.0 < 640.0 { content_w - 80.0 } else { 640.0 }
+                        let max_h = 520.0f32
+                        let sx = max_w / cols.to_f32()
+                        let sy = max_h / rows.to_f32()
+                        let cw = if sx < sy { sx } else { sy }
+                        let disp_w = cw * cols.to_f32()
+                        v.col("att-image", ui.Box { gap: 6.0, style: card_st, align: .Center }, |mut v| {
+                            v.col("att-imgwrap", ui.Box { gap: 0.0, w: .Fixed(disp_w) }, |mut v| {
+                                for gy in 0..rows {
+                                    v.canvas_static("att-ir${gy}", ui.Size { w: disp_w, h: cw }, |mut c: ui.canvas.Ctx| {
+                                        for gx in 0..cols {
+                                            let cell = cells[gy * cols + gx]
+                                            let col = amethyst.thumb.cell_color(cell)
+                                            let x0 = gx.to_f32() * cw
+                                            let x1 = x0 + cw
+                                            c.tri_solid(ui.canvas.Pt.new(x0, 0.0), ui.canvas.Pt.new(x1, 0.0), ui.canvas.Pt.new(x1, cw), col, 0u32)
+                                            c.tri_solid(ui.canvas.Pt.new(x0, 0.0), ui.canvas.Pt.new(x1, cw), ui.canvas.Pt.new(x0, cw), col, 0u32)
+                                        }
+                                    })
+                                }
+                            })
+                            v.text("att-cap", "${name} · ${cols}×${rows}", muted_st)
+                        })
+                    } else if kind == "audio" {
+                        let playing = s.audio_playing == tab.path
+                        v.col("att-audio", ui.Box { gap: 10.0, style: card_st, align: .Center, w: .Fill }, |mut v| {
+                            v.canvas_static("att-icon", ui.Size { w: 44.0, h: 44.0 }, |mut c: ui.canvas.Ctx| {
+                                amethyst.icons.draw_icon(mut c, "music", 0.0, 0.0, 44.0, p.accent)
+                            })
+                            v.text("att-name", name.clone(), name_st)
+                            v.text("att-kind", if playing { "Playing" } else { "Audio attachment" }, muted_st)
+                            v.row("att-controls", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                                if playing {
+                                    action_button(mut v, "att-stop", "Stop", p, false, .StopAudio)
+                                } else {
+                                    action_button(mut v, "att-play", "Play", p, true, .PlayAudio(tab.path.clone()))
+                                }
+                                action_button(mut v, "att-open", "Open externally", p, false, .OpenAttachment(tab.path.clone()))
+                            })
+                        })
+                    } else {
+                        let card_key = if kind == "pdf" { "att-pdf" } else if kind == "image" { "att-image" } else if kind == "video" { "att-video" } else { "att-file" }
+                        v.col(card_key, ui.Box { gap: 10.0, style: card_st, align: .Center, w: .Fill }, |mut v| {
+                            v.canvas_static("att-icon", ui.Size { w: 44.0, h: 44.0 }, |mut c: ui.canvas.Ctx| {
+                                amethyst.icons.draw_icon(mut c, icon_name, 0.0, 0.0, 44.0, p.accent)
+                            })
+                            v.text("att-name", name.clone(), name_st)
+                            v.text("att-kind", kind_label, muted_st)
+                            v.row("att-controls", ui.Box { gap: 8.0, h: .Hug, align: .Center }, |mut v| {
+                                action_button(mut v, "att-open", "Open externally", p, true, .OpenAttachment(tab.path.clone()))
+                            })
+                        })
+                    }
+                })
+            }
+        })
+        v.spacer("ar", .Fill, .Fixed(1.0))
+    })
+}
+
 fn preview_event(e: ui.InputEvent) -> ui.Reply<Msg> {
     let _ = e
     .Pass
@@ -470,8 +549,15 @@ fn draw_match_segments(mut v: ui.View<Msg>, span: amethyst.editor.LineSpan, text
     if is_cursor && !cursor_done { v.text("cur", "▏", cur_st) }
 }
 
+/// Markdown is rendered live only on the Live Preview editing surface. In
+/// Source (raw) mode and on the source half of a split, lines stay verbatim.
+pub fn source_live_render(mode: EditMode, live_preview: bool) -> bool {
+    (mode is .Source) && live_preview
+}
+
 pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
     let p = amethyst.theme.th(s.dark)
+    let live = source_live_render(s.mode, s.live_preview)
     let font = ui.Font.sized(16.0, amethyst.fonts.REGULAR)
     let char_w = 8.0
     let base_line_h = 24.0
@@ -562,7 +648,7 @@ pub fn draw_source(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) -> bool {
                                 if after.len() > 0u64 { v.text("post", after.clone(), base) }
                             } else {
                                 let raw = tab.text[span.start..span.end].clone()
-                                if !s.live_preview {
+                                if !live {
                                     v.text("raw", if raw.len() == 0u64 { " " } else { raw.clone() }, base)
                                 } else if lvl > 0u64 {
                                     let shown = if raw.len() > lvl { raw[(lvl + 1u64)..].clone() } else { "".clone() }
