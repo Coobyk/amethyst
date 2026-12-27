@@ -34,6 +34,7 @@ fn overlay_query_id(s: App) -> ui.Id {
     if s.overlay is .Template { return base.child("tpl-card").child("tpl-query") }
     if s.overlay is .Search { return base.child("search-card").child("search-query") }
     if s.overlay is .Settings { return base.child("settings-card").child("settings-body").child("settings-pane").child("settings-search") }
+    if s.overlay is .CanvasPickNote || s.overlay is .CanvasPickMedia { return base.child("cp-card").child("cp-query") }
     base.child("qs-card").child("qs-query")
 }
 
@@ -109,7 +110,20 @@ fn refresh_overlay(mut s: App) {
                 }
             }
         }
+    } else if s.overlay is .CanvasPickNote || s.overlay is .CanvasPickMedia {
+        let media = s.overlay is .CanvasPickMedia
+        for f in s.files {
+            let keep = if media { canvas_media_file(f.clone()) } else { f.ends_with(".md") || f.ends_with(".canvas") }
+            if keep && (s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, f.clone()) > 0u64) {
+                if s.results.len() < 100u64 { s.results.push(f.clone()) }
+            }
+        }
     }
+}
+
+fn canvas_media_file(path: str) -> bool {
+    let n = amethyst.util.lower(path.clone())
+    n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg") || n.ends_with(".gif") || n.ends_with(".svg") || n.ends_with(".webp") || n.ends_with(".bmp") || n.ends_with(".pdf") || n.ends_with(".mp3") || n.ends_with(".wav") || n.ends_with(".ogg") || n.ends_with(".mp4") || n.ends_with(".webm") || n.ends_with(".mov") || n.ends_with(".m4a") || n.ends_with(".flac")
 }
 
 fn toggle_bookmark(mut s: App) needs { std.sys.Env, std.sys.Fs } {
@@ -579,6 +593,24 @@ fn accept_result(mut s: App, i: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         for r in kept { if next.len() < 100u64 { next.push(r.clone()) } }
         s.palette_recent = next
         run_command(mut s, name)
+    } else if s.overlay is .CanvasPickNote || s.overlay is .CanvasPickMedia {
+        if active_tab_index(s) is .Some(ti) {
+            let pi = active_pane(s)
+            if s.panes[pi].tabs[ti].view is .Canvas {
+                let cv = s.panes[pi].tabs[ti].canvas.clone()
+                let zoom = if cv.zoom > 0.01 { cv.zoom } else { 1.0 }
+                let aw = if s.canvas_pick_aw > 20.0 { s.canvas_pick_aw.to_f64() } else { 640.0 }
+                let ah = if s.canvas_pick_ah > 20.0 { s.canvas_pick_ah.to_f64() } else { 480.0 }
+                let cx = cv.view_x + (aw * 0.5) / zoom
+                let cy = cv.view_y + (ah * 0.5) / zoom
+                let prev = amethyst.canvas.encode(cv)
+                let _ = s.panes[pi].tabs[ti].canvas.add_file_card(cx - 200.0, cy - 200.0, name.clone())
+                canvas_commit(mut s, pi, ti, prev)
+                s.status = "Added ${amethyst.util.basename(name.clone())}"
+                s.status_ok = true
+            }
+        }
+        s.overlay = .None
     } else {
         let ov = s.overlay
         let hit_line = if i < s.result_lines.len() { s.result_lines[i] } else { 0u64 }
@@ -976,6 +1008,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     let id = s.panes[pi].tabs[ti].canvas.add_card(wx - 125.0 + off, wy - 30.0 + off, "New card".clone())
                     s.canvas_edit_id = id
                     s.canvas_edit_text = "New card".clone()
+                    s.canvas_edit_edge = u64.MAX
                     s.overlay = .CanvasText
                     canvas_commit(mut s, pi, ti, prev)
                 }
@@ -1768,6 +1801,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                                 } else {
                                     s.canvas_edit_id = nd.id.clone()
                                     s.canvas_edit_text = nd.text.clone()
+                                    s.canvas_edit_edge = u64.MAX
                                     s.overlay = .CanvasText
                                 }
                             } else if shift {
@@ -1784,6 +1818,14 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                                 s.canvas_drag_moved = false
                             }
                         }
+                    } else if target == 4u8 {
+                        let ei = amethyst.canvas.edge_hit(cv, wx, wy, (24.0 / zoom).to_f64())
+                        if ei != u64.MAX && clicks >= 2u8 {
+                            s.canvas_edit_id = ""
+                            s.canvas_edit_edge = ei
+                            s.canvas_edit_text = cv.edges[ei].label.clone()
+                            s.overlay = .CanvasText
+                        }
                     } else {
                         if clicks >= 2u8 {
                             s.panes[pi].tabs[ti].canvas.clear_selection()
@@ -1793,6 +1835,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                             let id = s.panes[pi].tabs[ti].canvas.add_card(wx - 125.0 + off, wy - 30.0 + off, "New card".clone())
                             s.canvas_edit_id = id
                             s.canvas_edit_text = "New card".clone()
+                            s.canvas_edit_edge = u64.MAX
                             s.overlay = .CanvasText
                             canvas_commit(mut s, pi, ti, prev)
                         } else {
@@ -1864,6 +1907,13 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                                 s.status_ok = true
                                 canvas_commit(mut s, pi, ti, prev)
                             }
+                        } else {
+                            let from = s.canvas_connect.clone()
+                            let nid = s.panes[pi].tabs[ti].canvas.add_card(wx - 125.0, wy - 30.0, "New card".clone())
+                            let _ = s.panes[pi].tabs[ti].canvas.connect(from, nid)
+                            s.status = "Connected cards"
+                            s.status_ok = true
+                            canvas_commit(mut s, pi, ti, prev)
                         }
                         s.canvas_connect = ""
                         s.canvas_connect_prev = ""
@@ -1976,10 +2026,27 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     let id = s.panes[pi].tabs[ti].canvas.add_card(cx - 125.0 + off, cy - 30.0 + off, "New card".clone())
                     s.canvas_edit_id = id
                     s.canvas_edit_text = "New card".clone()
+                    s.canvas_edit_edge = u64.MAX
                     s.overlay = .CanvasText
                     canvas_commit(mut s, pi, ti, prev)
                 }
             }
+        },
+        .CanvasPickNote(aw, ah) => {
+            s.canvas_pick_aw = aw
+            s.canvas_pick_ah = ah
+            s.overlay = .CanvasPickNote
+            s.query = ""
+            refresh_overlay(mut s)
+            cmds.focus(overlay_query_id(s))
+        },
+        .CanvasPickMedia(aw, ah) => {
+            s.canvas_pick_aw = aw
+            s.canvas_pick_ah = ah
+            s.overlay = .CanvasPickMedia
+            s.query = ""
+            refresh_overlay(mut s)
+            cmds.focus(overlay_query_id(s))
         },
         .CanvasDeleteSel => {
             if active_tab_index(s) is .Some(ti) {
@@ -2003,6 +2070,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     if i != u64.MAX {
                         s.canvas_edit_id = cv.sel.clone()
                         s.canvas_edit_text = cv.nodes[i].text.clone()
+                        s.canvas_edit_edge = u64.MAX
                         s.overlay = .CanvasText
                     }
                 }
@@ -2273,19 +2341,31 @@ fn canvas_edit_save(mut s: App) needs { std.sys.Fs } {
     if active_tab_index(s) is .Some(ti) {
         let pi = active_pane(s)
         if s.panes[pi].tabs[ti].view is .Canvas {
-            let id = s.canvas_edit_id.clone()
-            if id.len() > 0u64 {
+            if s.canvas_edit_edge != u64.MAX {
+                let ei = s.canvas_edit_edge
                 let txt = s.canvas_edit_text.clone()
                 let prev = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
-                if s.panes[pi].tabs[ti].canvas.set_text(id, txt) {
+                if s.panes[pi].tabs[ti].canvas.set_edge_label(ei, txt) {
                     canvas_commit(mut s, pi, ti, prev)
-                    s.status = "Card updated"
+                    s.status = "Label updated"
                     s.status_ok = true
+                }
+            } else {
+                let id = s.canvas_edit_id.clone()
+                if id.len() > 0u64 {
+                    let txt = s.canvas_edit_text.clone()
+                    let prev = amethyst.canvas.encode(s.panes[pi].tabs[ti].canvas)
+                    if s.panes[pi].tabs[ti].canvas.set_text(id, txt) {
+                        canvas_commit(mut s, pi, ti, prev)
+                        s.status = "Card updated"
+                        s.status_ok = true
+                    }
                 }
             }
         }
     }
     s.canvas_edit_id = ""
+    s.canvas_edit_edge = u64.MAX
     s.overlay = .None
 }
 

@@ -20,6 +20,7 @@ fn canvas_event(e: ui.InputEvent, cv: amethyst.canvas.Canvas) -> ui.Reply<Msg> {
             let port = amethyst.canvas.port_hit(cv, wx, wy, (18.0 / z).to_f64())
             if port.len() > 0u64 { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 2u8, mb)) }
             if amethyst.canvas.hit(cv, wx, wy) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 1u8, mb)) }
+            if amethyst.canvas.edge_hit(cv, wx, wy, (24.0 / z).to_f64()) != u64.MAX { return .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 4u8, mb)) }
             .Send(.CanvasDown(e.x, e.y, clicks.to_u8(), 0u8, mb))
         },
         .Move => .Send(.CanvasMove(e.x, e.y)),
@@ -43,40 +44,22 @@ fn canvas_frame(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, st: ui.can
 
 /// Canvas-space midpoint of one of the card's four edges: 0 right, 1 left, 2 top, 3 bottom.
 fn canvas_side_pt(nd: amethyst.canvas.CNode, side: u8) -> (f64, f64) {
-    if side == 0u8 { return (nd.x + nd.w, nd.y + nd.h * 0.5) }
-    if side == 1u8 { return (nd.x, nd.y + nd.h * 0.5) }
-    if side == 2u8 { return (nd.x + nd.w * 0.5, nd.y) }
-    (nd.x + nd.w * 0.5, nd.y + nd.h)
+    amethyst.canvas.side_point(nd, side)
 }
 
 fn canvas_normal(side: u8) -> (f32, f32) {
-    if side == 0u8 { return (1.0, 0.0) }
-    if side == 1u8 { return (-1.0, 0.0) }
-    if side == 2u8 { return (0.0, -1.0) }
-    (0.0, 1.0)
+    let n = amethyst.canvas.side_normal(side)
+    (n.0.to_f32(), n.1.to_f32())
 }
 
 /// Which two card sides a connection between `a` and `b` should use.
 fn canvas_side_pair(a: amethyst.canvas.CNode, b: amethyst.canvas.CNode) -> (u8, u8) {
-    let dx = (b.x + b.w * 0.5) - (a.x + a.w * 0.5)
-    let dy = (b.y + b.h * 0.5) - (a.y + a.h * 0.5)
-    let adx = if dx < 0.0 { 0.0 - dx } else { dx }
-    let ady = if dy < 0.0 { 0.0 - dy } else { dy }
-    if adx >= ady {
-        if dx >= 0.0 { return (0u8, 1u8) }
-        return (1u8, 0u8)
-    }
-    if dy >= 0.0 { return (3u8, 2u8) }
-    (2u8, 3u8)
+    amethyst.canvas.side_pair(a, b)
 }
 
 /// Resolve a stored side name ("right"/"left"/"top"/"bottom") to its index.
 fn canvas_side_index(name: str, fallback: u8) -> u8 {
-    if name == "right" { return 0u8 }
-    if name == "left" { return 1u8 }
-    if name == "top" { return 2u8 }
-    if name == "bottom" { return 3u8 }
-    fallback
+    amethyst.canvas.side_index(name, fallback)
 }
 
 /// Name shown in the header above file, link and group cards.
@@ -150,6 +133,28 @@ fn canvas_paint_text(s: App, cv: amethyst.canvas.Canvas, mut v: ui.View<Msg>, p:
             li += 1u64
         }
     }
+    for ei in 0..cv.edges.len() {
+        let e = cv.edges[ei].clone()
+        if e.label.len() == 0u64 { continue }
+        let cu = amethyst.canvas.edge_curve(cv, e)
+        if !cu.ok { continue }
+        let mid = amethyst.canvas.curve_at(cu, 0.5)
+        let mx = ((mid.0 - vx.to_f64()) * zoom.to_f64()).to_f32()
+        let my = ((mid.1 - vy.to_f64()) * zoom.to_f64()).to_f32()
+        if mx < -160.0 || mx > cw + 160.0 || my < -40.0 || my > ch + 40.0 { continue }
+        let lfsize = if 12.0 * zoom < 7.0 { 7.0 } else if 12.0 * zoom > 18.0 { 18.0 } else { 12.0 * zoom }
+        let lfont = ui.Font.sized(lfsize, amethyst.fonts.REGULAR)
+        let label = e.label.clone()
+        let tw = v.measure_text(label.clone(), lfont)
+        let pill_w = tw + 14.0
+        let pill_h = lfsize * 1.4 + 8.0
+        let pill = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.border), radius: 6.0, pad: ui.Insets.xy(7.0, 4.0) })
+        v.row("ce${ei}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: mx - pill_w * 0.5, top: my - pill_h * 0.5, right: 0.0, bottom: 0.0, specified: true } }, |mut v| {
+            v.row("cel${ei}", ui.Box { h: .Hug, w: .Hug, align: .Center, style: pill }, |mut v| {
+                v.text("cet${ei}", label.clone(), v.style(ui.Style { color: .Some(p.text), font: lfont }))
+            })
+        })
+    }
 }
 
 fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, width: f32) {
@@ -205,34 +210,20 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
             // Edges, cards, ports.
             v.canvas_static("cpaint", ui.Size { w: cw, h: ch }, |mut c: ui.canvas.Ctx| {
                 for e in cv.edges {
-                    let fi = amethyst.canvas.find(cv, e.from.clone())
-                    let ti = amethyst.canvas.find(cv, e.to.clone())
-                    if fi == u64.MAX || ti == u64.MAX { continue }
-                    let a = cv.nodes[fi]
-                    let b = cv.nodes[ti]
-                    let pair = canvas_side_pair(a, b)
-                    let from_side = canvas_side_index(e.from_side.clone(), pair.0)
-                    let to_side = canvas_side_index(e.to_side.clone(), pair.1)
-                    let a0 = canvas_side_pt(a, from_side)
-                    let b0 = canvas_side_pt(b, to_side)
-                    let ax = ((a0.0 - vx.to_f64()) * zoom.to_f64()).to_f32()
-                    let ay = ((a0.1 - vy.to_f64()) * zoom.to_f64()).to_f32()
-                    let bx = ((b0.0 - vx.to_f64()) * zoom.to_f64()).to_f32()
-                    let by = ((b0.1 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let cu = amethyst.canvas.edge_curve(cv, e)
+                    if !cu.ok { continue }
+                    let ax = ((cu.x0 - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let ay = ((cu.y0 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let c1x = ((cu.x1 - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let c1y = ((cu.y1 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let c2x = ((cu.x2 - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let c2y = ((cu.y2 - vy.to_f64()) * zoom.to_f64()).to_f32()
+                    let bx = ((cu.x3 - vx.to_f64()) * zoom.to_f64()).to_f32()
+                    let by = ((cu.y3 - vy.to_f64()) * zoom.to_f64()).to_f32()
                     let p0 = ui.canvas.Pt.new(ax, ay)
                     let p1 = ui.canvas.Pt.new(bx, by)
-                    let ddx = bx - ax
-                    let ddy = by - ay
-                    let dist = std.f32.sqrt(ddx * ddx + ddy * ddy)
-                    let kmin = 40.0 * zoom
-                    let kmax = 150.0 * zoom
-                    let k = dist * 0.4
-                    if k < kmin { k = kmin }
-                    if k > kmax { k = kmax }
-                    let na = canvas_normal(from_side)
-                    let nb = canvas_normal(to_side)
-                    let c1 = ui.canvas.Pt.new(ax + na.0 * k, ay + na.1 * k)
-                    let c2 = ui.canvas.Pt.new(bx + nb.0 * k, by + nb.1 * k)
+                    let c1 = ui.canvas.Pt.new(c1x, c1y)
+                    let c2 = ui.canvas.Pt.new(c2x, c2y)
                     c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle { width: 1.8, ink: line_ink })
                     let ex = p1.x - c2.x
                     let ey = p1.y - c2.y
@@ -323,11 +314,12 @@ fn draw_canvas(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette,
                     icon_button(mut v, "c-add", "plus", p, false, 30.0, .CanvasAddCard(cw, ch))
                 })
             })
-            // Floating card bar (bottom centre): add a text card.
+            // Floating card bar (bottom centre): add a text card, note or media.
             v.row("c-cardbar-wrap", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Center, pad: ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 26.0, specified: true } }, |mut v| {
                 v.row("c-cardbar", ui.Box { gap: 2.0, h: .Hug, w: .Hug, align: .Center, style: ctl_st }, |mut v| {
                     icon_button(mut v, "c-card-add", "plus", p, false, 30.0, .CanvasAddCard(cw, ch))
-                    v.text("c-card-label", "Add card", zoom_st)
+                    icon_button(mut v, "c-card-note", "file", p, false, 30.0, .CanvasPickNote(cw, ch))
+                    icon_button(mut v, "c-card-media", "image", p, false, 30.0, .CanvasPickMedia(cw, ch))
                 })
             })
         })
