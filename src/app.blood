@@ -157,6 +157,9 @@ pub enum Msg {
     ExplorerRenameEdit(ui.FieldChange)
     ExplorerRenameCommit
     ExplorerRenameCancel
+    ExplorerNewNote(str)
+    ExplorerNewFolder(str)
+    CopyVaultPath(str)
     ConfirmDelete
     SetFolderInput(str)
     CreateFolderSubmit
@@ -352,6 +355,7 @@ pub struct App {
     pub link_start: u64
     pub rename_name: str
     pub folder_name: str
+    pub new_folder_base: str
     pub sync_url: str
     pub sync_token: str
     pub sync_status: str
@@ -564,6 +568,7 @@ pub fn fresh_app() -> App {
         link_start: 0u64
         rename_name: ""
         folder_name: ""
+        new_folder_base: ""
         sync_url: ""
         sync_token: ""
         sync_status: ""

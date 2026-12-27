@@ -9,6 +9,15 @@ test "context menu entries map to handlers" {
     assert fi[2u64].label == "Rename" && fi[2u64].shortcut == "F2"
     assert fi[3u64].label == "Delete" && fi[3u64].danger
 
+    let folder = amethyst.menu.for_folder("Projects".clone(), 50.0, 70.0)
+    let fo = amethyst.menu.items(folder)
+    assert fo.len() == 5u64
+    assert fo[0u64].label == "New note here"
+    assert fo[1u64].label == "New folder here"
+    assert fo[2u64].label == "Rename" && fo[2u64].shortcut == "F2"
+    assert fo[3u64].label == "Delete" && fo[3u64].danger
+    assert fo[4u64].label == "Copy path"
+
     let t = amethyst.menu.for_tab(0u64, 1u64, "Notes.md".clone(), 10.0, 10.0)
     let ti = amethyst.menu.items(t)
     assert ti.len() == 8u64
@@ -202,5 +211,45 @@ test "tab list menu shows open tabs, marks the active one and switches" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.menu.kind is .None
         assert amethyst.current_tab(app) == .Some("Alpha.md")
+    }
+}
+
+test "folder menu creates a new note inside and copies the path" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-menu-folder")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let _ = amethyst.vault.write(root, "Projects/Existing.md", "existing\n")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuOpen(amethyst.menu.for_folder("Projects".clone(), 80.0, 70.0)), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .Folder
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuMove(0i64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.MenuAccept, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.menu.kind is .None
+        assert amethyst.vault.exists("${root}/Projects/Untitled.md")
+        assert app.files.contains("Projects/Untitled.md")
+        assert amethyst.current_tab(app) == .Some("Projects/Untitled.md")
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerNewNote("Projects".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert amethyst.vault.exists("${root}/Projects/Untitled 1.md")
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ExplorerNewFolder("Projects".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .NewFolder
+        assert app.new_folder_base == "Projects"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetFolderInput("Sub".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CreateFolderSubmit, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .None
+        assert amethyst.vault.exists("${root}/Projects/Sub")
+        assert app.folders.contains("Projects/Sub")
+
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CopyVaultPath("Projects".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.toasts.len() >= 1u64
+        let toast = app.toasts[app.toasts.len() - 1u64].clone()
+        let ok_msg = toast.message == "Copied path to clipboard" || toast.message == "Clipboard unavailable"
+        assert ok_msg
     }
 }

@@ -428,6 +428,7 @@ fn run_command(mut s: App, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.P
     } else if cname == "New folder" {
         s.overlay = .NewFolder
         s.folder_name = ""
+        s.new_folder_base = ""
     } else if cname == "Sync with server" {
         s.overlay = .Sync
         s.sync_status = ""
@@ -1697,6 +1698,48 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             explorer_rename_cancel(mut s)
             cmds.focus(focus_id(s))
         },
+        .ExplorerNewNote(path) => {
+            if s.vault.len() > 0u64 && (path.len() == 0u64 || s.folders.contains(path.clone())) {
+                let rel = amethyst.vault.create_note(s.vault, path.clone(), "")
+                s.files = amethyst.vault.scan(s.vault)
+                s.contents.insert(rel.clone(), "")
+                rebuild_index(mut s)
+                open_note(mut s, rel.clone())
+                let parts = rel.split("/")
+                if parts.len() > 1u64 {
+                    let pref = ""
+                    for i in 0u64..parts.len() - 1u64 {
+                        pref = if pref.len() == 0u64 { parts[i].clone() } else { "${pref}/${parts[i]}" }
+                        s.collapsed.insert(pref.clone(), false)
+                    }
+                }
+                s.explorer_focus = rel.clone()
+                s.explorer_selected = [rel.clone()]
+                s.overlay = .None
+                s.status = "Created note"
+                s.status_ok = true
+                save_ui_state(s)
+                cmds.focus(focus_id(s))
+            }
+        },
+        .ExplorerNewFolder(path) => {
+            if s.vault.len() > 0u64 && s.folders.contains(path.clone()) {
+                s.new_folder_base = path.clone()
+                s.folder_name = ""
+                s.overlay = .NewFolder
+            }
+        },
+        .CopyVaultPath(path) => {
+            if path.len() > 0u64 {
+                if copy_to_clipboard(path.clone()) {
+                    s.status = "Copied path to clipboard"
+                    s.status_ok = true
+                } else {
+                    s.status = "Clipboard unavailable"
+                    s.status_ok = false
+                }
+            }
+        },
         .DeletePath(path) => {
             if path.len() > 0u64 {
                 s.rename_name = path.clone()
@@ -1908,6 +1951,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         },
         .CloseOverlay => {
             if s.explorer_rename { explorer_rename_cancel(mut s) }
+            s.new_folder_base = ""
             if s.canvas_inline { canvas_inline_commit(mut s) }
             s.overlay = .None
             s.prop_error = ""
@@ -2716,6 +2760,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             if current_tab(s) is .Some(p) { s.overlay = .Delete; s.rename_name = p.clone(); s.delete_paths = [p.clone()] }
         },
         .NewFolderOpen => {
+            s.new_folder_base = ""
             if s.vault.len() > 0u64 {
                 let base = amethyst.util.dirname(current_tab(s) ?? "")
                 let n = 0u64
@@ -2744,16 +2789,19 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
         .ConfirmDelete => { do_delete(mut s) },
         .CreateFolderSubmit => {
             let f = s.folder_name.trim().clone()
+            let base = s.new_folder_base.trim().clone()
+            let rel = if base.len() == 0u64 { f.clone() } else { "${base}/${f}" }
             if f.len() == 0u64 {
                 s.status = "Folder name is empty"
                 s.status_ok = false
-            } else if amethyst.vault.mkdir("${s.vault}/${f}") {
+            } else if amethyst.vault.mkdir("${s.vault}/${rel}") {
                 s.folders = amethyst.vault.scan_dirs(s.vault)
                 s.overlay = .None
-                s.status = "Created folder ${f}"
+                s.new_folder_base = ""
+                s.status = "Created folder ${rel}"
                 s.status_ok = true
             } else {
-                s.status = "Could not create folder ${f}"
+                s.status = "Could not create folder ${rel}"
                 s.status_ok = false
             }
         },

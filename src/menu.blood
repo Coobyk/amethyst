@@ -1,7 +1,7 @@
 namespace amethyst.menu
 
 /// Which surface opened the context menu.
-@derive(Copy, Eq) pub enum MenuKind { None, File, Tab, TabList, Canvas, CanvasCard, Property, Vault }
+@derive(Copy, Eq) pub enum MenuKind { None, File, Folder, Tab, TabList, Canvas, CanvasCard, Property, Vault }
 
 /// Anchor position (window points) plus the item the context menu targets.
 pub struct MenuTarget {
@@ -23,6 +23,10 @@ pub fn none() -> MenuTarget {
 
 pub fn for_file(path: str, x: f32, y: f32) -> MenuTarget {
     MenuTarget { kind: .File, path: path.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: 0.0, wy: 0.0, tabs: [], active: 0u64 }
+}
+
+pub fn for_folder(path: str, x: f32, y: f32) -> MenuTarget {
+    MenuTarget { kind: .Folder, path: path.clone(), pane: 0u64, index: 0u64, x: x, y: y, wx: 0.0, wy: 0.0, tabs: [], active: 0u64 }
 }
 
 pub fn for_tab(pane: u64, index: u64, path: str, x: f32, y: f32) -> MenuTarget {
@@ -78,6 +82,15 @@ pub fn items(t: MenuTarget) -> Vec<MenuItem> {
             out.push(item("Open in new tab", "", amethyst.Msg.OpenPathNewTab(t.path.clone())))
             out.push(item("Rename", "F2", amethyst.Msg.ExplorerRename(t.path.clone())))
             out.push(danger_item("Delete", amethyst.Msg.DeletePath(t.path.clone())))
+        }
+    } else if t.kind is .Folder {
+        if t.path.len() > 0u64 {
+            let p = t.path.clone()
+            out.push(item("New note here", "", amethyst.Msg.ExplorerNewNote(p.clone())))
+            out.push(item("New folder here", "", amethyst.Msg.ExplorerNewFolder(p.clone())))
+            out.push(item("Rename", "F2", amethyst.Msg.ExplorerRename(p.clone())))
+            out.push(danger_item("Delete", amethyst.Msg.DeletePath(p.clone())))
+            out.push(item("Copy path", "", amethyst.Msg.CopyVaultPath(p.clone())))
         }
     } else if t.kind is .Tab {
         out.push(item("Close", "Ctrl+W", amethyst.Msg.CloseTab(t.pane, t.index)))
