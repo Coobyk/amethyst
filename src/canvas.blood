@@ -211,6 +211,25 @@ pub fn is_selected(c: Canvas, id: str) -> bool {
     c.sel == id
 }
 
+/// Visual border state for a card: selection wins over hover, hover over idle.
+@derive(Copy, Eq) pub enum CardBorder { Idle, Hover, Selected }
+
+pub fn card_border(c: Canvas, id: str, hovered: bool) -> CardBorder {
+    if is_selected(c, id) { return .Selected }
+    if hovered { return .Hover }
+    .Idle
+}
+
+/// Approximate byte offset of a click at `frac` (0..1) across a single-line text value.
+pub fn click_offset(text: str, frac: f64) -> u64 {
+    let f = if frac < 0.0 { 0.0 } else if frac > 1.0 { 1.0 } else { frac }
+    let end = text.len()
+    for i in 0..text.len() {
+        if text.byte(i) == 10u8 { end = i; break }
+    }
+    text.floor_char_boundary((end.to_f64() * f).to_u64())
+}
+
 pub fn Canvas.select_only(mut c: Canvas, id: str) {
     c.sel = id.clone()
     c.sel_ids = [id.clone()]
