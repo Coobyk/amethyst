@@ -10,6 +10,8 @@ pub struct Workspace {
     pub sidebar: bool
     pub right: bool
     pub axis: u8
+    pub ratios: Vec<f32>
+    pub axes: Vec<u8>
 }
 
 pub fn run_text(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
@@ -85,7 +87,7 @@ pub fn save_bookmarks(vault: str, items: Vec<str>) -> bool needs { std.sys.Env, 
     try { std.sys.write_text(path, kept)?; true } catch { std.sys.IoError { .. } => false }
 }
 
-fn encode_workspace(w: Workspace) -> str {
+pub fn encode_workspace(w: Workspace) -> str {
     let out = w.name.clone()
     out.push("|")
     for pi in 0..w.panes.len() {
@@ -98,6 +100,16 @@ fn encode_workspace(w: Workspace) -> str {
         }
     }
     out.push("|${w.active_pane}|${w.active_tab}|${w.mode}|${if w.sidebar { 1u64 } else { 0u64 }}|${if w.right { 1u64 } else { 0u64 }}|${w.axis}")
+    out.push("|")
+    for i in 0..w.ratios.len() {
+        if i > 0u64 { out.push(",") }
+        out.push("${w.ratios[i]}")
+    }
+    out.push("|")
+    for i in 0..w.axes.len() {
+        if i > 0u64 { out.push(",") }
+        out.push("${w.axes[i]}")
+    }
     out
 }
 
@@ -105,7 +117,7 @@ fn parse_num(t: str, fallback: u64) -> u64 {
     try { std.num.parse_u64(t.trim())? } catch { std.Malformed { .. } => fallback, std.Overflow { .. } => fallback }
 }
 
-fn decode_workspace(line: str) -> Option<Workspace> {
+pub fn decode_workspace(line: str) -> Option<Workspace> {
     let parts = line.trim().split("|")
     if parts.len() < 8u64 { return .None }
     let name = parts[0u64].trim()
@@ -130,6 +142,23 @@ fn decode_workspace(line: str) -> Option<Workspace> {
         panes.push(tabs)
         cursors.push(curs)
     }
+    let ratios: Vec<f32> = []
+    if parts.len() > 8u64 {
+        for tok in parts[8u64].split(",") {
+            let t = tok.trim()
+            if t.len() == 0u64 { continue }
+            let v = try { std.num.parse_f64(t.clone())? } catch { std.Malformed { .. } => 0.5 }
+            ratios.push(v.to_f32())
+        }
+    }
+    let axes: Vec<u8> = []
+    if parts.len() > 9u64 {
+        for tok in parts[9u64].split(",") {
+            let t = tok.trim()
+            if t.len() == 0u64 { continue }
+            axes.push(parse_num(t.clone(), 0u64).to_u8())
+        }
+    }
     .Some(Workspace {
         name: name.clone(),
         panes,
@@ -139,7 +168,9 @@ fn decode_workspace(line: str) -> Option<Workspace> {
         mode: parse_num(parts[4u64], 0u64).to_u8(),
         sidebar: parse_num(parts[5u64], 1u64) != 0u64,
         right: parse_num(parts[6u64], 1u64) != 0u64,
-        axis: parse_num(parts[7u64], 0u64).to_u8()
+        axis: parse_num(parts[7u64], 0u64).to_u8(),
+        ratios,
+        axes
     })
 }
 

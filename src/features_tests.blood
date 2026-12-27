@@ -1,0 +1,44 @@
+namespace amethyst.features_tests
+
+test "workspace encode/decode round-trips pane ratios and axes" {
+    let panes: Vec<Vec<str>> = []
+    let p0: Vec<str> = []
+    p0.push("A.md".clone())
+    panes.push(p0)
+    let p1: Vec<str> = []
+    p1.push("B.md".clone())
+    panes.push(p1)
+    let p2: Vec<str> = []
+    p2.push("C.md".clone())
+    panes.push(p2)
+    let cursors: Vec<Vec<u64>> = []
+    cursors.push([3u64])
+    cursors.push([0u64])
+    cursors.push([7u64])
+    let ratios: Vec<f32> = []
+    ratios.push(0.3)
+    ratios.push(0.7)
+    let axes: Vec<u8> = []
+    axes.push(0u8)
+    axes.push(1u8)
+    axes.push(0u8)
+    let w = amethyst.features.Workspace { name: "Layout".clone(), panes, cursors, active_pane: 1u64, active_tab: 0u64, mode: 0u8, sidebar: true, right: false, axis: 0u8, ratios, axes }
+    let enc = amethyst.features.encode_workspace(w)
+    assert amethyst.features.decode_workspace(enc) is .Some(_)
+    let v = amethyst.features.decode_workspace(amethyst.features.encode_workspace(w)) ?? w
+    assert v.panes.len() == 3u64
+    assert v.ratios.len() == 2u64
+    assert v.ratios[0u64] == 0.3 || v.ratios[0u64] > 0.29 && v.ratios[0u64] < 0.31
+    assert v.ratios[1u64] == 0.7 || v.ratios[1u64] > 0.69 && v.ratios[1u64] < 0.71
+    assert v.axes.len() == 3u64 && v.axes[1u64] == 1u8
+}
+
+test "legacy workspace lines decode without ratios or axes" {
+    let line = "Old|A.md@4;B.md@0|1|0|0|1|0|1"
+    let w = amethyst.features.decode_workspace(line)
+    assert w is .Some(_)
+    let v = w ?? amethyst.features.Workspace { name: "", panes: [], cursors: [], active_pane: 0u64, active_tab: 0u64, mode: 0u8, sidebar: true, right: true, axis: 0u8, ratios: [], axes: [] }
+    assert v.ratios.len() == 0u64
+    assert v.axes.len() == 0u64
+    assert v.axis == 1u8
+}

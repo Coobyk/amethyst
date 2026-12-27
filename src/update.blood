@@ -2226,8 +2226,8 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
                     s.sidebar = w.sidebar
                     s.right = w.right
                     s.pane_axis = w.axis
-                    s.pane_ratios = []
-                    s.pane_axes = []
+                    s.pane_ratios = w.ratios.clone()
+                    s.pane_axes = w.axes.clone()
                     s.pane_ratio = 0.5
                     ensure_pane_layout(mut s)
                     s.overlay = .None
@@ -2252,7 +2252,7 @@ pub fn handle(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys
             let m: u8 = match s.mode { .Preview => 0u8, .Source => 1u8, .Split => 2u8 }
             let api = active_pane(s)
             let pact = if s.panes.len() > 0u64 { s.panes[api].active } else { 0u64 }
-            let w = amethyst.features.Workspace { name: name.clone(), panes, cursors, active_pane: api, active_tab: pact, mode: m, sidebar: s.sidebar, right: s.right, axis: s.pane_axis }
+            let w = amethyst.features.Workspace { name: name.clone(), panes, cursors, active_pane: api, active_tab: pact, mode: m, sidebar: s.sidebar, right: s.right, axis: s.pane_axis, ratios: s.pane_ratios.clone(), axes: s.pane_axes.clone() }
             let _ = amethyst.features.save_workspace(w)
             s.workspaces = amethyst.features.load_workspaces()
             s.overlay = .None
