@@ -7,5 +7,6 @@ Package {
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "image", source: .Blood }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "bloodui", source: .Git { url: "https://github.com/Mail-0/BloodUI.git", branch: "main" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
     ]
 }
