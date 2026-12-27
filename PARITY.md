@@ -5,7 +5,7 @@ by a dirty room that analysed Obsidian 1.16.2, and implemented by clean-room
 agents from the spec only. No Obsidian source or assets are in this repo.
 
 Verified with: `BLOOD_CC="$PWD/tools/bloodcc" ~/.blood/toolchains/v0.0.22/blood check`
-and `... blood test` → **205 passed**.
+and `... blood test` → **207 passed**.
 
 ## Ported and verified
 
