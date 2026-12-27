@@ -130,26 +130,34 @@ fn refresh_overlay(mut s: App) {
         }
     } else if s.overlay is .Palette {
         let cmds = active_commands(s)
-        let sorted: Vec<str> = []
-        for c in cmds.clone() { sorted.push(c.clone()) }
-        sorted.sort_by { a, b => std.Ord.cmp(amethyst.util.lower(amethyst.command_suffix(a.clone())), amethyst.util.lower(amethyst.command_suffix(b.clone()))) }
-        // Pinned commands first, in pinned order.
-        for pin in s.palette_pins.clone() {
-            if s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, pin.clone()) > 0u64 {
-                s.results.push(pin.clone())
+        if s.query.trim().len() > 0u64 {
+            // With a query, rank purely by match quality (spec 08: match quality, not pin/recent/alpha).
+            let scored: Vec<(u64, str)> = []
+            for c in cmds.clone() {
+                let sc = amethyst.search.fuzzy_score(s.query, c.clone())
+                if sc > 0u64 { scored.push((sc, c.clone())) }
             }
-        }
-        // Recent commands next (when present in the command list).
-        for rc in s.palette_recent.clone() {
-            if s.results.contains(rc.clone()) { continue }
-            let valid = cmds.contains(rc.clone())
-            if valid && (s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, rc.clone()) > 0u64) {
-                s.results.push(rc.clone())
+            scored.sort_by { a, b =>
+                if a.0 != b.0 { std.Ord.cmp(b.0, a.0) } else {
+                    std.Ord.cmp(amethyst.util.lower(amethyst.command_suffix(a.1.clone())), amethyst.util.lower(amethyst.command_suffix(b.1.clone())))
+                }
             }
-        }
-        for c in sorted {
-            if s.results.contains(c.clone()) { continue }
-            if s.query.trim().len() == 0u64 || amethyst.search.fuzzy_score(s.query, c.clone()) > 0u64 {
+            for sc in scored { s.results.push(sc.1.clone()) }
+        } else {
+            let sorted: Vec<str> = []
+            for c in cmds.clone() { sorted.push(c.clone()) }
+            sorted.sort_by { a, b => std.Ord.cmp(amethyst.util.lower(amethyst.command_suffix(a.clone())), amethyst.util.lower(amethyst.command_suffix(b.clone()))) }
+            // Pinned commands first, in pinned order.
+            for pin in s.palette_pins.clone() {
+                if cmds.contains(pin.clone()) { s.results.push(pin.clone()) }
+            }
+            // Recent commands next (when present in the command list).
+            for rc in s.palette_recent.clone() {
+                if s.results.contains(rc.clone()) { continue }
+                if cmds.contains(rc.clone()) { s.results.push(rc.clone()) }
+            }
+            for c in sorted {
+                if s.results.contains(c.clone()) { continue }
                 s.results.push(c.clone())
             }
         }
