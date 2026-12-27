@@ -78,6 +78,101 @@ test "canvas view renders and handles drag, zoom and connect" {
     }
 }
 
+test "canvas file cards, edge curves, hit test and labels" {
+    let c = amethyst.canvas.empty()
+    let id = c.add_file_card(100.0, 100.0, "notes/a.md".clone())
+    assert id == "card-1"
+    assert c.nodes[0u64].kind == "file"
+    assert c.nodes[0u64].file == "notes/a.md"
+    assert c.nodes[0u64].w == 400.0 && c.nodes[0u64].h == 400.0
+    assert c.sel == id
+    let id2 = c.add_card(700.0, 100.0, "x".clone())
+    assert c.connect(id.clone(), id2.clone())
+    let cu = amethyst.canvas.edge_curve(c, c.edges[0u64].clone())
+    assert cu.ok
+    let mid = amethyst.canvas.curve_at(cu, 0.5)
+    assert amethyst.canvas.edge_hit(c, mid.0, mid.1, 24.0) == 0u64
+    assert amethyst.canvas.edge_hit(c, mid.0, mid.1 + 200.0, 24.0) == u64.MAX
+    assert c.set_edge_label(0u64, "depends on".clone())
+    assert c.edges[0u64].label == "depends on"
+    assert !c.set_edge_label(9u64, "x".clone())
+    let enc = amethyst.canvas.encode(c)
+    assert enc.contains("\"label\": \"depends on\"")
+}
+
+test "canvas vault card pickers, drag-create and edge label edit" {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let tmp = std.r#test.TempDir.with_prefix("amethyst-canvas-pick")?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        let board = "{\n  \"nodes\": [\n    {\"id\": \"n1\", \"type\": \"text\", \"text\": \"One\", \"x\": 0, \"y\": 0, \"width\": 260, \"height\": 100},\n    {\"id\": \"n2\", \"type\": \"text\", \"text\": \"Two\", \"x\": 700, \"y\": 100, \"width\": 260, \"height\": 100}\n  ],\n  \"edges\": [\n    {\"id\": \"e1\", \"fromNode\": \"n1\", \"toNode\": \"n2\", \"label\": \"old\"}\n  ]\n}\n"
+        let _ = amethyst.vault.write(root, "Board.canvas", board)
+        let _ = amethyst.vault.write(root, "Note.md", "Hello\n")
+        let _ = amethyst.vault.write(root, "pic.png", "not a real image")
+        let app = amethyst.fresh_app()
+        amethyst.load_vault(mut app, "", root)
+        let w = ui.Scene.open<amethyst.Msg>(64, 1200.0, 760.0)
+        let sh = ui.Window.headless(.Dark)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
+
+        let cv_root = ui.key("root").child("body").child("center").child("pane").child("canvas-view")
+        let cardbar = cv_root.clone().child("canvas-area").child("c-cardbar-wrap").child("c-cardbar")
+        assert w.slab.shown.find(cardbar.clone().child("c-card-add")) is .Some(_)
+        assert w.slab.shown.find(cardbar.clone().child("c-card-note")) is .Some(_)
+        assert w.slab.shown.find(cardbar.child("c-card-media")) is .Some(_)
+        assert w.slab.shown.find(cv_root.clone().child("canvas-area").child("ce0")) is .Some(_)
+
+        // Pick an existing note from the vault -> file card at the viewport centre.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasPickNote(1100.0, 700.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .CanvasPickNote
+        assert app.results.contains("Note.md".clone())
+        assert !app.results.contains("pic.png".clone())
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.SetQuery("Note".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.results.len() == 1u64 && app.results[0u64] == "Note.md"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ClickResult(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let cv1 = app.panes[0u64].tabs[0u64].canvas
+        assert app.overlay is .None
+        assert cv1.nodes.len() == 3u64
+        assert cv1.nodes[2u64].kind == "file" && cv1.nodes[2u64].file == "Note.md"
+        assert cv1.nodes[2u64].w == 400.0 && cv1.nodes[2u64].h == 400.0
+        assert cv1.sel == cv1.nodes[2u64].id
+
+        // Pick an attachment from the vault -> file card.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasPickMedia(1100.0, 700.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .CanvasPickMedia
+        assert app.results.contains("pic.png".clone())
+        assert !app.results.contains("Note.md".clone())
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.ClickResult(0u64), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let cv2 = app.panes[0u64].tabs[0u64].canvas
+        assert cv2.nodes.len() == 4u64
+        assert cv2.nodes[3u64].kind == "file" && cv2.nodes[3u64].file == "pic.png"
+
+        // Drag from a connector port onto empty space creates and connects a card.
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(260.0, 50.0, 1u8, 2u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasMove(450.0, 620.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasUp(450.0, 620.0), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        let cv3 = app.panes[0u64].tabs[0u64].canvas
+        assert cv3.nodes.len() == 5u64 && cv3.edges.len() == 2u64
+        let new_id = cv3.nodes[4u64].id.clone()
+        assert cv3.nodes[4u64].x == 325.0 && cv3.nodes[4u64].y == 590.0
+        assert cv3.edges[1u64].from == "n1" && cv3.edges[1u64].to == new_id
+
+        // Double-clicking the edge curve opens the shared edit modal for its label.
+        let cu = amethyst.canvas.edge_curve(cv3, cv3.edges[0u64].clone())
+        let mid = amethyst.canvas.curve_at(cu, 0.5)
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasDown(mid.0.to_f32(), mid.1.to_f32(), 2u8, 4u8, 0u8), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .CanvasText
+        assert app.canvas_edit_edge == 0u64
+        assert app.canvas_edit_text == "old"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasEditText("depends on".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.CanvasEditSave, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.overlay is .None
+        assert app.panes[0u64].tabs[0u64].canvas.edges[0u64].label == "depends on"
+        ui.dispatch_with(mut w, mut app, amethyst.Msg.Undo, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
+        assert app.panes[0u64].tabs[0u64].canvas.edges[0u64].label == "old"
+    }
+}
+
 test "mobile shell renders top bar and bottom tabs" {
     provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         let tmp = std.r#test.TempDir.with_prefix("amethyst-mobile")?

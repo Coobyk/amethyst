@@ -141,8 +141,18 @@ pub fn encode(c: Canvas) -> str {
     out
 }
 
+fn next_card_id(c: Canvas) -> str {
+    let n = c.nodes.len() + 1u64
+    let id = "card-${n}"
+    while find(c, id.clone()) != u64.MAX {
+        n += 1u64
+        id = "card-${n}"
+    }
+    id
+}
+
 pub fn Canvas.push_card(mut c: Canvas, text: str) {
-    let id = "card-${c.nodes.len() + 1u64}"
+    let id = next_card_id(c)
     let body = text.clone()
     c.nodes.push(CNode { id, kind: "text", text: body, file: "", x: 0.0, y: 0.0, w: 250.0, h: 60.0 })
 }
@@ -276,11 +286,149 @@ pub fn Canvas.restore(mut c: Canvas, snap: str) {
 }
 
 pub fn Canvas.add_card(mut c: Canvas, x: f64, y: f64, text: str) -> str {
-    let n = c.nodes.len() + 1u64
-    let id = "card-${n}"
+    let id = next_card_id(c)
     c.nodes.push(CNode { id: id.clone(), kind: "text", text: text.clone(), file: "", x, y, w: 250.0, h: 60.0 })
     c.select_only(id.clone())
     id
+}
+
+pub fn Canvas.add_file_card(mut c: Canvas, x: f64, y: f64, file: str) -> str {
+    let id = next_card_id(c)
+    c.nodes.push(CNode { id: id.clone(), kind: "file", text: "", file: file.clone(), x, y, w: 400.0, h: 400.0 })
+    c.select_only(id.clone())
+    id
+}
+
+/// Canvas-space midpoint of one of the card's four edges: 0 right, 1 left, 2 top, 3 bottom.
+pub fn side_point(nd: CNode, side: u8) -> (f64, f64) {
+    if side == 0u8 { return (nd.x + nd.w, nd.y + nd.h * 0.5) }
+    if side == 1u8 { return (nd.x, nd.y + nd.h * 0.5) }
+    if side == 2u8 { return (nd.x + nd.w * 0.5, nd.y) }
+    (nd.x + nd.w * 0.5, nd.y + nd.h)
+}
+
+pub fn side_normal(side: u8) -> (f64, f64) {
+    if side == 0u8 { return (1.0, 0.0) }
+    if side == 1u8 { return (-1.0, 0.0) }
+    if side == 2u8 { return (0.0, -1.0) }
+    (0.0, 1.0)
+}
+
+/// Which two card sides a connection between `a` and `b` should use.
+pub fn side_pair(a: CNode, b: CNode) -> (u8, u8) {
+    let dx = (b.x + b.w * 0.5) - (a.x + a.w * 0.5)
+    let dy = (b.y + b.h * 0.5) - (a.y + a.h * 0.5)
+    let adx = if dx < 0.0 { 0.0 - dx } else { dx }
+    let ady = if dy < 0.0 { 0.0 - dy } else { dy }
+    if adx >= ady {
+        if dx >= 0.0 { return (0u8, 1u8) }
+        return (1u8, 0u8)
+    }
+    if dy >= 0.0 { return (3u8, 2u8) }
+    (2u8, 3u8)
+}
+
+/// Resolve a stored side name ("right"/"left"/"top"/"bottom") to its index.
+pub fn side_index(name: str, fallback: u8) -> u8 {
+    if name == "right" { return 0u8 }
+    if name == "left" { return 1u8 }
+    if name == "top" { return 2u8 }
+    if name == "bottom" { return 3u8 }
+    fallback
+}
+
+/// Cubic Bézier control points of an edge in world coordinates.
+pub struct Curve {
+    pub x0: f64
+    pub y0: f64
+    pub x1: f64
+    pub y1: f64
+    pub x2: f64
+    pub y2: f64
+    pub x3: f64
+    pub y3: f64
+    pub ok: bool
+}
+
+pub fn edge_curve(c: Canvas, e: CEdge) -> Curve {
+    let fi = find(c, e.from.clone())
+    let ti = find(c, e.to.clone())
+    if fi == u64.MAX || ti == u64.MAX {
+        return Curve { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0, x2: 0.0, y2: 0.0, x3: 0.0, y3: 0.0, ok: false }
+    }
+    let a = c.nodes[fi]
+    let b = c.nodes[ti]
+    let pair = side_pair(a, b)
+    let fs = side_index(e.from_side.clone(), pair.0)
+    let ts = side_index(e.to_side.clone(), pair.1)
+    let p0 = side_point(a, fs)
+    let p1 = side_point(b, ts)
+    let dx = p1.0 - p0.0
+    let dy = p1.1 - p0.1
+    let dist = std.f64.sqrt(dx * dx + dy * dy)
+    let k = dist * 0.4
+    if k < 40.0 { k = 40.0 }
+    if k > 150.0 { k = 150.0 }
+    let na = side_normal(fs)
+    let nb = side_normal(ts)
+    Curve {
+        x0: p0.0, y0: p0.1,
+        x1: p0.0 + na.0 * k, y1: p0.1 + na.1 * k,
+        x2: p1.0 + nb.0 * k, y2: p1.1 + nb.1 * k,
+        x3: p1.0, y3: p1.1,
+        ok: true
+    }
+}
+
+pub fn curve_at(cu: Curve, t: f64) -> (f64, f64) {
+    let u = 1.0 - t
+    let a = u * u * u
+    let b = 3.0 * u * u * t
+    let d = 3.0 * u * t * t
+    let e = t * t * t
+    (a * cu.x0 + b * cu.x1 + d * cu.x2 + e * cu.x3, a * cu.y0 + b * cu.y1 + d * cu.y2 + e * cu.y3)
+}
+
+fn seg_dist(px: f64, py: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let l2 = dx * dx + dy * dy
+    if l2 <= 1e-12 {
+        let ax = px - x0
+        let ay = py - y0
+        return std.f64.sqrt(ax * ax + ay * ay)
+    }
+    let t = ((px - x0) * dx + (py - y0) * dy) / l2
+    let tc = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let cx = x0 + dx * tc
+    let cy = y0 + dy * tc
+    let ax = px - cx
+    let ay = py - cy
+    std.f64.sqrt(ax * ax + ay * ay)
+}
+
+/// Index of the edge whose curve passes within `tol` world units of the point, or MAX.
+pub fn edge_hit(c: Canvas, x: f64, y: f64, tol: f64) -> u64 {
+    let best = u64.MAX
+    let bd = tol
+    for i in 0..c.edges.len() {
+        let cu = edge_curve(c, c.edges[i].clone())
+        if !cu.ok { continue }
+        let prev = curve_at(cu, 0.0)
+        for s in 1u64..=24u64 {
+            let pt = curve_at(cu, s.to_f64() / 24.0)
+            let d = seg_dist(x, y, prev.0, prev.1, pt.0, pt.1)
+            if d <= bd { bd = d; best = i }
+            prev = pt
+        }
+    }
+    best
+}
+
+pub fn Canvas.set_edge_label(mut c: Canvas, i: u64, label: str) -> bool {
+    if i >= c.edges.len() { return false }
+    c.edges[i].label = label.clone()
+    true
 }
 
 pub fn Canvas.move_card(mut c: Canvas, id: str, dx: f64, dy: f64) {
