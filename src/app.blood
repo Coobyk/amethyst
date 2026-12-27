@@ -94,6 +94,16 @@ pub enum Msg {
     NewTab
     CycleTab(i64)
     SelectTab(u64)
+    FindOpen
+    ReplaceOpen
+    CloseFind
+    SetFindQuery(str)
+    SetReplaceQuery(str)
+    FindNext
+    FindPrev
+    ReplaceOne
+    ReplaceAll
+    ToggleFold(u64)
     AddCard
     SetCardInput(str)
     Save
@@ -266,6 +276,11 @@ pub struct App {
     pub menu: amethyst.menu.MenuTarget
     pub menu_index: i64
     pub rename_target: str
+    pub find_open: bool
+    pub find_replace: bool
+    pub find_query: str
+    pub replace_query: str
+    pub folds: Map<str, Vec<u64>>
 }
 
 pub fn fresh_app() -> App {
@@ -368,6 +383,11 @@ pub fn fresh_app() -> App {
         menu: amethyst.menu.none()
         menu_index: -1i64
         rename_target: ""
+        find_open: false
+        find_replace: false
+        find_query: ""
+        replace_query: ""
+        folds: Map.new()
     }
 }
 
