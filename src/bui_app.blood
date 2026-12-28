@@ -3,6 +3,9 @@ namespace amethyst.bui
 pub struct BuiState { pub state: bloodui.Entity<amethyst.App> }
 impl bloodui.Global for BuiState { fn key() -> str { "amethyst.bui.state" } }
 
+pub struct BuiHover { pub id: str }
+impl bloodui.Global for BuiHover { fn key() -> str { "amethyst.bui.hover" } }
+
 pub fn send(mut app: bloodui.App, move msg: amethyst.Msg) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
     let binding = try { app.get_global<BuiState>()? } catch { _ => return false }
     let ok = try {
@@ -111,10 +114,37 @@ pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
         if k == "," { return .Some(.OpenSettings) }
         if k == "e" { return .Some(.CycleMode) }
         if k == "s" { return .Some(.Save) }
-        if k == "t" { return .Some(.NewTab) }
+        if k == "n" { return .Some(.NewNoteOpen) }
+        if k == "w" { return .Some(.CloseCurrentTab) }
+        if k == "t" {
+            if ks.modifiers.shift { return .Some(.ReopenClosedTab) }
+            return .Some(.NewTab)
+        }
         if k == "b" { return .Some(.ToggleBold) }
         if k == "g" { return .Some(.PaletteRun("Graph: Open graph view".clone())) }
         if k == "a" { return .Some(.SelectAll) }
+        if k == "h" { return .Some(.ReplaceOpen) }
+        if k == "z" {
+            if ks.modifiers.shift { return .Some(.Redo) }
+            return .Some(.Undo)
+        }
+        if k == "tab" {
+            if ks.modifiers.shift { return .Some(.CycleTab(-1i64)) }
+            return .Some(.CycleTab(1i64))
+        }
+        if k == "1" { return .Some(.SelectTab(0u64)) }
+        if k == "2" { return .Some(.SelectTab(1u64)) }
+        if k == "3" { return .Some(.SelectTab(2u64)) }
+        if k == "4" { return .Some(.SelectTab(3u64)) }
+        if k == "5" { return .Some(.SelectTab(4u64)) }
+        if k == "6" { return .Some(.SelectTab(5u64)) }
+        if k == "7" { return .Some(.SelectTab(6u64)) }
+        if k == "8" { return .Some(.SelectTab(7u64)) }
+        if k == "9" { return .Some(.SelectTab(8u64)) }
+    }
+    if ks.modifiers.alt {
+        if k == "left" { return .Some(.NavBack) }
+        if k == "right" { return .Some(.NavForward) }
     }
     if k == "escape" { return .Some(.CloseOverlay) }
     if s.overlay != .None {
@@ -128,6 +158,9 @@ pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
         return .None
     }
     let key = ks.key_char.clone() ?? ks.key.clone()
+    if s.canvas_inline {
+        if amethyst.bui_canvas.on_key(s, key.clone(), ks.modifiers.clone()) is .Some(m) { return .Some(m) }
+    }
     if amethyst.bui_note.on_key(s, key, ks.modifiers.clone()) is .Some(m) { return .Some(m) }
     .None
 }
@@ -170,6 +203,7 @@ pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host
     defer app.close()
     let entity = try { app.new_entity(initial)? } catch { _ => return 1u8 }
     let _ = try { app.set_global(BuiState { state: entity })? } catch { _ => () }
+    let _ = try { app.set_global(BuiHover { id: "" })? } catch { _ => () }
     let id = bloodui.WindowId { value: 1u64 }
     let opts = bloodui.WindowOptions {
         bounds: bloodui.WindowBounds.Windowed {
@@ -180,8 +214,9 @@ pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host
     let native = try { bloodui.NativeWindow.open(id, opts)? } catch { _ => return 1u8 }
     let _ = try { native.window.load_embedded_font()? } catch { _ => 0u64 }
     let running = true
+    let hover = ""
     while running {
-        let root = try { app.read(entity, amethyst.bui.view)? } catch { _ => bloodui.div() }
+        let root: bloodui.Div = try { app.read(entity) { s => amethyst.bui.view_hover(s, hover.clone()) }? } catch { _ => bloodui.div() }
         let painted: Option<bloodui.PaintFrame> = try { Option.Some(native.window.render(root)?) } catch { _ => Option.None }
         if painted is .Some(f) {
             let nf = bloodui.compile_frame(f.batches, 1.0)

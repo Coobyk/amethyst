@@ -102,7 +102,7 @@ fn seg_el(seg: Seg, size: f32, p: amethyst.theme.Palette, muted: bool) -> bloodu
         .Embed => amethyst.bui.to_rgba(p.link)
         _ => base
     }
-    let el = amethyst.bui.tx(move label, size, color)
+    let el = amethyst.bui.tx(move label, size, color).flex_shrink_0()
     match seg.kind {
         .Bold => el.font(font_w(.Bold))
         .Code => el.font(font_w(.Normal)).bg(amethyst.bui.to_rgba(p.code_bg))

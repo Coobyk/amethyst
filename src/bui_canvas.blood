@@ -112,9 +112,9 @@ fn click_center_y(nd: amethyst.canvas.CNode, z: f32, vy: f32) -> f32 {
     if y < 0.0 { 0.0 } else { y }
 }
 
-fn card_body(cv: amethyst.canvas.Canvas, nd: amethyst.canvas.CNode, p: amethyst.theme.Palette, sw: f32, sh: f32, z: f32) -> bloodui.Div {
+fn card_body(cv: amethyst.canvas.Canvas, nd: amethyst.canvas.CNode, p: amethyst.theme.Palette, sw: f32, sh: f32, z: f32, inline: bool, edit_text: str) -> bloodui.Div {
     let is_file = nd.kind == "file"
-    let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone())
+    let is_sel = amethyst.canvas.is_selected(cv, nd.id.clone()) || inline
     let bg = if is_sel {
         mix(amethyst.bui.to_rgba(p.surface), amethyst.bui.to_rgba(p.accent), 0.16)
     } else {
@@ -153,6 +153,11 @@ fn card_body(cv: amethyst.canvas.Canvas, nd: amethyst.canvas.CNode, p: amethyst.
         return card
     }
     let fsize = if 13.0 * z < 6.0 { 6.0 } else if 13.0 * z > 24.0 { 24.0 } else { 13.0 * z }
+    if inline {
+        let raw = "${edit_text}▏"
+        let shown = amethyst.bui.wrap_text(raw, amethyst.bui.chars_for(sw - 16.0, fsize))
+        return card.child(amethyst.bui.tx(shown, fsize, amethyst.bui.to_rgba(p.text)))
+    }
     let raw = if nd.text.len() > 0u64 { nd.text.clone() } else { "Empty card".clone() }
     let shown = amethyst.bui.wrap_text(raw, amethyst.bui.chars_for(sw - 16.0, fsize))
     let ink = if nd.text.len() > 0u64 { amethyst.bui.to_rgba(p.text) } else { amethyst.bui.to_rgba(p.faint) }
@@ -220,7 +225,8 @@ pub fn view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         let sw = (nd.w * z.to_f64()).to_f32()
         let sh = (nd.h * z.to_f64()).to_f32()
         if sw < 6.0 || sh < 4.0 { continue }
-        area = area.child(card_body(cv.clone(), nd.clone(), p, sw, sh, z))
+        let inline = s.canvas_inline && s.canvas_edit_id == nd.id
+        area = area.child(card_body(cv.clone(), nd.clone(), p, sw, sh, z, inline, s.canvas_edit_text.clone()))
     }
     if cv.nodes.len() == 0u64 {
         area = area.child(
@@ -258,4 +264,27 @@ pub fn view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
             .absolute().right(.Px(18.0)).top(.Px(18.0))
             .child(top)
     )
+}
+
+fn chop_last(s: str) -> str {
+    if s.len() == 0u64 { return "".clone() }
+    let i = s.len() - 1u64
+    while i > 0u64 && (s.byte(i) & 0xC0u8) == 0x80u8 { i -= 1u64 }
+    s[0..i].clone()
+}
+
+pub fn on_key(s: amethyst.App, key: str, mods: bloodui.Modifiers) -> Option<amethyst.Msg> {
+    if !s.canvas_inline { return .None }
+    if mods.control || mods.platform || mods.alt { return .None }
+    if key == "backspace" { return .Some(.CanvasEditText(chop_last(s.canvas_edit_text.clone()))) }
+    if key == "enter" || key == "escape" { return .Some(.CanvasInlineCommit) }
+    if key == "space" { return .Some(.CanvasEditText("${s.canvas_edit_text} ")) }
+    let cnt = 0u64
+    let printable = true
+    for c in key.chars() {
+        cnt += 1u64
+        if c < 32u32 || c == 127u32 { printable = false }
+    }
+    if printable && cnt == 1u64 { return .Some(.CanvasEditText("${s.canvas_edit_text}${key}")) }
+    .None
 }

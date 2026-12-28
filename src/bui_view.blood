@@ -41,7 +41,7 @@ fn ribbon(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         .child(icon_btn("settings", "⚙", p, false))
 }
 
-fn sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+fn sidebar(s: amethyst.App, p: amethyst.theme.Palette, hover: str) -> bloodui.Div {
     if !s.sidebar { return bloodui.div() }
     let bg = to_rgba(p.panel)
     let sep = to_rgba(p.border)
@@ -49,10 +49,10 @@ fn sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
     let list = bloodui.div().flex().flex_col().gap(1.0).p(6.0)
     for f in s.files {
         let selected = amethyst.current_tab(s) is .Some(t) && t == f
-        let row_bg = if selected { to_rgba(p.selected) } else { to_rgba(p.panel) }
+        let row_bg = if selected { to_rgba(p.selected) } else if hover == "open:${f}" { to_rgba(p.hover) } else { to_rgba(p.panel) }
         let row = bloodui.div()
             .id(eid("open:${f}"))
-            .flex().flex_row().items_center().w_full().h(.Px(25.0)).px(8.0).rounded(6.0)
+            .flex().flex_row().items_center().w_full().h(.Px(25.0)).px(8.0).rounded(6.0).cursor_pointer()
             .bg(row_bg)
             .child(tx(amethyst.util.stem(f.clone()), 13.0, to_rgba(p.text)).w(.Px(s.sidebar_w - 30.0)).flex_shrink_0())
         list = list.child(row)
@@ -66,7 +66,7 @@ fn sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         .child(list.w_full().overflow_hidden())
 }
 
-fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+fn tabbar(s: amethyst.App, p: amethyst.theme.Palette, hover: str) -> bloodui.Div {
     let bg = to_rgba(p.panel)
     let sep = to_rgba(p.border)
     let api = amethyst.active_pane(s)
@@ -76,7 +76,7 @@ fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         for ti in 0..pane.tabs.len() {
             let t = pane.tabs[ti]
             let selected = ti == pane.active
-            let bgc = if selected { to_rgba(p.tab_active) } else { to_rgba(p.panel) }
+            let bgc = if selected { to_rgba(p.tab_active) } else if hover == "tab:${api}:${ti}" { to_rgba(p.hover) } else { to_rgba(p.panel) }
             let col = if selected { to_rgba(p.text) } else { to_rgba(p.muted) }
             let label = amethyst.tab_title(t.path.clone(), t.view)
             let tabd = bloodui.div()
@@ -96,13 +96,13 @@ fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         .child(row)
 }
 
-fn center(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+fn center(s: amethyst.App, p: amethyst.theme.Palette, hover: str) -> bloodui.Div {
     let bg = to_rgba(p.bg)
     let pv = amethyst.active_pane_view(s)
     let vw: amethyst.ViewKind = if pv is .Graph { .Graph } else if pv is .Canvas { .Canvas } else { amethyst.active_tab_view(s) }
     let content = if vw is .Canvas { amethyst.bui_canvas.view(s, p) } else if vw is .Graph { amethyst.bui_graph.view(s, p) } else if vw is .Search { amethyst.bui_overlays.search_view(s, p) } else { amethyst.bui_note.view(s, p) }
     bloodui.div().flex().flex_col().flex_1().h_full().bg(bg)
-        .child(tabbar(s, p))
+        .child(tabbar(s, p, hover))
         .child(content)
 }
 
@@ -121,13 +121,17 @@ fn status(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
 }
 
 pub fn view(s: amethyst.App) -> bloodui.Div {
+    view_hover(s, "")
+}
+
+pub fn view_hover(s: amethyst.App, hover: str) -> bloodui.Div {
     let p = amethyst.theme.th(s.dark)
     let bg = to_rgba(p.bg)
     let body = bloodui.div().flex().flex_row().flex_1().w_full()
         .child(ribbon(s, p))
-        .child(sidebar(s, p))
-        .child(center(s, p))
-        .child(right_sidebar(s, p))
+        .child(sidebar(s, p, hover.clone()))
+        .child(center(s, p, hover.clone()))
+        .child(right_sidebar(s, p, hover.clone()))
     let root = bloodui.div().flex().flex_col().size_full().bg(bg).text_color(to_rgba(p.text)).relative()
         .child(body)
         .child(status(s, p))
@@ -202,10 +206,10 @@ pub fn wrap_text(s: str, max_chars: u64) -> str {
 
 pub fn chars_for(width_px: f32, size: f32) -> u64 {
     if size <= 0.0 { return 40u64 }
-    (width_px / (size * 0.55)).to_u64()
+    (width_px / (size * 0.62)).to_u64()
 }
 
-fn right_sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+fn right_sidebar(s: amethyst.App, p: amethyst.theme.Palette, hover: str) -> bloodui.Div {
     if !s.right { return bloodui.div() }
     let path = amethyst.current_tab(s) ?? ""
     let text = amethyst.active_text(s)
@@ -216,8 +220,8 @@ fn right_sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         let col = if sel { to_rgba(p.text) } else { to_rgba(p.muted) }
         tabs = tabs.child(bloodui.div()
             .id(eid("rtab:${i}"))
-            .flex().items_center().h(.Px(26.0)).px(8.0).rounded(5.0)
-            .bg(if sel { to_rgba(p.tab_active) } else { to_rgba(p.panel) })
+            .flex().items_center().h(.Px(26.0)).px(8.0).rounded(5.0).cursor_pointer()
+            .bg(if sel { to_rgba(p.tab_active) } else if hover == "rtab:${i}" { to_rgba(p.hover) } else { to_rgba(p.panel) })
             .child(tx(labels[i].clone(), 12.0, col)))
     }
     let body = bloodui.div().flex().flex_col().gap(4.0).w_full().p(8.0)
@@ -229,7 +233,8 @@ fn right_sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         for b in backs {
             body = body.child(bloodui.div()
                 .id(eid("blclick:${b}"))
-                .flex().flex_row().items_center().w_full().h(.Px(24.0)).px(6.0).rounded(5.0)
+                .flex().flex_row().items_center().w_full().h(.Px(24.0)).px(6.0).rounded(5.0).cursor_pointer()
+                .bg(if hover == "blclick:${b}" { to_rgba(p.hover) } else { to_rgba(p.panel) })
                 .child(tx(amethyst.util.stem(amethyst.util.basename(b.clone())), 13.0, to_rgba(p.accent))))
         }
     } else if s.right_tab == 1u64 {
