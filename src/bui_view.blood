@@ -128,3 +128,32 @@ pub fn view(s: amethyst.App) -> bloodui.Div {
     }
     root
 }
+
+/// Approximate word-wrap for BloodUI text elements (which do not wrap on their own).
+pub fn wrap_text(s: str, max_chars: u64) -> str {
+    let out = ""
+    let line_len = 0u64
+    let limit = if max_chars < 8u64 { 8u64 } else { max_chars }
+    for para in s.split("\n") {
+        if line_len > 0u64 { out.push("\n"); line_len = 0u64 }
+        for word in para.split(" ") {
+            let w = word.trim()
+            if w.len() == 0u64 { continue }
+            if line_len > 0u64 && line_len + w.len() + 1u64 > limit {
+                out.push("\n")
+                line_len = 0u64
+            } else if line_len > 0u64 {
+                out.push(" ")
+                line_len += 1u64
+            }
+            out.push(w.clone())
+            line_len += w.len()
+        }
+    }
+    out
+}
+
+pub fn chars_for(width_px: f32, size: f32) -> u64 {
+    if size <= 0.0 { return 40u64 }
+    (width_px / (size * 0.55)).to_u64()
+}
