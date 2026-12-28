@@ -61,7 +61,91 @@ pub fn msg_for(id: str) -> Option<amethyst.Msg> {
     if id == "gz:in" { return .Some(.GraphZoom(1.12)) }
     if id == "gz:fit" { return .Some(.GraphZoomFit) }
     if id.starts_with("gr:") { return .Some(.GraphClick(id[3..].clone())) }
+    if id == "g:toggle" { return .Some(.GraphToggleFilters) }
+    if id == "g:reset" { return .Some(.GraphReset) }
+    if id == "g:tags" { return .Some(.GraphToggleTags) }
+    if id == "g:attach" { return .Some(.GraphToggleAttachments) }
+    if id == "g:orphans" { return .Some(.GraphToggleOrphans) }
+    if id == "g:existing" { return .Some(.GraphToggleExistingOnly) }
+    if id == "g:local" { return .Some(.GraphToggleLocal) }
+    if id == "g:arrows" { return .Some(.GraphToggleArrows) }
+    if id == "g:ns:plus" { return .Some(.GraphSetNodeSize(1.15)) }
+    if id == "g:ns:minus" { return .Some(.GraphSetNodeSize(0.87)) }
+    if id == "g:lt:plus" { return .Some(.GraphSetLinkThickness(1.2)) }
+    if id == "g:lt:minus" { return .Some(.GraphSetLinkThickness(0.83)) }
+    if id == "g:center:plus" { return .Some(.GraphSetCenter(1.1)) }
+    if id == "g:center:minus" { return .Some(.GraphSetCenter(0.9)) }
+    if id == "g:repel:plus" { return .Some(.GraphSetRepel(1.15)) }
+    if id == "g:repel:minus" { return .Some(.GraphSetRepel(0.87)) }
+    if id == "g:lf:plus" { return .Some(.GraphSetLinkForce(1.1)) }
+    if id == "g:lf:minus" { return .Some(.GraphSetLinkForce(0.9)) }
+    if id == "g:ld:plus" { return .Some(.GraphSetLinkDistance(1.15)) }
+    if id == "g:ld:minus" { return .Some(.GraphSetLinkDistance(0.87)) }
+    if id == "g:group:add" { return .Some(.GraphGroupAdd) }
+    if id.starts_with("g:group:del:") {
+        let v = try { std.num.parse_u64(id[12..].trim())? } catch { _ => 999u64 }
+        return .Some(.GraphGroupRemove(v))
+    }
     .None
+}
+
+fn panel(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    let text = amethyst.bui.to_rgba(p.text)
+    let muted = amethyst.bui.to_rgba(p.muted)
+    let accent = amethyst.bui.to_rgba(p.accent)
+    let col = bloodui.div().flex().flex_col().gap(4.0).w_full().p(10.0)
+    col = col.child(amethyst.bui.tx("Filters", 12.0, muted))
+    let toggles: Vec<(str, str, bool)> = [
+        ("g:tags", "Tags", s.graph_tags),
+        ("g:attach", "Attachments", s.graph_attachments),
+        ("g:orphans", "Orphans", s.graph_orphans),
+        ("g:existing", "Existing files only", s.graph_existing_only),
+        ("g:local", "Local graph", s.graph_local),
+        ("g:arrows", "Arrows", s.graph_arrows)
+    ]
+    for t in toggles {
+        let ink = if t.2 { accent } else { muted }
+        col = col.child(bloodui.div().id(amethyst.bui.eid(t.0.clone()))
+            .flex().flex_row().items_center().w_full().h(.Px(22.0)).px(4.0).rounded(4.0)
+            .child(amethyst.bui.tx("${if t.2 { "☑" } else { "☐" }} ${t.1}", 12.0, ink)))
+    }
+    col = col.child(amethyst.bui.tx("Display", 12.0, muted))
+    col = col.child(step_row("g:ns", "Node size", "${s.graph_node_size}", p))
+    col = col.child(step_row("g:lt", "Link thickness", "${s.graph_link_thickness}", p))
+    col = col.child(amethyst.bui.tx("Forces", 12.0, muted))
+    col = col.child(step_row("g:center", "Center", "${s.graph_center}", p))
+    col = col.child(step_row("g:repel", "Repel", "${s.graph_repel}", p))
+    col = col.child(step_row("g:lf", "Link force", "${s.graph_link_force}", p))
+    col = col.child(step_row("g:ld", "Link distance", "${s.graph_link_distance}", p))
+    col = col.child(amethyst.bui.tx("Groups", 12.0, muted))
+    for i in 0..s.graph_groups.len() {
+        let g = s.graph_groups[i]
+        col = col.child(bloodui.div().flex().flex_row().items_center().w_full().h(.Px(22.0)).gap(4.0)
+            .child(amethyst.bui.tx(g.0.clone(), 12.0, text))
+            .child(bloodui.div().flex_1())
+            .child(bloodui.div().id(amethyst.bui.eid("g:group:del:${i}")).px(4.0)
+                .child(amethyst.bui.tx("×", 12.0, muted))))
+    }
+    col = col.child(bloodui.div().id(amethyst.bui.eid("g:group:add"))
+        .flex().items_center().h(.Px(22.0)).px(4.0).rounded(4.0)
+        .child(amethyst.bui.tx("＋ Add group", 12.0, accent)))
+    col = col.child(bloodui.div().id(amethyst.bui.eid("g:reset"))
+        .flex().items_center().h(.Px(22.0)).px(4.0).rounded(4.0)
+        .child(amethyst.bui.tx("Reset", 12.0, muted)))
+    bloodui.div().flex().flex_col().flex_shrink_0().w(.Px(240.0)).h_full()
+        .bg(amethyst.bui.to_rgba(p.panel)).overflow_scroll()
+        .child(col)
+}
+
+fn step_row(move base: str, move label: str, move value: str, p: amethyst.theme.Palette) -> bloodui.Div {
+    bloodui.div().flex().flex_row().items_center().w_full().h(.Px(22.0)).gap(4.0)
+        .child(amethyst.bui.tx(label, 12.0, amethyst.bui.to_rgba(p.muted)))
+        .child(bloodui.div().flex_1())
+        .child(bloodui.div().id(amethyst.bui.eid("${base}:minus")).px(4.0)
+            .child(amethyst.bui.tx("−", 12.0, amethyst.bui.to_rgba(p.text))))
+        .child(amethyst.bui.tx(value, 12.0, amethyst.bui.to_rgba(p.text)))
+        .child(bloodui.div().id(amethyst.bui.eid("${base}:plus")).px(4.0)
+            .child(amethyst.bui.tx("＋", 12.0, amethyst.bui.to_rgba(p.text))))
 }
 
 pub fn view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
@@ -87,6 +171,7 @@ pub fn view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         .child(amethyst.bui.tx("${(zoom * 100.0).to_u64()}%", 12.0, muted))
         .child(button("gz:in", "＋", p))
         .child(button("gz:fit", "⌖", p))
+        .child(button("g:toggle", "⚙", p))
     let sep = bloodui.div().w_full().h(.Px(1.0)).bg(amethyst.bui.to_rgba(p.border))
     let body = bloodui.div().flex().flex_row().flex_1().w_full().relative().overflow_hidden().bg(bg)
         .child(
@@ -152,10 +237,15 @@ pub fn view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
             )
         }
     }
-    bloodui.div()
+    let main = bloodui.div()
         .flex().flex_col().flex_1().w_full()
         .overflow_hidden().bg(bg)
         .child(header)
         .child(sep)
         .child(body)
+    if s.graph_filters_open {
+        return bloodui.div().flex().flex_row().flex_1().w_full().overflow_hidden()
+            .child(main).child(panel(s, p))
+    }
+    main
 }

@@ -12,7 +12,7 @@ pub fn main() -> u8 {
             return if ok { 0u8 } else { 1u8 }
         }
         let app = boot()
-        run_app(move app)
+        amethyst.bui.run(move app)
     }
 }
 

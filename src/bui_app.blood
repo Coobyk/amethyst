@@ -26,6 +26,19 @@ pub fn msg_for(id: str) -> Option<amethyst.Msg> {
     if id == "palette" { return .Some(.PaletteOpen) }
     if id == "search" { return .Some(.SearchOpen) }
     if id == "settings" { return .Some(.OpenSettings) }
+    if id.starts_with("rtab:") {
+        let v = try { std.num.parse_u64(id[5..].trim())? } catch { _ => 0u64 }
+        return .Some(.SetRightTab(v))
+    }
+    if id.starts_with("heading:") {
+        let v = try { std.num.parse_u64(id[8..].trim())? } catch { _ => 0u64 }
+        return .Some(.OpenHeading(v))
+    }
+    if id.starts_with("blclick:") { return .Some(.BacklinkClick(id[8..].clone())) }
+    if id.starts_with("toast:") {
+        let v = try { std.num.parse_u64(id[6..].trim())? } catch { _ => 0u64 }
+        return .Some(.ToastDismiss(v))
+    }
     if id.starts_with("open:") { return .Some(.OpenPath(id[5..].clone())) }
     if id.starts_with("close:") {
         let parts = id[6..].clone().split(":")
@@ -132,7 +145,25 @@ pub fn send_key(mut app: bloodui.App, move ks: bloodui.Keystroke) -> bool needs 
     ok
 }
 
+pub fn send_menu(mut app: bloodui.App, idx: u64) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
+    let binding = try { app.get_global<BuiState>()? } catch { _ => return false }
+    let ok = try {
+        app.update_entity(binding.state) { s, cx =>
+            let items = amethyst.menu.items(s.menu)
+            if idx < items.len() {
+                let cmds = ui.Cmds.new<amethyst.Msg>()
+                amethyst.handle(mut s, items[idx].msg.clone(), mut cmds)
+            }
+            try { cx.notify()? } catch { _ => () }
+        }?
+        true
+    } catch { _ => false }
+    ok
+}
+
 pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
+    let vn = amethyst.util.basename(initial.vault.clone())
+    let win_title = if vn.len() > 0u64 { vn } else { "Amethyst".clone() }
     let app = bloodui.App.new()
     defer app.close()
     let entity = try { app.new_entity(initial)? } catch { _ => return 1u8 }
@@ -142,7 +173,7 @@ pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host
         bounds: bloodui.WindowBounds.Windowed {
             bounds: bloodui.Bounds.new(bloodui.point(bloodui.px(0.0), bloodui.px(0.0)), bloodui.size(bloodui.px(1320.0), bloodui.px(860.0)))
         },
-        title: "Amethyst"
+        title: win_title
     }
     let native = try { bloodui.NativeWindow.open(id, opts)? } catch { _ => return 1u8 }
     let _ = try { native.window.load_embedded_font()? } catch { _ => 0u64 }
