@@ -12,7 +12,7 @@ pub fn tx_full(move s: str, size: f32, color: bloodui.Rgba) -> bloodui.TextEleme
     bloodui.text(move s).font_size(bloodui.px(size)).text_color(color).w(.Percent(1.0))
 }
 
-fn eid(move s: str) -> bloodui.ElementId {
+pub fn eid(move s: str) -> bloodui.ElementId {
     bloodui.ElementId.new(move s)
 }
 
