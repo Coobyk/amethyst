@@ -27,6 +27,14 @@ pub fn msg_for(id: str) -> Option<amethyst.Msg> {
     if id == "search" { return .Some(.SearchOpen) }
     if id == "settings" { return .Some(.OpenSettings) }
     if id.starts_with("open:") { return .Some(.OpenPath(id[5..].clone())) }
+    if id.starts_with("close:") {
+        let parts = id[6..].clone().split(":")
+        if parts.len() == 2u64 {
+            let pane = try { std.num.parse_u64(parts[0u64].trim())? } catch { _ => 0u64 }
+            let idx = try { std.num.parse_u64(parts[1u64].trim())? } catch { _ => 0u64 }
+            return .Some(.CloseTab(pane, idx))
+        }
+    }
     if id.starts_with("tab:") {
         let rest = id[4..].clone()
         let parts = rest.split(":")
@@ -36,6 +44,52 @@ pub fn msg_for(id: str) -> Option<amethyst.Msg> {
             return .Some(.SwitchTab(pane, idx))
         }
     }
+    .None
+}
+
+fn chop_last(s: str) -> str {
+    if s.len() == 0u64 { return "".clone() }
+    let i = s.len() - 1u64
+    while i > 0u64 && (s.byte(i) & 0xC0u8) == 0x80u8 { i -= 1u64 }
+    s[0..i].clone()
+}
+
+pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
+    let k = ks.key.clone()
+    let cmd = ks.modifiers.control || ks.modifiers.platform
+    if cmd {
+        if k == "o" { return .Some(.QuickSwitcher) }
+        if k == "p" { return .Some(.PaletteOpen) }
+        if k == "f" {
+            if ks.modifiers.shift { return .Some(.SearchOpen) }
+            return .Some(.FindOpen)
+        }
+        if k == "," { return .Some(.OpenSettings) }
+        if k == "e" { return .Some(.CycleMode) }
+        if k == "s" { return .Some(.Save) }
+        if k == "t" { return .Some(.NewTab) }
+        if k == "b" { return .Some(.ToggleBold) }
+        if k == "a" { return .Some(.SelectAll) }
+    }
+    if k == "escape" { return .Some(.CloseOverlay) }
+    if s.overlay != .None {
+        if k == "backspace" { return .Some(.SetQuery(chop_last(s.query.clone()))) }
+        if k == "enter" { return .Some(.OverlayAccept) }
+        if k == "down" { return .Some(.OverlayMove(1i64)) }
+        if k == "up" { return .Some(.OverlayMove(-1i64)) }
+        if ks.key_char is .Some(ch) { if ch.len() == 1u64 { return .Some(.SetQuery("${s.query}${ch}")) } }
+        return .None
+    }
+    if ks.key_char is .Some(ch) {
+        if ch.len() == 1u64 { return .Some(.EditorText(ch.clone())) }
+    }
+    if k == "backspace" { return .Some(.EditorKey(ui.KeyIn.Backspace)) }
+    if k == "enter" { return .Some(.EditorKey(ui.KeyIn.Enter)) }
+    if k == "tab" { return .Some(.EditorKey(ui.KeyIn.Tab)) }
+    if k == "left" { return .Some(.EditorKey(ui.KeyIn.Left)) }
+    if k == "right" { return .Some(.EditorKey(ui.KeyIn.Right)) }
+    if k == "up" { return .Some(.EditorKey(ui.KeyIn.Up)) }
+    if k == "down" { return .Some(.EditorKey(ui.KeyIn.Down)) }
     .None
 }
 
@@ -71,8 +125,8 @@ pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host
                     }
                 }
                 .KeyDown(kd) => {
-                    let key = kd.keystroke.key.clone()
-                    if key == "escape" { let _ = send(mut app, .CloseOverlay) }
+                    let km: Option<amethyst.Msg> = try { app.read(entity) { s => key_msg(s, kd.keystroke.clone()) }? } catch { _ => Option.None }
+                    if km is .Some(m) { let _ = send(mut app, move m) }
                 }
                 _ => {}
             }

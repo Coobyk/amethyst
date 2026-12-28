@@ -78,11 +78,16 @@ fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
             let bgc = if selected { to_rgba(p.tab_active) } else { to_rgba(p.panel) }
             let col = if selected { to_rgba(p.text) } else { to_rgba(p.muted) }
             let label = amethyst.tab_title(t.path.clone(), t.view)
-            row = row.child(bloodui.div()
+            let tabd = bloodui.div()
                 .id(eid("tab:${api}:${ti}"))
-                .flex().items_center().h(.Px(32.0)).px(12.0).rounded(6.0)
+                .flex().flex_row().items_center().gap(6.0).h(.Px(32.0)).px(12.0).rounded(6.0)
                 .bg(bgc)
-                .child(tx(label, 13.0, col)))
+                .child(tx(label, 13.0, col))
+            if selected {
+                tabd = tabd.child(bloodui.div().id(eid("close:${api}:${ti}")).px(2.0)
+                    .child(tx("×", 13.0, to_rgba(p.muted))))
+            }
+            row = row.child(tabd)
         }
     }
     bloodui.div().flex().flex_row().flex_shrink_0().w_full().h(.Px(amethyst.theme.HEADER_H))
