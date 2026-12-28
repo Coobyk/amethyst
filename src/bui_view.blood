@@ -5,11 +5,11 @@ pub fn to_rgba(c: ui.Color) -> bloodui.Rgba {
 }
 
 pub fn tx(move s: str, size: f32, color: bloodui.Rgba) -> bloodui.TextElement {
-    bloodui.text(move s).font(bloodui.Font { family: "sans-serif".clone() }).font_size(bloodui.px(size)).text_color(color)
+    bloodui.text(move s).font_size(bloodui.px(size)).text_color(color)
 }
 
 pub fn tx_full(move s: str, size: f32, color: bloodui.Rgba) -> bloodui.TextElement {
-    bloodui.text(move s).font(bloodui.Font { family: "sans-serif".clone() }).font_size(bloodui.px(size)).text_color(color).w(.Percent(1.0))
+    bloodui.text(move s).font_size(bloodui.px(size)).text_color(color).w(.Percent(1.0))
 }
 
 pub fn eid(move s: str) -> bloodui.ElementId {

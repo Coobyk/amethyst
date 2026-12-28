@@ -145,6 +145,7 @@ pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host
         title: "Amethyst"
     }
     let native = try { bloodui.NativeWindow.open(id, opts)? } catch { _ => return 1u8 }
+    let _ = try { native.window.load_embedded_font()? } catch { _ => 0u64 }
     let running = true
     while running {
         let root = try { app.read(entity, amethyst.bui.view)? } catch { _ => bloodui.div() }
