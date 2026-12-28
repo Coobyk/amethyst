@@ -17,6 +17,10 @@ pub fn send(mut app: bloodui.App, move msg: amethyst.Msg) -> bool needs { std.sy
 }
 
 pub fn msg_for(id: str) -> Option<amethyst.Msg> {
+    if amethyst.bui_overlays.msg_for(id) is .Some(m) { return .Some(m) }
+    if amethyst.bui_note.msg_for(id) is .Some(m) { return .Some(m) }
+    if amethyst.bui_canvas.msg_for(id) is .Some(m) { return .Some(m) }
+    if amethyst.bui_graph.msg_for(id) is .Some(m) { return .Some(m) }
     if id == "sidebar" { return .Some(.ToggleSidebar) }
     if id == "new" { return .Some(.NewNoteOpen) }
     if id == "palette" { return .Some(.PaletteOpen) }

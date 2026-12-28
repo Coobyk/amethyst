@@ -1,0 +1,60 @@
+namespace amethyst.bui_note
+
+pub fn msg_for(id: str) -> Option<amethyst.Msg> {
+    .None
+}
+
+fn heading_size(level: u64) -> f32 {
+    match level {
+        1u64 => amethyst.theme.HEADING_H1
+        2u64 => amethyst.theme.HEADING_H2
+        3u64 => amethyst.theme.HEADING_H3
+        4u64 => amethyst.theme.HEADING_H4
+        5u64 => amethyst.theme.HEADING_H5
+        _ => amethyst.theme.HEADING_H6
+    }
+}
+
+pub fn view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    let path = amethyst.current_tab(s) ?? ""
+    if path.len() == 0u64 {
+        return bloodui.div().flex().flex_1().items_center().justify_center()
+            .child(amethyst.bui.tx("No note open", 15.0, amethyst.bui.to_rgba(p.muted)))
+    }
+    let text = amethyst.active_text(s)
+    let (props, body_text) = amethyst.frontmatter.split(text)
+    let doc = amethyst.markdown.parse(body_text)
+    let col = bloodui.div().flex().flex_col().gap(6.0).w(.Px(700.0))
+    for b in doc.blocks {
+        match b.kind {
+            .Heading => {
+                col = col.child(amethyst.bui.tx_full(b.text.clone(), heading_size(b.level), amethyst.bui.to_rgba(p.text)))
+            }
+            .Bullet => {
+                col = col.child(amethyst.bui.tx_full("• ${b.text}", 16.0, amethyst.bui.to_rgba(p.text)))
+            }
+            .Ordered => {
+                col = col.child(amethyst.bui.tx_full("1. ${b.text}", 16.0, amethyst.bui.to_rgba(p.text)))
+            }
+            .Task => {
+                col = col.child(amethyst.bui.tx_full("${if b.checked { "☑" } else { "☐" }} ${b.text}", 16.0, amethyst.bui.to_rgba(p.text)))
+            }
+            .Quote => {
+                col = col.child(bloodui.div().pl(12.0).border_1().border_color(amethyst.bui.to_rgba(p.border))
+                    .child(amethyst.bui.tx_full(b.text.clone(), 16.0, amethyst.bui.to_rgba(p.muted))))
+            }
+            .Code => {
+                col = col.child(bloodui.div().p(10.0).rounded(6.0).bg(amethyst.bui.to_rgba(p.code_bg))
+                    .child(amethyst.bui.tx_full(b.text.clone(), 13.0, amethyst.bui.to_rgba(p.text))))
+            }
+            .Rule => {
+                col = col.child(bloodui.div().h(.Px(1.0)).w_full().bg(amethyst.bui.to_rgba(p.border)))
+            }
+            _ => {
+                col = col.child(amethyst.bui.tx_full(b.text.clone(), 16.0, amethyst.bui.to_rgba(p.text)))
+            }
+        }
+    }
+    bloodui.div().flex().flex_col().flex_1().overflow_scroll().px(32.0).py(32.0)
+        .child(col)
+}

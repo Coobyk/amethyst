@@ -1,0 +1,14 @@
+namespace amethyst.bui_overlays
+
+pub fn msg_for(id: str) -> Option<amethyst.Msg> {
+    .None
+}
+
+pub fn overlay(s: amethyst.App, p: amethyst.theme.Palette) -> Option<bloodui.Div> {
+    .None
+}
+
+pub fn search_view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    bloodui.div().flex().flex_1().items_center().justify_center()
+        .child(amethyst.bui.tx("Search", 15.0, amethyst.bui.to_rgba(p.muted)))
+}
