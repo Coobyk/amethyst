@@ -34,6 +34,7 @@ fn ribbon(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         .bg(bg)
         .pt(8.0).gap(6.0)
         .child(icon_btn("sidebar", "◧", p, s.sidebar))
+        .child(icon_btn("right", "◨", p, s.right))
         .child(icon_btn("new", "＋", p, false))
         .child(icon_btn("palette", "⌘", p, false))
         .child(icon_btn("search", "⌕", p, false))
@@ -97,7 +98,8 @@ fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
 
 fn center(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
     let bg = to_rgba(p.bg)
-    let vw = amethyst.active_tab_view(s)
+    let pv = amethyst.active_pane_view(s)
+    let vw: amethyst.ViewKind = if pv is .Graph { .Graph } else if pv is .Canvas { .Canvas } else { amethyst.active_tab_view(s) }
     let content = if vw is .Canvas { amethyst.bui_canvas.view(s, p) } else if vw is .Graph { amethyst.bui_graph.view(s, p) } else if vw is .Search { amethyst.bui_overlays.search_view(s, p) } else { amethyst.bui_note.view(s, p) }
     bloodui.div().flex().flex_col().flex_1().h_full().bg(bg)
         .child(tabbar(s, p))

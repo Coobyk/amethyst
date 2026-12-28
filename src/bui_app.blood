@@ -22,6 +22,7 @@ pub fn msg_for(id: str) -> Option<amethyst.Msg> {
     if amethyst.bui_canvas.msg_for(id) is .Some(m) { return .Some(m) }
     if amethyst.bui_graph.msg_for(id) is .Some(m) { return .Some(m) }
     if id == "sidebar" { return .Some(.ToggleSidebar) }
+    if id == "right" { return .Some(.ToggleRight) }
     if id == "new" { return .Some(.NewNoteOpen) }
     if id == "palette" { return .Some(.PaletteOpen) }
     if id == "search" { return .Some(.SearchOpen) }
@@ -112,6 +113,7 @@ pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
         if k == "s" { return .Some(.Save) }
         if k == "t" { return .Some(.NewTab) }
         if k == "b" { return .Some(.ToggleBold) }
+        if k == "g" { return .Some(.PaletteRun("Graph: Open graph view".clone())) }
         if k == "a" { return .Some(.SelectAll) }
     }
     if k == "escape" { return .Some(.CloseOverlay) }
