@@ -622,7 +622,7 @@ pub fn fresh_app() -> App {
         sel_drag: false
         sidebar_w: amethyst.theme.SIDEBAR_W
         right_w: amethyst.theme.RIGHT_SIDEBAR_W
-        ribbon: true
+        ribbon: false
         right_tab: 0u64
         sort_mode: 0u64
         auto_reveal: false

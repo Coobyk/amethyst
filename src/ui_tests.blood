@@ -81,6 +81,7 @@ test "renders all markdown block types without panicking" {
         let _ = amethyst.vault.write(root, "All.md", md)
         let _ = amethyst.vault.write(root, "Link.md", "target\n")
         let app = amethyst.fresh_app()
+        app.ribbon = true
         amethyst.load_vault(mut app, "", root)
         app.mode = .Preview
         let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
@@ -845,6 +846,7 @@ test "core plugin toggles persist and disable graph and daily notes" {
         let root = tmp.path()
         let _ = amethyst.vault.write(root, "Alpha.md", "hello\n")
         let app = amethyst.fresh_app()
+        app.ribbon = true
         assert app.plugin_graph && app.plugin_canvas && app.plugin_backlinks && app.plugin_outline
         assert app.plugin_templates && app.plugin_daily_notes && app.plugin_bookmarks && app.plugin_sync
         amethyst.load_vault(mut app, "", root)
@@ -1244,6 +1246,7 @@ test "sidebar resize handles adjust and clamp both sidebars" {
         let root = tmp.path()
         let _ = amethyst.vault.write(root, "Alpha.md", "alpha\n")
         let app = amethyst.fresh_app()
+        app.ribbon = true
         amethyst.load_vault(mut app, "", root)
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)

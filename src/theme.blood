@@ -3,7 +3,7 @@ namespace amethyst.theme
 // Layout and typography measurements from the Obsidian 1.16.2 default theme.
 pub const HEADER_H: f32 = 40.0
 pub const RIBBON_W: f32 = 44.0
-pub const SIDEBAR_W: f32 = 300.0
+pub const SIDEBAR_W: f32 = 290.0
 pub const SIDEBAR_MIN: f32 = 200.0
 pub const RIGHT_SIDEBAR_W: f32 = 300.0
 pub const FILE_LINE_W: f32 = 700.0
