@@ -1,6 +1,6 @@
 namespace amethyst.fonts
 
-// Geist is the UI font (SIL OFL); JetBrains Mono is used for code (SIL OFL);
+// Inter (SIL OFL) is the UI font, matching Obsidian; JetBrains Mono is used for code (SIL OFL);
 // Latin Modern Math is the default LaTeX math font (Computer Modern).
 pub const REGULAR: u8 = 16u8
 pub const MEDIUM: u8 = 17u8
@@ -25,11 +25,11 @@ pub fn dir() -> str needs { std.sys.Env, std.sys.Fs } {
 
 pub fn install(mut r: ui.app.Runner<ui.app.Main, amethyst.Msg>, dir: str) needs { ui.WindowHost } {
     if dir.len() == 0u64 { return }
-    let _ = r.font(REGULAR, "${dir}/Geist-Regular.ttf", 0u8)
-    let _ = r.font(MEDIUM, "${dir}/Geist-Medium.ttf", 0u8)
-    let _ = r.font(SEMIBOLD, "${dir}/Geist-SemiBold.ttf", 0u8)
-    let _ = r.font(BOLD, "${dir}/Geist-Bold.ttf", 0u8)
-    let _ = r.font(ITALIC, "${dir}/Geist-Italic.ttf", 0u8)
+    let _ = r.font(REGULAR, "${dir}/Inter-Regular.ttf", 0u8)
+    let _ = r.font(MEDIUM, "${dir}/Inter-Medium.ttf", 0u8)
+    let _ = r.font(SEMIBOLD, "${dir}/Inter-SemiBold.ttf", 0u8)
+    let _ = r.font(BOLD, "${dir}/Inter-Bold.ttf", 0u8)
+    let _ = r.font(ITALIC, "${dir}/Inter-Italic.ttf", 0u8)
     let _ = r.font(CODE, "${dir}/JetBrainsMono-Regular.ttf", 0u8)
     let _ = r.font(CODE_BOLD, "${dir}/JetBrainsMono-Bold.ttf", 0u8)
     let _ = r.font(MATH, "${dir}/LatinModernMath-Regular.otf", 0u8)
