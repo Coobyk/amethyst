@@ -54,6 +54,36 @@ fn chop_last(s: str) -> str {
     s[0..i].clone()
 }
 
+fn text_for_overlay(s: amethyst.App, ch: str, bs: bool) -> Option<amethyst.Msg> {
+    let o = s.overlay
+    let cur: Option<str> = if o is .QuickSwitcher || o is .Palette || o is .Template || o is .CanvasPickNote || o is .CanvasPickMedia { .Some(s.query.clone()) }
+        else if o is .Settings { .Some(s.settings_query.clone()) }
+        else if o is .Rename { .Some(s.rename_name.clone()) }
+        else if o is .NewNote || o is .NewCanvas { .Some(s.new_name.clone()) }
+        else if o is .NewFolder { .Some(s.folder_name.clone()) }
+        else if o is .Import { .Some(s.import_src.clone()) }
+        else if o is .Property { .Some(s.prop_value.clone()) }
+        else if o is .Workspace { .Some(s.workspace_name.clone()) }
+        else if o is .Sync { .Some(s.sync_url.clone()) }
+        else if o is .ManageVaults { .Some(s.vault_input.clone()) }
+        else if o is .CanvasText { .Some(s.canvas_edit_text.clone()) }
+        else { Option.None }
+    let .Some(v) = cur else { return Option.None }
+    let nv = if bs { chop_last(v.clone()) } else { "${v}${ch}" }
+    if o is .QuickSwitcher || o is .Palette || o is .Template || o is .CanvasPickNote || o is .CanvasPickMedia { return .Some(.SetQuery(nv)) }
+    if o is .Settings { return .Some(.SetSettingsQuery(nv)) }
+    if o is .Rename { return .Some(.SetRenameName(nv)) }
+    if o is .NewNote || o is .NewCanvas { return .Some(.SetNewName(nv)) }
+    if o is .NewFolder { return .Some(.SetFolderInput(nv)) }
+    if o is .Import { return .Some(.SetImportSrc(nv)) }
+    if o is .Property { return .Some(.SetPropValue(nv)) }
+    if o is .Workspace { return .Some(.SetWorkspaceName(nv)) }
+    if o is .Sync { return .Some(.SetSyncUrl(nv)) }
+    if o is .ManageVaults { return .Some(.SetVaultInput(nv)) }
+    if o is .CanvasText { return .Some(.CanvasEditText(nv)) }
+    .None
+}
+
 pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
     let k = ks.key.clone()
     let cmd = ks.modifiers.control || ks.modifiers.platform
@@ -73,11 +103,13 @@ pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
     }
     if k == "escape" { return .Some(.CloseOverlay) }
     if s.overlay != .None {
-        if k == "backspace" { return .Some(.SetQuery(chop_last(s.query.clone()))) }
+        if k == "backspace" { return text_for_overlay(s, "", true) }
         if k == "enter" { return .Some(.OverlayAccept) }
         if k == "down" { return .Some(.OverlayMove(1i64)) }
         if k == "up" { return .Some(.OverlayMove(-1i64)) }
-        if ks.key_char is .Some(ch) { if ch.len() == 1u64 { return .Some(.SetQuery("${s.query}${ch}")) } }
+        if ks.key_char is .Some(ch) {
+            if ch.len() == 1u64 { return text_for_overlay(s, ch.clone(), false) }
+        }
         return .None
     }
     if ks.key_char is .Some(ch) {
