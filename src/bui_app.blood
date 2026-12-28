@@ -93,6 +93,21 @@ pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
     .None
 }
 
+pub fn send_key(mut app: bloodui.App, move ks: bloodui.Keystroke) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
+    let binding = try { app.get_global<BuiState>()? } catch { _ => return false }
+    let ok = try {
+        app.update_entity(binding.state) { s, cx =>
+            if key_msg(s, ks.clone()) is .Some(m) {
+                let cmds = ui.Cmds.new<amethyst.Msg>()
+                amethyst.handle(mut s, move m, mut cmds)
+            }
+            try { cx.notify()? } catch { _ => () }
+        }?
+        true
+    } catch { _ => false }
+    ok
+}
+
 pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.Env, std.sys.Fs, std.sys.Process, http.Client } {
     let app = bloodui.App.new()
     defer app.close()
@@ -125,8 +140,7 @@ pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host
                     }
                 }
                 .KeyDown(kd) => {
-                    let km: Option<amethyst.Msg> = try { app.read(entity) { s => key_msg(s, kd.keystroke.clone()) }? } catch { _ => Option.None }
-                    if km is .Some(m) { let _ = send(mut app, move m) }
+                    let _ = send_key(mut app, kd.keystroke.clone())
                 }
                 _ => {}
             }
