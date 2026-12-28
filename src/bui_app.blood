@@ -65,9 +65,11 @@ pub fn run(move initial: amethyst.App) -> u8 needs { ui.WindowHost, std.sys.Host
             match ev {
                 .Close => { running = false }
                 .Mouse(me) => {
-                    let res = native.window.dispatch_mouse(me, mut app)
-                    if res.element is .Some(el) {
-                        if msg_for(el.value) is .Some(m) { let _ = send(mut app, move m) }
+                    if me is .Down(d) && d.button is .Left {
+                        let res = native.window.dispatch_mouse(me, mut app)
+                        if res.element is .Some(el) {
+                            if msg_for(el.value) is .Some(m) { let _ = send(mut app, move m) }
+                        }
                     }
                 }
                 .KeyDown(kd) => {

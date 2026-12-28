@@ -1,10 +1,161 @@
 namespace amethyst.bui_graph
 
+const EDGE_SAMPLES: u64 = 18u64
+
+fn with_alpha(c: bloodui.Rgba, a: f32) -> bloodui.Rgba {
+    bloodui.Rgba { r: c.r, g: c.g, b: c.b, a: a }
+}
+
+fn clamp_zoom(z: f32) -> f32 {
+    if z < 0.05 { 0.05 } else if z > 4.0 { 4.0 } else { z }
+}
+
+fn node_pct(v: f32, zoom: f32) -> f32 {
+    0.5 + (v - 0.5) * zoom
+}
+
+fn paint_grid(bounds: bloodui.Bounds<bloodui.Pixels>, mut scene: bloodui.Scene) {
+    let ox = bounds.origin().x.value
+    let oy = bounds.origin().y.value
+    let w = bounds.size().width.value
+    let h = bounds.size().height.value
+    if w <= 0.0 || h <= 0.0 { return }
+    let step = 32.0
+    let ink = bloodui.Rgba { r: 0.62, g: 0.62, b: 0.62, a: 0.16 }
+    let gx = 0.0
+    while gx < w {
+        let gy = 0.0
+        while gy < h {
+            scene.insert_quad(bloodui.Quad {
+                order: scene.next_draw_order(),
+                bounds: bloodui.Bounds.new(
+                    bloodui.point(bloodui.px(ox + gx), bloodui.px(oy + gy)),
+                    bloodui.size(bloodui.px(1.6), bloodui.px(1.6))
+                ),
+                background: .Some(ink)
+            })
+            gy += step
+        }
+        gx += step
+    }
+}
+
+fn pct_dot(px: f32, py: f32, size: f32, color: bloodui.Rgba) -> bloodui.Div {
+    bloodui.div()
+        .absolute().left(.Percent(px)).top(.Percent(py)).m(-size * 0.5)
+        .w(.Px(size)).h(.Px(size))
+        .rounded_full().bg(color)
+}
+
+fn button(move id: str, move label: str, p: amethyst.theme.Palette) -> bloodui.Div {
+    bloodui.div()
+        .id(amethyst.bui.eid(move id))
+        .flex().items_center().justify_center().cursor_pointer()
+        .h(.Px(26.0)).min_w(.Px(28.0)).px(8.0).rounded(6.0)
+        .bg(amethyst.bui.to_rgba(p.surface))
+        .child(amethyst.bui.tx(move label, 13.0, amethyst.bui.to_rgba(p.text)))
+}
+
 pub fn msg_for(id: str) -> Option<amethyst.Msg> {
+    if id == "gz:out" { return .Some(.GraphZoom(0.88)) }
+    if id == "gz:in" { return .Some(.GraphZoom(1.12)) }
+    if id == "gz:fit" { return .Some(.GraphZoomFit) }
+    if id.starts_with("gr:") { return .Some(.GraphClick(id[3..].clone())) }
     .None
 }
 
 pub fn view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
-    bloodui.div().flex().flex_1().items_center().justify_center()
-        .child(amethyst.bui.tx("Graph", 15.0, amethyst.bui.to_rgba(p.muted)))
+    let layout = s.graph
+    let n = layout.nodes.len()
+    let m = layout.edges.len()
+    let zoom = clamp_zoom(s.graph_zoom)
+    let node_scale = amethyst.graph.clamp_node_size(s.graph_node_size)
+    let link_scale = amethyst.graph.clamp_link_thickness(s.graph_link_thickness)
+    let cur_path = amethyst.current_tab(s) ?? ""
+    let bg = amethyst.bui.to_rgba(p.bg)
+    let text = amethyst.bui.to_rgba(p.text)
+    let muted = amethyst.bui.to_rgba(p.muted)
+    let accent = amethyst.bui.to_rgba(p.accent)
+    let line_ink = with_alpha(muted, 0.45)
+    let header = bloodui.div()
+        .flex().flex_row().items_center().flex_shrink_0()
+        .h(.Px(44.0)).w_full().px(14.0).gap(8.0)
+        .child(amethyst.bui.tx("Graph view", 18.0, text))
+        .child(amethyst.bui.tx("· ${n} notes · ${m} links", 12.0, muted))
+        .child(bloodui.div().flex_1())
+        .child(button("gz:out", "−", p))
+        .child(amethyst.bui.tx("${(zoom * 100.0).to_u64()}%", 12.0, muted))
+        .child(button("gz:in", "＋", p))
+        .child(button("gz:fit", "⌖", p))
+    let sep = bloodui.div().w_full().h(.Px(1.0)).bg(amethyst.bui.to_rgba(p.border))
+    let body = bloodui.div().flex().flex_row().flex_1().w_full().relative().overflow_hidden().bg(bg)
+        .child(
+            bloodui.Canvas.new(
+                    bloodui.Bounds.new(bloodui.point(bloodui.px(0.0), bloodui.px(0.0)), bloodui.size(bloodui.px(0.0), bloodui.px(0.0))),
+                    paint_grid
+                )
+                .size_full().absolute().left(.Px(0.0)).top(.Px(0.0))
+        )
+    if n == 0u64 {
+        body = body.child(
+            bloodui.div()
+                .absolute().left(.Px(0.0)).top(.Px(0.0)).w_full().h_full()
+                .flex().items_center().justify_center()
+                .child(amethyst.bui.tx("Create notes and link them with [[wikilinks]] to see the graph.", 14.0, muted))
+        )
+    } else {
+        let edge_size = 2.6 * link_scale
+        for e in layout.edges {
+            let (a, b) = e
+            let ax = node_pct(layout.nodes[a].x, zoom)
+            let ay = node_pct(layout.nodes[a].y, zoom)
+            let bx = node_pct(layout.nodes[b].x, zoom)
+            let by = node_pct(layout.nodes[b].y, zoom)
+            for k in 1u64..EDGE_SAMPLES {
+                let t = k.to_f32() / EDGE_SAMPLES.to_f32()
+                body = body.child(pct_dot(ax + (bx - ax) * t, ay + (by - ay) * t, edge_size, line_ink))
+            }
+        }
+        for i in 0..n {
+            let nd = layout.nodes[i]
+            let px = node_pct(nd.x, zoom)
+            let py = node_pct(nd.y, zoom)
+            let r = nd.r * node_scale
+            let is_cur = nd.path == cur_path
+            let base = match amethyst.graph.group_rgb(s.graph_groups.clone(), nd.path.clone()) {
+                .Some(rgb) => bloodui.rgb(rgb),
+                .None => muted
+            }
+            let fill = if is_cur { accent } else { base }
+            let ring = if is_cur { accent } else { with_alpha(muted, 0.75) }
+            let node_id = "gr:${nd.path}"
+            body = body.child(
+                bloodui.div()
+                    .id(amethyst.bui.eid(node_id.clone()))
+                    .absolute().left(.Percent(px)).top(.Percent(py)).m(-r)
+                    .w(.Px(r * 2.0)).h(.Px(r * 2.0))
+                    .rounded_full().bg(fill).border(2.0).border_color(ring)
+                    .cursor_pointer()
+            )
+            let label = amethyst.graph.node_label(nd.path.clone())
+            let label_ink = if is_cur { accent } else { muted }
+            body = body.child(
+                bloodui.div()
+                    .absolute().left(.Percent(px)).top(.Percent(py))
+                    .child(
+                        bloodui.div()
+                            .id(amethyst.bui.eid(node_id))
+                            .relative().left(.Px(-70.0)).top(.Px(r + 6.0))
+                            .w(.Px(140.0)).justify_center().cursor_pointer()
+                            .child(amethyst.bui.tx(label, 11.0, label_ink))
+                    )
+            )
+        }
+    }
+    bloodui.div()
+        .flex().flex_col().flex_1().w_full()
+        .overflow_hidden().bg(bg)
+        .child(header)
+        .child(sep)
+        .child(body)
 }
