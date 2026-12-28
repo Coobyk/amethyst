@@ -51,18 +51,18 @@ fn sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
         let row_bg = if selected { to_rgba(p.selected) } else { to_rgba(p.panel) }
         let row = bloodui.div()
             .id(eid("open:${f}"))
-            .flex().items_center().h(.Px(25.0)).px(8.0).rounded(6.0)
+            .flex().flex_row().items_center().w_full().h(.Px(25.0)).px(8.0).rounded(6.0)
             .bg(row_bg)
-            .child(tx_full(amethyst.util.stem(f.clone()), 13.0, to_rgba(p.text)))
+            .child(tx(amethyst.util.stem(f.clone()), 13.0, to_rgba(p.text)).w(.Px(s.sidebar_w - 30.0)).flex_shrink_0())
         list = list.child(row)
     }
     bloodui.div()
         .flex().flex_col().flex_shrink_0()
         .w(.Px(s.sidebar_w)).h_full()
         .bg(bg)
-        .child(bloodui.div().flex().items_center().h(.Px(40.0)).px(10.0)
+        .child(bloodui.div().flex().items_center().w_full().h(.Px(40.0)).px(10.0)
             .child(tx("FILES", 12.0, head)))
-        .child(list.overflow_hidden())
+        .child(list.w_full().overflow_hidden())
 }
 
 fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
@@ -80,9 +80,9 @@ fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
             let label = amethyst.tab_title(t.path.clone(), t.view)
             let tabd = bloodui.div()
                 .id(eid("tab:${api}:${ti}"))
-                .flex().flex_row().items_center().gap(6.0).h(.Px(32.0)).px(12.0).rounded(6.0)
+                .flex().flex_row().items_center().flex_shrink_0().gap(6.0).h(.Px(32.0)).px(12.0).rounded(6.0)
                 .bg(bgc)
-                .child(tx(label, 13.0, col))
+                .child(tx(label.clone(), 13.0, col).w(.Px(label.len().to_f32() * 8.0 + 16.0)).flex_shrink_0())
             if selected {
                 tabd = tabd.child(bloodui.div().id(eid("close:${api}:${ti}")).px(2.0)
                     .child(tx("×", 13.0, to_rgba(p.muted))))
@@ -90,7 +90,7 @@ fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
             row = row.child(tabd)
         }
     }
-    bloodui.div().flex().flex_row().flex_shrink_0().w_full().h(.Px(amethyst.theme.HEADER_H))
+    bloodui.div().flex().flex_row().flex_shrink_0().w_full().h(.Px(amethyst.theme.HEADER_H)).overflow_hidden()
         .bg(bg)
         .child(row)
 }
