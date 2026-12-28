@@ -1,7 +1,7 @@
 namespace amethyst
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.Http.App, ui.WindowHost } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.App, ui.WindowHost } {
         let args = std.os.args()
         if args.len() > 0u64 && args[0u64] == "serve" {
             let pstr = std.sys.Env.var("AMETHYST_SYNC_PORT") ?? "8737"
@@ -12,7 +12,7 @@ pub fn main() -> u8 {
             return if ok { 0u8 } else { 1u8 }
         }
         let app = boot()
-        amethyst.bui.run(move app)
+        run_app(move app)
     }
 }
 

@@ -37,7 +37,7 @@ priv fn android_home() -> str needs { AndroidHost } {
 @export("blood_android_open")
 pub fn blood_android_open(snapshot: [u8]) -> u64 {
     let _ = snapshot
-    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.Http.App, ui.WindowHost, AndroidHost } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.App, ui.WindowHost, AndroidHost } {
         AndroidHost.prepare()
         let home = android_home()
         let vault = "${home}/AmethystVault"
@@ -73,7 +73,7 @@ pub fn blood_android_close(handle: u64) -> bool {
 pub fn blood_android_event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 {
     let _ = reduce_motion
     let _ = text
-    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.Http.App, ui.WindowHost, AndroidHost } {
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }), amethyst.sync.SyncVault, amethyst.sync.SyncApi.App, ui.WindowHost, AndroidHost } {
         let state = std.hot.try_box_take<AndroidState>(handle) ?? return 0u32
         if !state.fonts_ready {
             install_fonts(handle)
