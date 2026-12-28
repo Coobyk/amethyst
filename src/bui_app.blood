@@ -112,16 +112,8 @@ pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
         }
         return .None
     }
-    if ks.key_char is .Some(ch) {
-        if ch.len() == 1u64 { return .Some(.EditorText(ch.clone())) }
-    }
-    if k == "backspace" { return .Some(.EditorKey(ui.KeyIn.Backspace)) }
-    if k == "enter" { return .Some(.EditorKey(ui.KeyIn.Enter)) }
-    if k == "tab" { return .Some(.EditorKey(ui.KeyIn.Tab)) }
-    if k == "left" { return .Some(.EditorKey(ui.KeyIn.Left)) }
-    if k == "right" { return .Some(.EditorKey(ui.KeyIn.Right)) }
-    if k == "up" { return .Some(.EditorKey(ui.KeyIn.Up)) }
-    if k == "down" { return .Some(.EditorKey(ui.KeyIn.Down)) }
+    let key = ks.key_char.clone() ?? ks.key.clone()
+    if amethyst.bui_note.on_key(s, key, ks.modifiers.clone()) is .Some(m) { return .Some(m) }
     .None
 }
 
