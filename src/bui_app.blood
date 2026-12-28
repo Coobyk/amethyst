@@ -157,6 +157,13 @@ pub fn key_msg(s: amethyst.App, ks: bloodui.Keystroke) -> Option<amethyst.Msg> {
         }
         return .None
     }
+    if amethyst.search_view_active(s) {
+        if k == "backspace" { return .Some(.SetQuery(chop_last(s.query.clone()))) }
+        if ks.key_char is .Some(ch) {
+            if ch.len() == 1u64 { return .Some(.SetQuery("${s.query}${ch}")) }
+        }
+        return .None
+    }
     let key = ks.key_char.clone() ?? ks.key.clone()
     if s.canvas_inline {
         if amethyst.bui_canvas.on_key(s, key.clone(), ks.modifiers.clone()) is .Some(m) { return .Some(m) }
