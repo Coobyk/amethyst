@@ -1,0 +1,235 @@
+namespace bloodui
+
+pub struct CachedElement {
+    pub key: str
+    pub version: u64
+    priv style: Style
+    priv has_outer_style: bool = false
+    priv child: Vec<AnyElement>
+}
+
+pub fn cached<E: IntoElement>(move key: str, version: u64, move element: E) -> CachedElement {
+    CachedElement { key, version, style: Style {}, has_outer_style: false, child: [IntoElement.into_element(move element)] }
+}
+
+pub fn cached_hit(move key: str, version: u64) -> CachedElement {
+    CachedElement { key, version, style: Style {}, has_outer_style: true, child: [] }
+}
+
+impl IntoElement for CachedElement {
+    fn into_element(move item: Self) -> AnyElement { .Cached(move item) }
+}
+
+impl Styled for CachedElement {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.style.refine(move refinement)
+        item.has_outer_style = true
+        item
+    }
+}
+
+priv struct CachedSubtree {
+    priv version: u64
+    priv layout_style: LayoutStyle
+    priv bounds: Bounds<Pixels>
+    priv clip: Bounds<Pixels>
+    priv was_fully_unclipped: bool
+    priv was_culled: bool
+    priv hitboxes: Vec<Hitbox>
+    priv commands: Vec<PaintCommand>
+    priv primitives: Vec<ScenePrimitive>
+}
+
+pub struct ViewCache {
+    priv current: Map<str, CachedSubtree>
+    priv previous: Map<str, CachedSubtree>
+    pub hits: u64 = 0
+    pub misses: u64 = 0
+}
+
+pub fn ViewCache.new() -> ViewCache {
+    ViewCache { current: Map.new(), previous: Map.new(), hits: 0, misses: 0 }
+}
+
+pub fn ViewCache.is_cached(cache: ViewCache, key: str, version: u64) -> bool {
+    if cache.previous.get_view(key) is .Some(entry) {
+        return entry.version == version
+    }
+    if cache.current.get_view(key) is .Some(entry) {
+        return entry.version == version
+    }
+    false
+}
+
+pub fn ViewCache.is_cached_unclipped(cache: ViewCache, key: str, version: u64) -> bool {
+    if cache.previous.get_view(key) is .Some(entry) {
+        return entry.version == version && entry.was_fully_unclipped
+    }
+    if cache.current.get_view(key) is .Some(entry) {
+        return entry.version == version && entry.was_fully_unclipped
+    }
+    false
+}
+
+pub fn ViewCache.len(cache: ViewCache) -> u64 {
+    cache.previous.len() + cache.current.len()
+}
+
+pub fn ViewCache.clear(mut cache: ViewCache) {
+    cache.current = Map.new()
+    cache.previous = Map.new()
+}
+
+pub fn ViewCache.reset_stats(mut cache: ViewCache) {
+    cache.hits = 0
+    cache.misses = 0
+}
+
+pub fn ViewCache.finish_frame(mut cache: ViewCache) {
+    cache.previous = std.mem.take(mut cache.current)
+}
+
+priv fn view_cache_lookup_prev(cache: ViewCache, key: str, version: u64) -> Option<CachedSubtree> {
+    if cache.previous.get_view(key) is .Some(entry) {
+        if entry.version == version {
+            return .Some(entry.to_owned())
+        }
+    }
+    .None
+}
+
+priv fn view_cache_take_prev(mut cache: ViewCache, key: str, version: u64) -> Option<CachedSubtree> {
+    let matched = if cache.previous.get_view(key) is .Some(entry) {
+        entry.version == version
+    } else { false }
+    if matched {
+        return cache.previous.remove(key)
+    }
+    .None
+}
+
+priv fn view_cache_store(mut cache: ViewCache, move key: str, move entry: CachedSubtree) {
+    cache.current.insert(move key, move entry)
+}
+
+priv fn bounds_inside(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    let io = inner.origin()
+    let ib = inner.bottom_right()
+    let oo = outer.origin()
+    let ob = outer.bottom_right()
+    io.x.value >= oo.x.value && io.y.value >= oo.y.value && ib.x.value <= ob.x.value && ib.y.value <= ob.y.value
+}
+
+priv fn can_reuse_cached(entry: CachedSubtree, bounds: Bounds<Pixels>, clip: Bounds<Pixels>) -> bool {
+    let es = entry.bounds.size()
+    let bs = bounds.size()
+    if es.width.value != bs.width.value || es.height.value != bs.height.value { return false }
+    if !bounds.intersects(clip) { return true }
+    if entry.was_culled { return false }
+    if entry.was_fully_unclipped { return true }
+    let eo = entry.bounds.origin()
+    let bo = bounds.origin()
+    let eco = entry.clip.origin()
+    let ecb = entry.clip.bottom_right()
+    let co = clip.origin()
+    let cb = clip.bottom_right()
+    eo.x.value == bo.x.value && eo.y.value == bo.y.value &&
+        eco.x.value == co.x.value && eco.y.value == co.y.value &&
+        ecb.x.value == cb.x.value && ecb.y.value == cb.y.value
+}
+
+priv fn shift_command(cmd: PaintCommand, dx: f32, dy: f32) -> PaintCommand {
+    match cmd {
+        .Quad { bounds, background, border_color, border, radius, opacity } =>
+            .Quad { bounds: shift_bounds(bounds, dx, dy), background, border_color, border, radius, opacity }
+        .Text { bounds, content, color, opacity } =>
+            .Text { bounds: shift_bounds(bounds, dx, dy), content: content.clone(), color, opacity }
+        .Shadow { bounds, shadow, radius, opacity } =>
+            .Shadow { bounds: shift_bounds(bounds, dx, dy), shadow, radius, opacity }
+        .PushClip { bounds, radius } =>
+            .PushClip { bounds: shift_bounds(bounds, dx, dy), radius }
+        .PopClip => .PopClip
+    }
+}
+
+priv fn replay_commands(cached: Vec<PaintCommand>, dx: f32, dy: f32, mut commands: Vec<PaintCommand>) {
+    if dx == 0.0 && dy == 0.0 {
+        for cmd in cached { commands.push(cmd.clone()) }
+        return
+    }
+    for cmd in cached { commands.push(shift_command(cmd, dx, dy)) }
+}
+
+priv fn replay_hitboxes(cached: Vec<Hitbox>, dx: f32, dy: f32, clip: Bounds<Pixels>, same_clip: bool, mut hitboxes: Vec<Hitbox>) {
+    if dx == 0.0 && dy == 0.0 && same_clip {
+        for hb in cached {
+            hitboxes.push(Hitbox {
+                id: HitboxId { value: hitboxes.len() },
+                element_id: hb.element_id.clone(),
+                bounds: hb.bounds,
+                cursor: hb.cursor
+            })
+        }
+        return
+    }
+    for hb in cached {
+        let shifted = shift_bounds(hb.bounds, dx, dy)
+        if intersect_bounds(shifted, clip) is .Some(clipped) {
+            hitboxes.push(Hitbox {
+                id: HitboxId { value: hitboxes.len() },
+                element_id: hb.element_id.clone(),
+                bounds: clipped,
+                cursor: hb.cursor
+            })
+        }
+    }
+}
+
+priv fn slice_hitboxes(hitboxes: Vec<Hitbox>, start: u64) -> Vec<Hitbox> {
+    let out: Vec<Hitbox> = Vec.with_capacity<Hitbox>(if hitboxes.len() > start { hitboxes.len() - start } else { 0 })
+    let i = start
+    while i < hitboxes.len() {
+        out.push(hitboxes[i].clone())
+        i += 1
+    }
+    out
+}
+
+priv fn slice_commands(commands: Vec<PaintCommand>, start: u64) -> Vec<PaintCommand> {
+    let out: Vec<PaintCommand> = Vec.with_capacity<PaintCommand>(if commands.len() > start { commands.len() - start } else { 0 })
+    let i = start
+    while i < commands.len() {
+        out.push(commands[i].clone())
+        i += 1
+    }
+    out
+}
+
+priv enum CacheLayoutInfo {
+    Hit { key: str, version: u64, entry: CachedSubtree, fallback: Vec<AnyElement> }
+    Miss { key: str, version: u64, layout_style: LayoutStyle }
+}
+
+priv struct CachePaintRecord {
+    priv key: str
+    priv version: u64
+    priv layout_style: LayoutStyle
+    priv bounds: Bounds<Pixels>
+    priv clip: Bounds<Pixels>
+    priv was_fully_unclipped: bool
+    priv was_culled: bool
+    priv hitboxes: Vec<Hitbox>
+}
+
+priv struct CachePaintReplay {
+    priv key: str
+    priv entry: CachedSubtree
+    priv dx: f32
+    priv dy: f32
+    priv culled: bool
+}
+
+priv enum CachePaintAction {
+    Record(CachePaintRecord)
+    Replay(CachePaintReplay)
+}

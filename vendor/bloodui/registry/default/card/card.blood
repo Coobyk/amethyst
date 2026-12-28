@@ -1,0 +1,32 @@
+namespace bloodui.kit
+
+pub fn card(theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .flex_col()
+        .bg(theme.card)
+        .text_color(theme.card_foreground)
+        .border_1()
+        .border_color(theme.border)
+        .rounded(theme.radius)
+}
+
+pub fn card_header() -> bloodui.Div {
+    bloodui.div().flex().flex_col().gap(6.0).p(24.0).pb(0.0)
+}
+
+pub fn card_title(move title: str, theme: Theme) -> bloodui.TextElement {
+    bloodui.text(move title).font_size(bloodui.px(18.0)).text_color(theme.card_foreground)
+}
+
+pub fn card_description(move description: str, theme: Theme) -> bloodui.TextElement {
+    bloodui.text(move description).font_size(bloodui.px(14.0)).text_color(theme.muted_foreground)
+}
+
+pub fn card_content() -> bloodui.Div {
+    bloodui.div().flex().flex_col().gap(12.0).p(24.0)
+}
+
+pub fn card_footer() -> bloodui.Div {
+    bloodui.div().flex().flex_row().items_center().gap(8.0).px(24.0).pb(24.0)
+}

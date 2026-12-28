@@ -1,0 +1,44 @@
+namespace bloodui.kit
+
+test "input renders placeholder, value, focus ring, and invalid state" {
+    let theme = Theme.dark()
+    let window = kit_window(300.0, 120.0)?
+
+    let empty = window.render(Input.new(theme).placeholder("you@example.com").id("input.email"))?
+    assert empty.hitboxes.len() == 1
+    assert empty.hitboxes[0].cursor == .Text
+    assert empty.hitboxes[0].bounds.size().height == bloodui.px(36.0)
+    let .Quad { border_color, .. } = empty.commands[0] else { assert false; return }
+    assert border_color == .Some(theme.input)
+    let .Text { content, color, .. } = empty.commands[2] else { assert false; return }
+    assert content == "you@example.com" && color == theme.muted_foreground
+
+    let focused = window.render(Input.new(theme).value("ada").focused(true))?
+    let .Quad { border_color, .. } = focused.commands[0] else { assert false; return }
+    assert border_color == .Some(theme.ring)
+    let .Text { content, color, .. } = focused.commands[2] else { assert false; return }
+    assert content == "ada" && color == theme.foreground
+
+    let invalid = window.render(Input.new(theme).value("bad").invalid(true).disabled(true).id("input.bad"))?
+    assert invalid.hitboxes[0].cursor == .NotAllowed
+    let .Quad { border_color, opacity, .. } = invalid.commands[0] else { assert false; return }
+    assert border_color == .Some(theme.destructive)
+    assert opacity == 0.5
+}
+
+test "input state handles typing, space, and backspace" {
+    let state = InputState.new("")
+    let a = bloodui.KeyDownEvent { keystroke: bloodui.Keystroke.parse("shift-a")? }
+    let space = bloodui.KeyDownEvent { keystroke: bloodui.Keystroke.parse("space")? }
+    let accented = bloodui.KeyDownEvent { keystroke: bloodui.Keystroke.parse("é")? }
+    let back = bloodui.KeyDownEvent { keystroke: bloodui.Keystroke.parse("backspace")? }
+    assert state.handle_key(a)
+    assert state.handle_key(space)
+    assert state.handle_key(accented)
+    assert state.value == "A é"
+    assert state.handle_key(back)
+    assert state.value == "A "
+    state.clear()
+    assert state.value == ""
+    assert !state.backspace()
+}

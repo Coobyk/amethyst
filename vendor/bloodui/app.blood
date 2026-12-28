@@ -1,0 +1,337 @@
+namespace bloodui
+
+@derive(Copy)
+priv struct EntitySlot {
+    priv generation: u64
+    priv value: Option<ValueBox>
+    priv leased: bool
+}
+
+@derive(Copy)
+priv struct GlobalSlot {
+    priv value: ValueBox
+    priv leased: bool
+}
+
+@derive(Copy)
+priv enum ListenerKind {
+    Observe { callback: fn(mut App, EntityId) -> () }
+    Subscribe { accepts: fn(u64) -> bool, callback: fn(mut App, Event) -> () }
+}
+
+@derive(Copy)
+priv struct Listener {
+    priv id: u64
+    priv source: EntityId
+    priv kind: ListenerKind
+}
+
+@derive(Copy)
+priv enum Effect {
+    Notify { source: EntityId }
+    Emit { source: EntityId, payload: ValueBox }
+}
+
+@derive(Copy)
+pub struct Event {
+    priv source: EntityId
+    priv raw: u64
+}
+
+pub fn Event.source(event: Event) -> EntityId { event.source }
+
+pub fn Event.read<E: std.Storable + std.Clone>(event: Event) -> Option<E> {
+    clone_value<E>(event.raw)
+}
+
+pub linear struct Subscription {
+    priv owner: u64
+    priv id: u64
+}
+
+pub linear struct App {
+    priv owner: u64
+    priv entities: Vec<EntitySlot>
+    priv free_slots: Vec<u64>
+    priv globals: Map<str, GlobalSlot>
+    priv listeners: Vec<Listener>
+    priv next_listener: u64
+    priv pending: Vec<Effect>
+    priv depth: u64
+    priv flushing: bool
+}
+
+pub linear struct Context<T> {
+    pub app: App
+    priv entity: Entity<T>
+}
+
+pub fn Context.entity<T>(cx: Context<T>) -> Entity<T> { cx.entity }
+
+pub fn Context.notify<T>(mut cx: Context<T>) -> () fails { AppError } {
+    cx.app.notify(cx.entity)?
+}
+
+pub fn Context.emit<T, E: std.Storable>(mut cx: Context<T>, move event: E) -> () fails { AppError } {
+    cx.app.emit(cx.entity, move event)?
+}
+
+priv fn empty_app(owner: u64) -> App {
+    App {
+        owner,
+        entities: [],
+        free_slots: [],
+        globals: Map.new(),
+        listeners: [],
+        next_listener: 0,
+        pending: [],
+        depth: 0,
+        flushing: false,
+    }
+}
+
+pub fn App.new() -> App {
+    empty_app(std.hot.box_new(()))
+}
+
+pub fn App.close(move app: App) {
+    let App { owner, entities, globals, pending, .. } = move app
+    for slot in entities {
+        if slot.value is .Some(value) { release_value(value) }
+    }
+    for effect in pending {
+        if effect is .Emit { payload, .. } { release_value(payload) }
+    }
+    globals.for_each { _, slot => release_value(slot.value) }
+    if owner != 0 { std.hot.box_drop<()>(owner) }
+}
+
+priv fn app_has_entity(app: App, id: EntityId) -> bool {
+    if id.slot >= app.entities.len() { return false }
+    let slot = app.entities[id.slot]
+    slot.generation == id.generation && slot.value.is_some()
+}
+
+priv fn app_is_live(app: App, owner: u64, id: EntityId) -> bool {
+    app.owner == owner && app_has_entity(app, id)
+}
+
+priv fn require_entity<T>(app: App, entity: Entity<T>) -> EntityId fails { AppError } {
+    let id = entity.id()
+    if !app_is_live(app, entity_owner(entity), id) { fail .MissingEntity }
+    id
+}
+
+pub fn App.new_entity<T: std.Storable>(mut app: App, move value: T) -> Entity<T> fails { AppError } {
+    let boxed = box_value(move value)?
+    let slot = if app.free_slots.is_empty() {
+        let slot = app.entities.len()
+        app.entities.push(EntitySlot { generation: 1, value: .Some(boxed), leased: false })
+        slot
+    } else {
+        let slot = app.free_slots.pop() ?? 0
+        app.entities[slot].value = .Some(boxed)
+        slot
+    }
+    make_entity(app.owner, EntityId { slot, generation: app.entities[slot].generation })
+}
+
+priv fn read_slot(app: App, id: EntityId) -> ValueBox fails { AppError } {
+    let slot = app.entities[id.slot]
+    if slot.leased { fail .EntityLeased }
+    let .Some(value) = slot.value else { fail .MissingEntity }
+    value
+}
+
+pub fn App.read<T: std.Storable, R>(app: App, entity: Entity<T>, f: T -> R) -> R fails { AppError } {
+    let id = require_entity(app, entity)?
+    let value = read_slot(app, id)?
+    let .Some(result) = std.hot.try_with_box<T, R>(value_handle(value), f) else { fail .EntityLeased }
+    result
+}
+
+pub fn App.release<T>(mut app: App, entity: Entity<T>) -> () fails { AppError } {
+    let id = require_entity(app, entity)?
+    let value = read_slot(app, id)?
+    release_value(value)
+    app.entities[id.slot].value = .None
+    app.listeners.retain { listener => listener.source != id }
+    if id.generation < std.u64.MAX {
+        app.entities[id.slot].generation += 1
+        app.free_slots.push(id.slot)
+    }
+}
+
+pub fn App.update<R>(mut app: App, f: (mut App) -> R fails E) -> R fails E {
+    app.depth += 1
+    defer finish_update(mut app)
+    f(mut app)?
+}
+
+pub fn App.update_entity<T: std.Storable, R>(
+    mut app: App,
+    entity: Entity<T>,
+    f: (mut T, mut Context<T>) -> R fails E
+) -> R fails { AppError, E } {
+    let id = require_entity(app, entity)?
+    let value = read_slot(app, id)?
+    let raw = value_handle(value)
+    let .Some(state) = std.hot.try_box_take<T>(raw) else { fail .EntityLeased }
+    app.entities[id.slot].leased = true
+    app.depth += 1
+    let owned = move app
+    app = empty_app(0)
+    let cx = Context { app: move owned, entity }
+    defer {
+        let Context { app: returned, .. } = move cx
+        app.close()
+        app = move returned
+        std.hot.box_put(raw, move state)
+        app.entities[id.slot].leased = false
+        finish_update(mut app)
+    }
+    f(mut state, mut cx)?
+}
+
+priv fn finish_update(mut app: App) {
+    app.depth -= 1
+    if app.depth == 0 { flush_effects(mut app) }
+}
+
+pub fn App.set_global<G: Global + std.Storable>(mut app: App, move value: G) -> () fails { AppError } {
+    let key = Global.key<G>()
+    if app.globals.get_view(key) is .Some(slot) {
+        if slot.leased { fail .GlobalLeased }
+        if !value_is<G>(value_handle(slot.value)) { fail .GlobalTypeMismatch }
+    }
+    let boxed = box_value(move value)?
+    if app.globals.remove(key) is .Some(previous) { release_value(previous.value) }
+    app.globals.insert(move key, GlobalSlot { value: boxed, leased: false })
+}
+
+priv fn get_global_box<G: Global + std.Storable>(app: App, key: str) -> ValueBox fails { AppError } {
+    let .Some(slot) = app.globals.get_view(key) else { fail .MissingGlobal }
+    if slot.leased { fail .GlobalLeased }
+    if !value_is<G>(value_handle(slot.value)) { fail .GlobalTypeMismatch }
+    slot.value
+}
+
+pub fn App.get_global<G: Global + std.Storable + std.Clone>(app: App) -> G fails { AppError } {
+    let boxed = get_global_box<G>(app, Global.key<G>())?
+    let .Some(value) = clone_value<G>(value_handle(boxed)) else {
+        fail .GlobalLeased
+    }
+    value
+}
+
+pub fn App.update_global<G: Global + std.Storable, R>(
+    mut app: App,
+    f: (mut G, mut App) -> R fails E
+) -> R fails { AppError, E } {
+    let key = Global.key<G>()
+    let boxed = get_global_box<G>(app, key)?
+    let raw = value_handle(boxed)
+    let .Some(state) = std.hot.try_box_take<G>(raw) else { fail .GlobalLeased }
+    app.globals.insert(key.clone(), GlobalSlot { value: boxed, leased: true })
+    app.depth += 1
+    defer {
+        std.hot.box_put(raw, move state)
+        app.globals.insert(move key, GlobalSlot { value: boxed, leased: false })
+        finish_update(mut app)
+    }
+    f(mut state, mut app)?
+}
+
+priv fn add_listener(mut app: App, source: EntityId, kind: ListenerKind) -> Subscription {
+    let id = app.next_listener
+    app.next_listener += 1
+    app.listeners.push(Listener { id, source, kind })
+    Subscription { owner: app.owner, id }
+}
+
+pub fn App.observe<T>(
+    mut app: App,
+    entity: Entity<T>,
+    callback: fn(mut App, EntityId) -> ()
+) -> Subscription fails { AppError } {
+    let source = require_entity(app, entity)?
+    add_listener(mut app, source, .Observe { callback })
+}
+
+pub fn App.subscribe<T, E: std.Storable>(
+    mut app: App,
+    entity: Entity<T>,
+    callback: fn(mut App, Event) -> ()
+) -> Subscription fails { AppError } {
+    let source = require_entity(app, entity)?
+    let accepts: fn(u64) -> bool = { raw => value_is<E>(raw) }
+    add_listener(mut app, source, .Subscribe { accepts, callback })
+}
+
+pub fn Subscription.unsubscribe(move subscription: Subscription, mut app: App) -> bool {
+    let Subscription { owner, id } = move subscription
+    if owner != app.owner { return false }
+    let previous = app.listeners.len()
+    app.listeners.retain { listener => listener.id != id }
+    previous != app.listeners.len()
+}
+
+pub fn Subscription.detach(move subscription: Subscription) {
+    let Subscription { .. } = move subscription
+}
+
+pub fn App.notify<T>(mut app: App, entity: Entity<T>) -> () fails { AppError } {
+    let source = require_entity(app, entity)?
+    app.pending.push(.Notify { source })
+    if app.depth == 0 { flush_effects(mut app) }
+}
+
+pub fn App.emit<T, E: std.Storable>(mut app: App, entity: Entity<T>, move event: E) -> () fails { AppError } {
+    let source = require_entity(app, entity)?
+    let payload = box_value(move event)?
+    app.pending.push(.Emit { source, payload })
+    if app.depth == 0 { flush_effects(mut app) }
+}
+
+priv fn flush_effects(mut app: App) {
+    if app.flushing { return }
+    app.flushing = true
+    let index: u64 = 0
+    while index < app.pending.len() {
+        let effect = app.pending[index]
+        index += 1
+        match effect {
+            .Notify { source } => dispatch(mut app, source, .None)
+            .Emit { source, payload } => {
+                dispatch(mut app, source, .Some(value_handle(payload)))
+                release_value(payload)
+            }
+        }
+    }
+    app.pending.clear()
+    app.flushing = false
+}
+
+priv fn dispatch(mut app: App, source: EntityId, raw: Option<u64>) {
+    if !app_has_entity(app, source) { return }
+    let ids: Vec<u64> = []
+    for listener in app.listeners {
+        if listener.source == source { ids.push(listener.id) }
+    }
+    for id in ids {
+        let match_index = app.listeners.find_index { listener => listener.id == id }
+        if match_index is .Some(index) {
+            let kind = app.listeners[index].kind
+            match kind {
+                .Observe { callback } => {
+                    if raw.is_none() { callback(mut app, source) }
+                }
+                .Subscribe { accepts, callback } => {
+                    if raw is .Some(handle) {
+                        if accepts(handle) { callback(mut app, Event { source, raw: handle }) }
+                    }
+                }
+            }
+        }
+    }
+}

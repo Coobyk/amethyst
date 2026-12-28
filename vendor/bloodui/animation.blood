@@ -1,0 +1,47 @@
+namespace bloodui
+
+@derive(Copy, Eq)
+pub enum Easing { Linear, EaseIn, EaseOut, EaseInOut, Quadratic }
+
+pub fn Easing.apply(easing: Easing, progress: f32) -> f32 {
+    let t = std.num.clamp(progress, 0.0, 1.0)
+    let remaining = 1.0 - t
+    match easing {
+        .Linear => t
+        .EaseIn => t * t * t
+        .EaseOut => 1.0 - remaining * remaining * remaining
+        .EaseInOut => if t < 0.5 { 4.0 * t * t * t } else { 1.0 - 4.0 * remaining * remaining * remaining }
+        .Quadratic => t * t
+    }
+}
+
+@derive(Copy)
+pub struct Animation {
+    pub duration_ms: u64
+    pub easing: Easing = .Linear
+    pub repeat: bool = false
+}
+
+@derive(Copy)
+pub struct AnimationState {
+    pub animation: Animation
+    pub start_ms: u64
+}
+
+pub fn Animation.start(animation: Animation, now_ms: u64) -> AnimationState {
+    AnimationState { animation, start_ms: now_ms }
+}
+
+pub fn AnimationState.is_complete(state: AnimationState, now_ms: u64) -> bool {
+    if now_ms < state.start_ms { return false }
+    state.animation.duration_ms == 0 || (!state.animation.repeat && now_ms - state.start_ms >= state.animation.duration_ms)
+}
+
+pub fn AnimationState.delta(state: AnimationState, now_ms: u64) -> f32 {
+    if now_ms < state.start_ms { return 0.0 }
+    if state.is_complete(now_ms) { return 1.0 }
+    let elapsed = now_ms - state.start_ms
+    let duration = state.animation.duration_ms
+    let cycle = if state.animation.repeat { elapsed % duration } else { elapsed }
+    state.animation.easing.apply(cycle.to_f32() / duration.to_f32())
+}

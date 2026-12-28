@@ -1,0 +1,84 @@
+namespace bloodui.kit
+
+pub fn tabs() -> bloodui.Div {
+    bloodui.div().flex().flex_col().gap(8.0)
+}
+
+pub fn tabs_list(theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(4.0)
+        .p(4.0)
+        .rounded(theme.radius)
+        .bg(theme.muted)
+}
+
+pub struct TabsTrigger {
+    priv value: str
+    priv label: str
+    priv active: bool
+    priv theme: Theme
+    priv disabled: bool = false
+    priv element_id: Option<str> = .None
+}
+
+pub fn TabsTrigger.new(move value: str, move label: str, active: bool, theme: Theme) -> TabsTrigger {
+    TabsTrigger { value, label, active, theme: theme.clone() }
+}
+
+pub fn TabsTrigger.disabled(move trigger: TabsTrigger, disabled: bool) -> TabsTrigger {
+    trigger.disabled = disabled
+    trigger
+}
+
+pub fn TabsTrigger.id(move trigger: TabsTrigger, move id: str) -> TabsTrigger {
+    trigger.element_id = .Some(move id)
+    trigger
+}
+
+pub fn TabsTrigger.into_div(move trigger: TabsTrigger) -> bloodui.Div {
+    let TabsTrigger { value, label, active, theme, disabled, element_id } = move trigger
+    let id = match move element_id {
+        .Some(custom) => custom
+        .None => "tabs.trigger.${value}"
+    }
+    let radius = std.num.max(theme.radius - 2.0, 0.0)
+    let fg = if active { theme.foreground } else { theme.muted_foreground }
+
+    let root = bloodui.div()
+        .id(bloodui.ElementId.new(move id))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .h(.Px(28.0))
+        .px(12.0)
+        .rounded(radius)
+        .text_color(fg)
+
+    if active {
+        root = root.bg(theme.background)
+    }
+
+    root = if disabled {
+        bloodui.Styled.cursor(move root, .NotAllowed).opacity(0.5)
+    } else {
+        root.cursor_pointer()
+    }
+
+    root.child(bloodui.text(move label).font_size(bloodui.px(13.0)).text_color(fg))
+}
+
+impl bloodui.IntoElement for TabsTrigger {
+    fn into_element(move item: Self) -> bloodui.AnyElement { item.into_div().into_element() }
+}
+
+pub fn tabs_content(value: str, active_value: str) -> bloodui.Div {
+    if value == active_value {
+        return bloodui.div().flex().flex_col().gap(8.0)
+    }
+    bloodui.Styled.refine(bloodui.div(), .Display(.None))
+}

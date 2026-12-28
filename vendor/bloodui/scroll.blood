@@ -1,0 +1,168 @@
+namespace bloodui
+
+@derive(Copy)
+pub struct ScrollHandle {
+    priv offset: Point<Pixels>
+    priv viewport: Bounds<Pixels>
+    priv content_size: Size<Pixels>
+}
+
+priv fn nonnegative_extent(value: f32) -> f32 {
+    if !value.is_finite() || value < 0.0 { 0.0 } else { value }
+}
+
+pub fn ScrollHandle.new(viewport: Bounds<Pixels>, content_size: Size<Pixels>) -> ScrollHandle {
+    let handle = ScrollHandle { offset: point(px(0.0), px(0.0)), viewport, content_size }
+    handle.set_geometry(viewport, content_size)
+    handle
+}
+
+pub fn ScrollHandle.offset(handle: ScrollHandle) -> Point<Pixels> { handle.offset }
+pub fn ScrollHandle.viewport(handle: ScrollHandle) -> Bounds<Pixels> { handle.viewport }
+pub fn ScrollHandle.content_size(handle: ScrollHandle) -> Size<Pixels> { handle.content_size }
+
+priv fn scroll_limit(content: Pixels, viewport: Pixels) -> f32 {
+    std.num.max(0.0, content.value - viewport.value)
+}
+
+pub fn ScrollHandle.set_geometry(mut handle: ScrollHandle, viewport: Bounds<Pixels>, content_size: Size<Pixels>) {
+    let extent = viewport.size()
+    handle.viewport = Bounds.new(viewport.origin(), size(px(nonnegative_extent(extent.width.value)), px(nonnegative_extent(extent.height.value))))
+    handle.content_size = size(px(nonnegative_extent(content_size.width.value)), px(nonnegative_extent(content_size.height.value)))
+    let _ = handle.scroll_by(px(0.0), px(0.0))
+}
+
+pub fn ScrollHandle.scroll_by(mut handle: ScrollHandle, dx: Pixels, dy: Pixels) -> bool {
+    let viewport = handle.viewport.size()
+    let old = handle.offset
+    let x = old.x.value + if dx.value.is_nan() { 0.0 } else { dx.value }
+    let y = old.y.value + if dy.value.is_nan() { 0.0 } else { dy.value }
+    handle.offset = point(
+        px(std.num.clamp(x, 0.0, scroll_limit(handle.content_size.width, viewport.width))),
+        px(std.num.clamp(y, 0.0, scroll_limit(handle.content_size.height, viewport.height)))
+    )
+    handle.offset != old
+}
+
+pub fn ScrollHandle.scroll_to_top(mut handle: ScrollHandle) {
+    handle.offset.y = px(0.0)
+}
+
+pub fn ScrollHandle.scroll_to_bottom(mut handle: ScrollHandle) {
+    handle.offset.y = px(scroll_limit(handle.content_size.height, handle.viewport.size().height))
+}
+
+@derive(Copy, Eq)
+pub struct VisibleRange { pub start: u64, pub end: u64 }
+
+@derive(Copy)
+pub struct UniformList {
+    priv item_count: u64
+    priv item_height: Pixels
+    priv scroll_handle: ScrollHandle
+    priv render_item: fn(u64) -> AnyElement
+}
+
+pub fn UniformList.new(item_count: u64, item_height: Pixels, scroll_handle: ScrollHandle, render_item: fn(u64) -> AnyElement) -> UniformList {
+    let height = nonnegative_extent(item_height.value)
+    let handle = scroll_handle
+    handle.set_geometry(handle.viewport(), size(handle.content_size().width, px(item_count.to_f32() * height)))
+    UniformList { item_count, item_height: px(height), scroll_handle: handle, render_item }
+}
+
+pub fn UniformList.item_count(list: UniformList) -> u64 { list.item_count }
+pub fn UniformList.item_height(list: UniformList) -> Pixels { list.item_height }
+pub fn UniformList.scroll_handle(list: UniformList) -> ScrollHandle { list.scroll_handle }
+
+pub fn UniformList.scroll_by(mut list: UniformList, dx: Pixels, dy: Pixels) -> bool {
+    list.scroll_handle.scroll_by(dx, dy)
+}
+
+priv fn visible_row(row: f32, count: u64) -> u64 {
+    if row >= count.to_f32() { count } else { row.to_u64() }
+}
+
+pub fn UniformList.visible_range(list: UniformList) -> VisibleRange {
+    let extent = list.scroll_handle.viewport().size()
+    if list.item_count == 0 || list.item_height.value <= 0.0 || extent.height.value <= 0.0 || extent.width.value <= 0.0 {
+        return VisibleRange { start: 0, end: 0 }
+    }
+    let top = list.scroll_handle.offset().y.value
+    let height = list.item_height.value
+    VisibleRange {
+        start: visible_row((top / height).floor(), list.item_count),
+        end: visible_row(((top + extent.height.value) / height).ceil(), list.item_count)
+    }
+}
+
+impl IntoElement for UniformList {
+    fn into_element(move item: Self) -> AnyElement {
+        let visible = item.visible_range()
+        let extent = item.scroll_handle.viewport().size()
+        let offset = item.scroll_handle.offset()
+        let width = std.num.max(extent.width.value, item.scroll_handle.content_size().width.value)
+        let height = item.item_height.value
+        let render = item.render_item
+        let list = div().size(.Px(extent.width.value), .Px(extent.height.value)).flex_shrink_0().overflow_hidden()
+        for index in visible.start..visible.end {
+            let row = div().absolute().left(.Px(-offset.x.value)).top(.Px(index.to_f32() * height - offset.y.value))
+                .size(.Px(width), .Px(height)).overflow_hidden().child(render(index))
+            list = list.child(move row)
+        }
+        list.into_element()
+    }
+}
+
+pub struct ListState {
+    priv offsets: Vec<f32>
+    priv scroll_handle: ScrollHandle
+}
+
+pub fn ListState.new(heights: Vec<Pixels>, scroll_handle: ScrollHandle) -> ListState {
+    let offsets: Vec<f32> = [0.0]
+    let total = 0.0f32
+    for height in heights {
+        total += nonnegative_extent(height.value)
+        offsets.push(total)
+    }
+    let handle = scroll_handle
+    handle.set_geometry(handle.viewport(), size(handle.content_size().width, px(total)))
+    ListState { offsets, scroll_handle: handle }
+}
+
+pub fn ListState.scroll_handle(list: ListState) -> ScrollHandle { list.scroll_handle }
+
+pub fn ListState.scroll_by(mut list: ListState, dx: Pixels, dy: Pixels) -> bool { list.scroll_handle.scroll_by(dx, dy) }
+
+pub fn ListState.item_offset(list: ListState, index: u64) -> Option<Pixels> {
+    if index >= list.offsets.len() - 1 { return .None }
+    .Some(px(list.offsets[index]))
+}
+
+priv fn offset_boundary(offsets: Vec<f32>, y: f32, inclusive: bool) -> u64 {
+    let lo: u64 = 0
+    let hi = offsets.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if offsets[mid] < y || (inclusive && offsets[mid] == y) { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+pub fn ListState.visible_range(list: ListState) -> VisibleRange {
+    let viewport = list.scroll_handle.viewport().size()
+    let count = list.offsets.len() - 1
+    if count == 0 || viewport.height.value <= 0.0 || viewport.width.value <= 0.0 || list.offsets[count] <= 0.0 {
+        return VisibleRange { start: 0, end: 0 }
+    }
+    let y = list.scroll_handle.offset().y.value
+    let start = offset_boundary(list.offsets, y, true) - 1
+    let end = std.num.min(count, offset_boundary(list.offsets, y + viewport.height.value, false))
+    VisibleRange { start, end }
+}
+
+pub fn ListState.scroll_to_item(mut list: ListState, index: u64) -> bool {
+    let .Some(y) = list.item_offset(index) else { return false }
+    let _ = list.scroll_handle.scroll_by(px(0.0), px(y.value - list.scroll_handle.offset().y.value))
+    true
+}

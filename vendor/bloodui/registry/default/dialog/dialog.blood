@@ -1,0 +1,98 @@
+namespace bloodui.kit
+
+pub struct Dialog {
+    priv open: bool
+    priv theme: Theme
+    priv max_width: f32 = 480.0
+    priv element_id: Option<str> = .None
+    priv contents: Vec<bloodui.AnyElement> = []
+}
+
+pub fn Dialog.new(open: bool, theme: Theme) -> Dialog {
+    Dialog { open, theme: theme.clone() }
+}
+
+pub fn Dialog.max_width(move dialog: Dialog, width: f32) -> Dialog {
+    dialog.max_width = std.num.max(width, 200.0)
+    dialog
+}
+
+pub fn Dialog.id(move dialog: Dialog, move id: str) -> Dialog {
+    dialog.element_id = .Some(move id)
+    dialog
+}
+
+pub fn Dialog.child<E: bloodui.IntoElement>(move dialog: Dialog, move child: E) -> Dialog {
+    dialog.contents.push(child.into_element())
+    dialog
+}
+
+pub fn Dialog.into_div(move dialog: Dialog) -> bloodui.Div {
+    let Dialog { open, theme, max_width, element_id, contents } = move dialog
+    if !open {
+        return bloodui.Styled.refine(bloodui.div(), .Display(.None))
+    }
+
+    let shadow = bloodui.BoxShadow {
+        color: bloodui.rgba(0x00000066)
+        offset: bloodui.point(bloodui.px(0.0), bloodui.px(12.0))
+        blur_radius: bloodui.px(24.0)
+        spread_radius: bloodui.px(0.0)
+    }
+
+    let panel = bloodui.div()
+        .flex()
+        .flex_col()
+        .gap(16.0)
+        .p(24.0)
+        .w(.Px(max_width))
+        .max_w(.Percent(0.9))
+        .bg(theme.background)
+        .text_color(theme.foreground)
+        .border_1()
+        .border_color(theme.border)
+        .rounded(theme.radius)
+        .children(move contents)
+    panel = bloodui.Styled.shadow(move panel, shadow)
+
+    let backdrop_id = match element_id {
+        .Some(id) => "${id}.backdrop"
+        .None => "dialog.backdrop"
+    }
+
+    if element_id is .Some(id) {
+        panel = panel.id(bloodui.ElementId.new(move id))
+    }
+
+    bloodui.div()
+        .id(bloodui.ElementId.new(move backdrop_id))
+        .absolute()
+        .top(.Px(0.0))
+        .left(.Px(0.0))
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(bloodui.rgba(0x00000080))
+        .child(move panel)
+}
+
+impl bloodui.IntoElement for Dialog {
+    fn into_element(move item: Self) -> bloodui.AnyElement { item.into_div().into_element() }
+}
+
+pub fn dialog_header() -> bloodui.Div {
+    bloodui.div().flex().flex_col().gap(6.0)
+}
+
+pub fn dialog_title(move title: str, theme: Theme) -> bloodui.TextElement {
+    bloodui.text(move title).font_size(bloodui.px(18.0)).text_color(theme.foreground)
+}
+
+pub fn dialog_description(move description: str, theme: Theme) -> bloodui.TextElement {
+    bloodui.text(move description).font_size(bloodui.px(14.0)).text_color(theme.muted_foreground)
+}
+
+pub fn dialog_footer() -> bloodui.Div {
+    bloodui.div().flex().flex_row().items_center().justify_end().gap(8.0)
+}

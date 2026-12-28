@@ -1,0 +1,324 @@
+---
+interface Props {
+  name: string;
+}
+const { name } = Astro.props;
+const swatches = [
+  { label: "background", token: "--kit-bg" },
+  { label: "foreground", token: "--kit-fg" },
+  { label: "primary", token: "--kit-primary" },
+  { label: "secondary", token: "--kit-secondary" },
+  { label: "muted", token: "--kit-muted" },
+  { label: "destructive", token: "--kit-destructive" },
+  { label: "border", token: "--kit-border" },
+  { label: "ring", token: "--kit-ring" },
+];
+---
+
+<div class="preview-shell" data-mode="dark">
+  <div class="preview-bar">
+    <span class="preview-label">Illustrative mockup (not a live BloodUI render)</span>
+    <div class="mode-toggle" role="group" aria-label="Theme mode">
+      <button type="button" data-set-mode="dark" aria-pressed="true">Dark</button>
+      <button type="button" data-set-mode="light" aria-pressed="false">Light</button>
+    </div>
+  </div>
+  <div class="preview-stage">
+    {name === "theme" && (
+      <div class="swatches">
+        {swatches.map((s) => (
+          <div class="swatch">
+            <span class="chip" style={`background: var(${s.token})`}></span>
+            <span>{s.label}</span>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {name === "button" && (
+      <div class="kit-stack">
+        <div class="kit-row">
+          <span class="kit-btn kit-btn-default">Default</span>
+          <span class="kit-btn kit-btn-secondary">Secondary</span>
+          <span class="kit-btn kit-btn-outline">Outline</span>
+          <span class="kit-btn kit-btn-ghost">Ghost</span>
+          <span class="kit-btn kit-btn-destructive">Destructive</span>
+          <span class="kit-btn kit-btn-link">Link</span>
+        </div>
+        <div class="kit-row">
+          <span class="kit-btn kit-btn-default kit-btn-sm">Small</span>
+          <span class="kit-btn kit-btn-default">Default</span>
+          <span class="kit-btn kit-btn-default kit-btn-lg">Large</span>
+          <span class="kit-btn kit-btn-outline kit-btn-icon">+</span>
+          <span class="kit-btn kit-btn-default kit-disabled">Disabled</span>
+        </div>
+      </div>
+    )}
+
+    {name === "badge" && (
+      <div class="kit-row">
+        <span class="kit-badge kit-badge-default">Default</span>
+        <span class="kit-badge kit-badge-secondary">Secondary</span>
+        <span class="kit-badge kit-badge-destructive">Destructive</span>
+        <span class="kit-badge kit-badge-outline">Outline</span>
+      </div>
+    )}
+
+    {name === "card" && (
+      <div class="kit-card">
+        <div class="kit-card-header">
+          <div class="kit-card-title">Deployments</div>
+          <div class="kit-card-desc">Recent builds on this workspace.</div>
+        </div>
+        <div class="kit-card-content">
+          <div class="kit-card-metric">14 builds today</div>
+          <div class="kit-card-desc">All checks green on main.</div>
+        </div>
+        <div class="kit-card-footer">
+          <span class="kit-btn kit-btn-outline kit-btn-sm">Logs</span>
+          <span class="kit-btn kit-btn-default kit-btn-sm">Deploy</span>
+        </div>
+      </div>
+    )}
+
+    {name === "input" && (
+      <div class="kit-stack kit-narrow">
+        <div class="kit-input kit-input-placeholder">you@example.com</div>
+        <div class="kit-input kit-input-focused">ada@blood-ui.com</div>
+        <div class="kit-input kit-input-invalid">not-an-email</div>
+        <div class="kit-input kit-disabled">Read-only value</div>
+      </div>
+    )}
+
+    {name === "separator" && (
+      <div class="kit-stack kit-narrow">
+        <div class="kit-card-title">BloodUI Kit</div>
+        <div class="kit-sep-h"></div>
+        <div class="kit-row kit-sep-row">
+          <span>Docs</span>
+          <span class="kit-sep-v"></span>
+          <span>Components</span>
+          <span class="kit-sep-v"></span>
+          <span>Registry</span>
+        </div>
+      </div>
+    )}
+
+    {name === "avatar" && (
+      <div class="kit-row">
+        <span class="kit-avatar kit-avatar-sm">AL</span>
+        <span class="kit-avatar kit-avatar-md">GH</span>
+        <span class="kit-avatar kit-avatar-lg">AT</span>
+      </div>
+    )}
+
+    {name === "progress" && (
+      <div class="kit-stack kit-narrow">
+        <div class="kit-progress"><span style="width: 25%"></span></div>
+        <div class="kit-progress"><span style="width: 65%"></span></div>
+        <div class="kit-progress"><span style="width: 100%"></span></div>
+      </div>
+    )}
+
+    {name === "tabs" && (
+      <div class="kit-stack kit-narrow">
+        <div class="kit-tabs-list">
+          <span class="kit-tab kit-tab-active">Account</span>
+          <span class="kit-tab">Security</span>
+          <span class="kit-tab kit-disabled">Billing</span>
+        </div>
+        <div class="kit-card kit-tab-panel">
+          <div class="kit-card-title">Account</div>
+          <div class="kit-card-desc">Update your display name and email address.</div>
+        </div>
+      </div>
+    )}
+
+    {name === "dialog" && (
+      <div class="kit-dialog-backdrop">
+        <div class="kit-dialog-panel">
+          <div class="kit-card-header kit-tight">
+            <div class="kit-card-title">Delete project</div>
+            <div class="kit-card-desc">This permanently removes the project and its registry items.</div>
+          </div>
+          <div class="kit-dialog-footer">
+            <span class="kit-btn kit-btn-outline kit-btn-sm">Cancel</span>
+            <span class="kit-btn kit-btn-destructive kit-btn-sm">Delete</span>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {name === "table" && (
+      <div class="kit-table">
+        <div class="kit-table-row kit-table-head">
+          <span>Invoice</span>
+          <span>Status</span>
+          <span>Amount</span>
+        </div>
+        <div class="kit-table-row">
+          <span>INV-001</span>
+          <span><span class="kit-badge kit-badge-default">Paid</span></span>
+          <span>$250.00</span>
+        </div>
+        <div class="kit-table-row kit-table-selected">
+          <span>INV-002</span>
+          <span><span class="kit-badge kit-badge-secondary">Pending</span></span>
+          <span>$150.00</span>
+        </div>
+        <div class="kit-table-row">
+          <span>INV-003</span>
+          <span><span class="kit-badge kit-badge-destructive">Failed</span></span>
+          <span>$80.00</span>
+        </div>
+        <div class="kit-table-caption">Recent invoices.</div>
+      </div>
+    )}
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll(".preview-shell").forEach((shell) => {
+    shell.querySelectorAll("[data-set-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-set-mode") || "dark";
+        shell.setAttribute("data-mode", mode);
+        shell.querySelectorAll("[data-set-mode]").forEach((other) => {
+          other.setAttribute("aria-pressed", String(other === btn));
+        });
+      });
+    });
+  });
+</script>
+
+<style>
+  .preview-shell {
+    --kit-bg: #09090b;
+    --kit-fg: #fafafa;
+    --kit-card: #09090b;
+    --kit-primary: #fafafa;
+    --kit-primary-fg: #18181b;
+    --kit-secondary: #27272a;
+    --kit-secondary-fg: #fafafa;
+    --kit-muted: #27272a;
+    --kit-muted-fg: #a1a1aa;
+    --kit-destructive: #ff4057;
+    --kit-destructive-fg: #fafafa;
+    --kit-border: #27272a;
+    --kit-input: #27272a;
+    --kit-ring: #d4d4d8;
+    --kit-radius: 8px;
+    border: 1px solid var(--rule);
+    background: var(--panel);
+    margin: 24px 0 32px;
+  }
+  .preview-shell[data-mode="light"] {
+    --kit-bg: #ffffff;
+    --kit-fg: #09090b;
+    --kit-card: #ffffff;
+    --kit-primary: #18181b;
+    --kit-primary-fg: #fafafa;
+    --kit-secondary: #f4f4f5;
+    --kit-secondary-fg: #18181b;
+    --kit-muted: #f4f4f5;
+    --kit-muted-fg: #71717a;
+    --kit-destructive: #dc1f3a;
+    --kit-destructive-fg: #fafafa;
+    --kit-border: #e4e4e7;
+    --kit-input: #e4e4e7;
+    --kit-ring: #18181b;
+  }
+  .preview-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .mode-toggle { display: flex; gap: 4px; }
+  .mode-toggle button {
+    font: 12px var(--mono);
+    background: transparent;
+    color: var(--ink-2);
+    border: 1px solid var(--rule);
+    padding: 3px 10px;
+    cursor: pointer;
+  }
+  .mode-toggle button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--ground);
+    border-color: var(--ink);
+  }
+  .preview-stage {
+    padding: 32px 24px;
+    background: var(--kit-bg);
+    color: var(--kit-fg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 160px;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+  }
+  .kit-stack { display: flex; flex-direction: column; gap: 12px; width: 100%; align-items: center; }
+  .kit-narrow { max-width: 380px; align-items: stretch; }
+  .kit-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
+  .kit-disabled { opacity: 0.5; cursor: not-allowed; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; width: 100%; }
+  .swatch { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--kit-border); border-radius: var(--kit-radius); font-size: 12px; font-family: var(--mono); }
+  .chip { width: 24px; height: 24px; border-radius: 4px; border: 1px solid var(--kit-border); flex-shrink: 0; }
+  .kit-btn { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border-radius: var(--kit-radius); font-size: 14px; font-weight: 500; cursor: pointer; }
+  .kit-btn-sm { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 6px; }
+  .kit-btn-lg { height: 40px; padding: 0 24px; font-size: 15px; }
+  .kit-btn-icon { width: 36px; padding: 0; }
+  .kit-btn-default { background: var(--kit-primary); color: var(--kit-primary-fg); }
+  .kit-btn-secondary { background: var(--kit-secondary); color: var(--kit-secondary-fg); }
+  .kit-btn-outline { background: var(--kit-bg); color: var(--kit-fg); border: 1px solid var(--kit-input); }
+  .kit-btn-ghost { background: transparent; color: var(--kit-fg); }
+  .kit-btn-destructive { background: var(--kit-destructive); color: var(--kit-destructive-fg); }
+  .kit-btn-link { background: transparent; color: var(--kit-primary); text-decoration: underline; }
+  .kit-badge { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; }
+  .kit-badge-default { background: var(--kit-primary); color: var(--kit-primary-fg); }
+  .kit-badge-secondary { background: var(--kit-secondary); color: var(--kit-secondary-fg); }
+  .kit-badge-destructive { background: var(--kit-destructive); color: var(--kit-destructive-fg); }
+  .kit-badge-outline { border: 1px solid var(--kit-border); color: var(--kit-fg); }
+  .kit-card { width: 100%; max-width: 360px; background: var(--kit-card); color: var(--kit-fg); border: 1px solid var(--kit-border); border-radius: var(--kit-radius); display: flex; flex-direction: column; }
+  .kit-card-header { display: flex; flex-direction: column; gap: 6px; padding: 20px 20px 0; }
+  .kit-tight { padding: 0; }
+  .kit-card-title { font-size: 17px; font-weight: 600; color: var(--kit-fg); }
+  .kit-card-desc { font-size: 13.5px; color: var(--kit-muted-fg); }
+  .kit-card-content { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; }
+  .kit-card-metric { font-size: 20px; font-weight: 600; }
+  .kit-card-footer { display: flex; gap: 8px; padding: 0 20px 20px; }
+  .kit-input { display: flex; align-items: center; height: 36px; padding: 0 12px; border: 1px solid var(--kit-input); border-radius: var(--kit-radius); background: var(--kit-bg); color: var(--kit-fg); }
+  .kit-input-placeholder { color: var(--kit-muted-fg); }
+  .kit-input-focused { border-color: var(--kit-ring); }
+  .kit-input-invalid { border-color: var(--kit-destructive); }
+  .kit-sep-h { width: 100%; height: 1px; background: var(--kit-border); }
+  .kit-sep-v { width: 1px; height: 18px; background: var(--kit-border); display: inline-block; }
+  .kit-sep-row { justify-content: flex-start; gap: 14px; font-size: 13px; color: var(--kit-muted-fg); }
+  .kit-avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px; background: var(--kit-muted); color: var(--kit-muted-fg); font-weight: 600; }
+  .kit-avatar-sm { width: 32px; height: 32px; font-size: 11px; }
+  .kit-avatar-md { width: 40px; height: 40px; font-size: 14px; }
+  .kit-avatar-lg { width: 48px; height: 48px; font-size: 17px; }
+  .kit-progress { width: 100%; height: 8px; border-radius: 9999px; background: var(--kit-secondary); overflow: hidden; }
+  .kit-progress span { display: block; height: 100%; border-radius: 9999px; background: var(--kit-primary); }
+  .kit-tabs-list { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--kit-radius); background: var(--kit-muted); align-self: flex-start; }
+  .kit-tab { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 6px; font-size: 13px; color: var(--kit-muted-fg); }
+  .kit-tab-active { background: var(--kit-bg); color: var(--kit-fg); font-weight: 500; }
+  .kit-tab-panel { padding: 16px 18px; gap: 6px; max-width: none; }
+  .kit-dialog-backdrop { width: 100%; padding: 28px 16px; background: rgba(0, 0, 0, 0.5); border-radius: var(--kit-radius); display: flex; justify-content: center; }
+  .kit-dialog-panel { width: 100%; max-width: 380px; padding: 20px; border-radius: var(--kit-radius); background: var(--kit-bg); color: var(--kit-fg); border: 1px solid var(--kit-border); box-shadow: 0 12px 24px rgba(0, 0, 0, 0.4); display: flex; flex-direction: column; gap: 16px; }
+  .kit-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; }
+  .kit-table { width: 100%; max-width: 520px; border: 1px solid var(--kit-border); border-radius: var(--kit-radius); overflow: hidden; background: var(--kit-bg); }
+  .kit-table-row { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; min-height: 40px; padding: 8px 12px; border-bottom: 1px solid var(--kit-border); gap: 12px; }
+  .kit-table-head { background: var(--kit-muted); color: var(--kit-muted-fg); font-size: 13px; }
+  .kit-table-selected { background: var(--kit-muted); }
+  .kit-table-caption { text-align: center; padding: 10px 12px; font-size: 13px; color: var(--kit-muted-fg); }
+</style>

@@ -1,0 +1,62 @@
+namespace bloodui.kit
+
+pub struct Progress {
+    priv value: f32
+    priv max_value: f32 = 100.0
+    priv height: f32 = 8.0
+    priv theme: Theme
+    priv element_id: Option<str> = .None
+}
+
+pub fn Progress.new(value: f32, theme: Theme) -> Progress {
+    Progress { value, theme: theme.clone() }
+}
+
+pub fn Progress.max(move progress: Progress, max_value: f32) -> Progress {
+    progress.max_value = max_value
+    progress
+}
+
+pub fn Progress.height(move progress: Progress, height: f32) -> Progress {
+    progress.height = std.num.max(height, 2.0)
+    progress
+}
+
+pub fn Progress.id(move progress: Progress, move id: str) -> Progress {
+    progress.element_id = .Some(move id)
+    progress
+}
+
+pub fn Progress.fraction(progress: Progress) -> f32 {
+    if progress.max_value <= 0.0 { return 0.0 }
+    std.num.clamp(progress.value / progress.max_value, 0.0, 1.0)
+}
+
+pub fn Progress.into_div(move progress: Progress) -> bloodui.Div {
+    let ratio = progress.fraction()
+    let Progress { height, theme, element_id, .. } = move progress
+    let track = bloodui.div()
+        .flex()
+        .flex_row()
+        .w_full()
+        .h(.Px(height))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(theme.secondary)
+
+    if element_id is .Some(id) {
+        track = track.id(bloodui.ElementId.new(move id))
+    }
+
+    let indicator = bloodui.div()
+        .h_full()
+        .w(.Percent(ratio))
+        .rounded_full()
+        .bg(theme.primary)
+
+    track.child(move indicator)
+}
+
+impl bloodui.IntoElement for Progress {
+    fn into_element(move item: Self) -> bloodui.AnyElement { item.into_div().into_element() }
+}

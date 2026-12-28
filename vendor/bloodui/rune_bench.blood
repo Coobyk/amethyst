@@ -1,0 +1,617 @@
+namespace bloodui
+
+priv const RUNE_BG: u32 = 0x040406FF
+priv const RUNE_CARD_BG: u32 = 0x0B0D11FF
+priv const RUNE_BORDER: u32 = 0xFFFFFF17
+priv const RUNE_ACCENT: u32 = 0x4D94FAFF
+priv const RUNE_ACCENT_20: u32 = 0x4D94FA33
+priv const RUNE_ACCENT_16: u32 = 0x4D94FA29
+priv const RUNE_WHITE: u32 = 0xFFFFFFFF
+priv const RUNE_WHITE_72: u32 = 0xFFFFFFB8
+priv const RUNE_WHITE_65: u32 = 0xFFFFFFA6
+priv const RUNE_WHITE_30: u32 = 0xFFFFFF4D
+priv const RUNE_WHITE_03: u32 = 0xFFFFFF08
+priv const RUNE_WHITE_06: u32 = 0xFFFFFF0F
+priv const RUNE_CELL_BG: u32 = 0x0D0F13FF
+priv const RUNE_CELL_HI: u32 = 0x243D6BFF
+priv const RUNE_EDITOR_BG: u32 = 0x030405FF
+
+pub const RUNE_ROW_H: f32 = 34.0
+pub const RUNE_LIST_50K: u64 = 50000
+pub const RUNE_CHURN_ROWS: u64 = 10000
+pub const RUNE_RESIZE_ROWS: u64 = 10000
+pub const RUNE_VIRT_MOUNTED_ROWS: u64 = 40
+pub const RUNE_GRID_ROWS: u64 = 260
+pub const RUNE_GRID_COLS: u64 = 50
+pub const RUNE_GRID_CELLS: u64 = 13000
+pub const RUNE_GRID_VIRT_ROWS: u64 = 28
+pub const RUNE_CELL_W: f32 = 64.0
+pub const RUNE_CELL_H: f32 = 28.0
+pub const RUNE_HIT_ROWS: u64 = 240
+
+priv const RUNE_PARAGRAPH: str = "Amber lantern orchard quiet harbor, copper meadow signal drift under a steady coastal breeze. Pebble willow ember tide along the breakwater while the text shaper measures clusters, resolves font fallback, breaks wrapped lines, and computes glyph runs deterministically across desktop platforms. Juniper kestrel lumen and nimbus opal prism keep line metrics stable during interactive resizing and caret navigation."
+
+priv fn open_rune_window(mut cx: TestAppContext, move title: str, width: f32, height: f32) -> WindowId fails { WindowError, FontError } {
+    let bounds = Bounds.new(point(px(0.0), px(0.0)), size(px(width), px(height)))
+    let id = cx.open_window(WindowOptions { bounds: .Windowed { bounds }, title: move title, scale_factor: 2.0 })?
+    cx.windows[id.value].scene.native_text = true
+    let _ = cx.windows[id.value].load_embedded_font()?
+    id
+}
+
+priv fn pad2(n: u64) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+priv fn pad3(n: u64) -> str {
+    if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" }
+}
+
+priv fn pad5(n: u64) -> str {
+    if n < 10 { "0000$n" }
+    else if n < 100 { "000$n" }
+    else if n < 1000 { "00$n" }
+    else if n < 10000 { "0$n" }
+    else { "$n" }
+}
+
+priv struct RuneCardItem {
+    priv key: SharedString
+    priv title: SharedString
+    priv subtitle: SharedString
+    priv badge: SharedString
+}
+
+pub struct RuneStaticBench {
+    priv cx: TestAppContext
+    priv id: WindowId
+    priv cards: Vec<RuneCardItem>
+}
+
+priv fn build_rune_static_root(cards: Vec<RuneCardItem>, mut ui: Ui) -> UiNode {
+    let grid = div().id(ElementId.new("card-grid")).flex_row().w_full().gap(12.0)
+    grid.style.layout.flex_wrap = .Wrap
+    for card in cards {
+        let badge = div().px(6.0).py(2.0).rounded(4.0).bg(rgba(RUNE_ACCENT_20))
+            .push_text_colored(card.badge, px(11.0), rgba(RUNE_ACCENT), mut ui)
+        let header = div().flex_row().w_full().items_center().justify_between()
+            .push_text_colored(card.title, px(14.0), rgba(RUNE_WHITE), mut ui)
+            .push(move badge, mut ui)
+        let card_div = div().id_shared(card.key).flex_col().w(.Px(292.0)).p(12.0).gap(6.0)
+            .rounded(8.0).bg(rgba(RUNE_CARD_BG)).border_1().border_color(rgba(RUNE_BORDER))
+            .push(move header, mut ui)
+            .push_text_colored(card.subtitle, px(12.0), rgba(RUNE_WHITE_72), mut ui)
+        grid = grid.push(move card_div, mut ui)
+    }
+    div().id(ElementId.new("static-root")).size_full().flex_col().bg(rgba(RUNE_BG)).p(16.0)
+        .push(move grid, mut ui).into_ui(mut ui)
+}
+
+pub fn RuneStaticBench.open() -> RuneStaticBench fails { WindowError, FontError, LayoutError, ElementError } {
+    let cx = TestAppContext.new()
+    errdefer cx.close()
+    let id = open_rune_window(mut cx, "Rune static_repaint", 1280.0, 820.0)?
+    let cards: Vec<RuneCardItem> = Vec.with_capacity<RuneCardItem>(48)
+    for i in 0..48u64 {
+        cards.push(RuneCardItem {
+            key: SharedString.new("card-$i"),
+            title: SharedString.new("Service Node ${pad2(i)}"),
+            subtitle: SharedString.new("Steady-state telemetry tile $i reporting latency, throughput, and cache health."),
+            badge: SharedString.new("OK-${100 + i}"),
+        })
+    }
+    cx.windows[id.value].begin_ui()
+    let root = build_rune_static_root(cards, mut cx.windows[id.value].ui)
+    let _ = cx.windows[id.value].finish_ui(root)?
+    RuneStaticBench { cx: move cx, id, cards }
+}
+
+pub fn RuneStaticBench.close(move bench: RuneStaticBench) {
+    let RuneStaticBench { cx, .. } = move bench
+    cx.close()
+}
+
+pub fn RuneStaticBench.frame(mut bench: RuneStaticBench) -> BenchFrame fails { LayoutError, ElementError } {
+    let start = std.perf.now_ns()
+    bench.cx.windows[bench.id.value].begin_ui()
+    let root = build_rune_static_root(bench.cards, mut bench.cx.windows[bench.id.value].ui)
+    let paint = bench.cx.windows[bench.id.value].finish_ui(root)?
+    let rendered = std.perf.now_ns()
+    let native = compile_frame(paint.batches, 2.0)
+    let compiled = std.perf.now_ns()
+    BenchFrame { paint, native, sample: FrameSample { render_ns: rendered - start, compile_ns: compiled - rendered } }
+}
+
+priv struct RuneListItem {
+    priv key: SharedString
+    priv title: SharedString
+    priv detail_shared: SharedString
+    priv detail: str
+}
+
+@derive(Copy, Eq)
+pub enum RuneListMode {
+    RebuildVirt
+    RebuildEager
+    ResizeVirt
+    ResizeEager
+}
+
+pub struct RuneListBench {
+    priv cx: TestAppContext
+    priv id: WindowId
+    priv items: Vec<RuneListItem>
+    priv tick: u64 = 0
+    priv virtualized: bool
+    priv versioned: bool
+}
+
+priv fn make_rune_list_items(count: u64) -> Vec<RuneListItem> {
+    let items: Vec<RuneListItem> = Vec.with_capacity<RuneListItem>(count)
+    for i in 0..count {
+        let detail = "slot-${i % 97}"
+        items.push(RuneListItem {
+            key: SharedString.new("row-$i"),
+            title: SharedString.new("Item ${pad5(i)} - amber lantern orchard quiet harbor"),
+            detail_shared: SharedString.new(detail.clone()),
+            detail,
+        })
+    }
+    items
+}
+
+priv fn build_rune_list_root(items: Vec<RuneListItem>, tick: u64, virtualized: bool, versioned: bool, mut ui: Ui) -> UiNode {
+    let rows = div().id(ElementId.new("rows")).flex_col().flex_shrink_0().w_full()
+    let count = if virtualized { std.num.min(RUNE_VIRT_MOUNTED_ROWS, items.len()) } else { items.len() }
+    let hi_idx = if versioned || items.is_empty() { items.len() } else { tick % items.len() }
+    for i in 0..count {
+        let item = items[i]
+        let bg = if i == hi_idx { rgba(RUNE_ACCENT_16) } else { rgba(RUNE_WHITE_03) }
+        let title = div().flex_1().overflow_hidden().push_text_colored(item.title, px(13.0), rgba(RUNE_WHITE), mut ui)
+        let row_div = div().id_shared(item.key).flex_row().flex_shrink_0().w_full().h(.Px(RUNE_ROW_H)).px(12.0).gap(10.0)
+            .items_center().bg(bg).push(move title, mut ui)
+        if versioned {
+            row_div = row_div.push_text_colored(item.detail_shared, px(12.0), rgba(RUNE_WHITE_65), mut ui)
+        } else {
+            row_div = row_div.push(text("${item.detail} #$tick").font_size(px(12.0)).text_color(rgba(RUNE_WHITE_65)), mut ui)
+        }
+        rows = rows.push(move row_div, mut ui)
+    }
+    let vp = div().id(ElementId.new("viewport")).flex_col().w_full().flex_1().min_h(.Px(0.0)).overflow_hidden()
+        .push(move rows, mut ui)
+    div().size_full().flex_col().bg(rgba(RUNE_BG)).push(move vp, mut ui).into_ui(mut ui)
+}
+
+pub fn RuneListBench.open(count: u64, width: f32, height: f32, mode: RuneListMode) -> RuneListBench fails { WindowError, FontError, LayoutError, ElementError } {
+    let virtualized = mode == .RebuildVirt || mode == .ResizeVirt
+    let versioned = mode == .ResizeVirt || mode == .ResizeEager
+    let cx = TestAppContext.new()
+    errdefer cx.close()
+    let id = open_rune_window(mut cx, "Rune list", width, height)?
+    let items = make_rune_list_items(count)
+    cx.windows[id.value].begin_ui()
+    let root = build_rune_list_root(items, 0, virtualized, versioned, mut cx.windows[id.value].ui)
+    let _ = cx.windows[id.value].finish_ui(root)?
+    RuneListBench { cx: move cx, id, items, tick: 0, virtualized, versioned }
+}
+
+pub fn RuneListBench.close(move bench: RuneListBench) {
+    let RuneListBench { cx, .. } = move bench
+    cx.close()
+}
+
+pub fn RuneListBench.frame_rebuild(mut bench: RuneListBench) -> BenchFrame fails { LayoutError, ElementError } {
+    bench.tick += 1
+    let start = std.perf.now_ns()
+    bench.cx.windows[bench.id.value].begin_ui()
+    let root = build_rune_list_root(bench.items, bench.tick, bench.virtualized, bench.versioned, mut bench.cx.windows[bench.id.value].ui)
+    let paint = bench.cx.windows[bench.id.value].finish_ui(root)?
+    let rendered = std.perf.now_ns()
+    let native = compile_frame(paint.batches, 2.0)
+    let compiled = std.perf.now_ns()
+    BenchFrame { paint, native, sample: FrameSample { render_ns: rendered - start, compile_ns: compiled - rendered } }
+}
+
+pub fn RuneListBench.frame_resize(mut bench: RuneListBench) -> BenchFrame fails { WindowError, LayoutError, ElementError } {
+    let width = if bench.tick % 2 == 0 { 1280.0 } else { 960.0 }
+    bench.tick += 1
+    let start = std.perf.now_ns()
+    let _ = bench.cx.resize_window(bench.id, size(px(width), px(760.0)))?
+    bench.cx.windows[bench.id.value].begin_ui()
+    let root = build_rune_list_root(bench.items, bench.tick, bench.virtualized, bench.versioned, mut bench.cx.windows[bench.id.value].ui)
+    let paint = bench.cx.windows[bench.id.value].finish_ui(root)?
+    let rendered = std.perf.now_ns()
+    let native = compile_frame(paint.batches, 2.0)
+    let compiled = std.perf.now_ns()
+    BenchFrame { paint, native, sample: FrameSample { render_ns: rendered - start, compile_ns: compiled - rendered } }
+}
+
+priv struct RuneChurnItem {
+    priv key: SharedString
+    priv key_raw: str
+    priv label: SharedString
+    priv rev: u64
+    priv rev_label: SharedString
+}
+
+pub struct RuneChurnBench {
+    priv cx: TestAppContext
+    priv id: WindowId
+    priv items: Vec<RuneChurnItem>
+    priv next_id: u64
+    priv step: u64 = 0
+}
+
+priv fn empty_churn_item() -> RuneChurnItem {
+    RuneChurnItem {
+        key: SharedString.new(""),
+        key_raw: "",
+        label: SharedString.new(""),
+        rev: 0,
+        rev_label: SharedString.new(""),
+    }
+}
+
+priv fn churn_remove_at(mut items: Vec<RuneChurnItem>, idx: u64) {
+    let n = items.len()
+    if idx >= n { return }
+    let i = idx
+    while i + 1 < n {
+        let next = std.mem.replace(mut items[i + 1], empty_churn_item())
+        items[i] = move next
+        i += 1
+    }
+    let _ = items.pop() catch { NotFound {} => return }
+}
+
+priv fn churn_insert_at(mut items: Vec<RuneChurnItem>, idx: u64, move item: RuneChurnItem) {
+    let n = items.len()
+    if idx >= n {
+        items.push(move item)
+        return
+    }
+    items.push(empty_churn_item())
+    let i = n
+    while i > idx {
+        let prev = std.mem.replace(mut items[i - 1], empty_churn_item())
+        items[i] = move prev
+        i -= 1
+    }
+    items[idx] = move item
+}
+
+priv fn build_rune_churn_root(items: Vec<RuneChurnItem>, mut ui: Ui) -> UiNode {
+    let rows = div().id(ElementId.new("churn-rows")).flex_col().flex_shrink_0().w_full()
+    let count = std.num.min(RUNE_VIRT_MOUNTED_ROWS, items.len())
+    for i in 0..count {
+        let item = items[i]
+        let bg = if item.rev % 2 == 0 { rgba(RUNE_WHITE_03) } else { rgba(RUNE_WHITE_06) }
+        let label = div().flex_1().overflow_hidden().push_text_colored(item.label, px(13.0), rgba(RUNE_WHITE), mut ui)
+        let row_div = div().id_shared(item.key).flex_row().flex_shrink_0().w_full().h(.Px(RUNE_ROW_H)).px(12.0).gap(8.0)
+            .items_center().bg(bg)
+            .push(move label, mut ui)
+            .push_text_colored(item.rev_label, px(12.0), rgba(RUNE_ACCENT), mut ui)
+        rows = rows.push(move row_div, mut ui)
+    }
+    let vp = div().id(ElementId.new("churn-viewport")).flex_col().w_full().flex_1().min_h(.Px(0.0)).overflow_hidden()
+        .push(move rows, mut ui)
+    div().size_full().flex_col().bg(rgba(RUNE_BG)).push(move vp, mut ui).into_ui(mut ui)
+}
+
+pub fn RuneChurnBench.open() -> RuneChurnBench fails { WindowError, FontError, LayoutError, ElementError } {
+    let cx = TestAppContext.new()
+    errdefer cx.close()
+    let id = open_rune_window(mut cx, "Rune dynamic_list_churn_virt", 1120.0, 760.0)?
+    let items: Vec<RuneChurnItem> = Vec.with_capacity<RuneChurnItem>(RUNE_CHURN_ROWS)
+    let r0 = SharedString.new("r0")
+    for i in 0..RUNE_CHURN_ROWS {
+        let raw = "c-$i"
+        items.push(RuneChurnItem {
+            key: SharedString.new(raw.clone()),
+            key_raw: raw,
+            label: SharedString.new("Event stream record ${pad5(i)} ready"),
+            rev: 0,
+            rev_label: r0.clone(),
+        })
+    }
+    cx.windows[id.value].begin_ui()
+    let root = build_rune_churn_root(items, mut cx.windows[id.value].ui)
+    let _ = cx.windows[id.value].finish_ui(root)?
+    RuneChurnBench { cx: move cx, id, items, next_id: RUNE_CHURN_ROWS, step: 0 }
+}
+
+pub fn RuneChurnBench.close(move bench: RuneChurnBench) {
+    let RuneChurnBench { cx, .. } = move bench
+    cx.close()
+}
+
+pub fn RuneChurnBench.frame(mut bench: RuneChurnBench) -> BenchFrame fails { LayoutError, ElementError } {
+    let step = bench.step
+    bench.step += 1
+    let start = std.perf.now_ns()
+    if bench.items.len() > 8 {
+        churn_remove_at(mut bench.items, 3)
+    }
+    let cid = bench.next_id
+    bench.next_id += 1
+    let raw = "c-$cid"
+    churn_insert_at(mut bench.items, 1, RuneChurnItem {
+        key: SharedString.new(raw.clone()),
+        key_raw: raw,
+        label: SharedString.new("Inserted stream record ${pad5(cid)} at step $step"),
+        rev: 1,
+        rev_label: SharedString.new("r1"),
+    })
+    let tmp = bench.items[0].clone()
+    let five = bench.items[5].clone()
+    bench.items[0] = move five
+    bench.items[5] = move tmp
+    let target = (step * 3) % 12
+    let next_rev = bench.items[target].rev + 1
+    bench.items[target].rev = next_rev
+    bench.items[target].rev_label = SharedString.new("r$next_rev")
+    bench.items[target].label = SharedString.new("Mutated record ${bench.items[target].key_raw} rev $next_rev")
+    bench.cx.windows[bench.id.value].begin_ui()
+    let root = build_rune_churn_root(bench.items, mut bench.cx.windows[bench.id.value].ui)
+    let paint = bench.cx.windows[bench.id.value].finish_ui(root)?
+    let rendered = std.perf.now_ns()
+    let native = compile_frame(paint.batches, 2.0)
+    let compiled = std.perf.now_ns()
+    BenchFrame { paint, native, sample: FrameSample { render_ns: rendered - start, compile_ns: compiled - rendered } }
+}
+
+pub struct RuneGridBench {
+    priv cx: TestAppContext
+    priv id: WindowId
+    priv keys: Vec<SharedString>
+    priv row_keys: Vec<SharedString>
+    priv labels: Vec<SharedString>
+    priv tick: u64 = 0
+    priv virtualized: bool
+}
+
+priv fn build_rune_grid_root(keys: Vec<SharedString>, row_keys: Vec<SharedString>, labels: Vec<SharedString>, tick: u64, virtualized: bool, mut ui: Ui) -> UiNode {
+    let active_idx = tick % RUNE_GRID_CELLS
+    let row_count = if virtualized { RUNE_GRID_VIRT_ROWS } else { RUNE_GRID_ROWS }
+    let body_id = if virtualized { ElementId.new("grid-virt") } else { ElementId.new("grid-eager") }
+    let body = div().id(move body_id).flex_col().flex_shrink_0().gap(2.0)
+    for r in 0..row_count {
+        let base = r * RUNE_GRID_COLS
+        let grid_row = div().id_shared(row_keys[r]).flex_row().flex_shrink_0().gap(2.0)
+        for c in 0..RUNE_GRID_COLS {
+            let idx = base + c
+            let bg = if idx == active_idx { rgba(RUNE_CELL_HI) } else { rgba(RUNE_CELL_BG) }
+            let cell = div().id_shared(keys[idx]).flex_row().flex_shrink_0().size(.Px(RUNE_CELL_W), .Px(RUNE_CELL_H))
+                .px(4.0).items_center().rounded(3.0).bg(bg).overflow_hidden()
+                .push_text_colored(labels[idx], px(11.0), rgba(RUNE_WHITE), mut ui)
+            grid_row = grid_row.push(move cell, mut ui)
+        }
+        body = body.push(move grid_row, mut ui)
+    }
+    let scroll = div().id(ElementId.new("grid-scroll")).flex_col().w_full().flex_1().min_h(.Px(0.0)).overflow_hidden()
+        .push(move body, mut ui)
+    div().size_full().flex_col().bg(rgba(RUNE_BG)).push(move scroll, mut ui).into_ui(mut ui)
+}
+
+pub fn RuneGridBench.open(virtualized: bool) -> RuneGridBench fails { WindowError, FontError, LayoutError, ElementError } {
+    let cx = TestAppContext.new()
+    errdefer cx.close()
+    let id = open_rune_window(mut cx, "Rune grid_13k", 1280.0, 800.0)?
+    let keys: Vec<SharedString> = Vec.with_capacity<SharedString>(RUNE_GRID_CELLS)
+    let labels: Vec<SharedString> = Vec.with_capacity<SharedString>(RUNE_GRID_CELLS)
+    for i in 0..RUNE_GRID_CELLS {
+        keys.push(SharedString.new("g-$i"))
+        labels.push(SharedString.new("R${i / RUNE_GRID_COLS}C${i % RUNE_GRID_COLS}"))
+    }
+    let row_keys: Vec<SharedString> = Vec.with_capacity<SharedString>(RUNE_GRID_ROWS)
+    for r in 0..RUNE_GRID_ROWS { row_keys.push(SharedString.new("gr-$r")) }
+    cx.windows[id.value].begin_ui()
+    let root = build_rune_grid_root(keys, row_keys, labels, 0, virtualized, mut cx.windows[id.value].ui)
+    let _ = cx.windows[id.value].finish_ui(root)?
+    RuneGridBench { cx: move cx, id, keys, row_keys, labels, tick: 0, virtualized }
+}
+
+pub fn RuneGridBench.close(move bench: RuneGridBench) {
+    let RuneGridBench { cx, .. } = move bench
+    cx.close()
+}
+
+pub fn RuneGridBench.frame(mut bench: RuneGridBench) -> BenchFrame fails { LayoutError, ElementError } {
+    bench.tick += 1
+    let start = std.perf.now_ns()
+    bench.cx.windows[bench.id.value].begin_ui()
+    let root = build_rune_grid_root(bench.keys, bench.row_keys, bench.labels, bench.tick, bench.virtualized, mut bench.cx.windows[bench.id.value].ui)
+    let paint = bench.cx.windows[bench.id.value].finish_ui(root)?
+    let rendered = std.perf.now_ns()
+    let native = compile_frame(paint.batches, 2.0)
+    let compiled = std.perf.now_ns()
+    BenchFrame { paint, native, sample: FrameSample { render_ns: rendered - start, compile_ns: compiled - rendered } }
+}
+
+priv fn rune_editor_line(idx: u64) -> str {
+    match idx % 4 {
+        0 => "Amber lantern orchard quiet harbor, copper meadow signal drift under a steady wind."
+        1 => "Pebble willow ember tide along the breakwater while the layout engine shapes paragraphs."
+        2 => "Juniper kestrel lumen and nimbus opal prism remain crisp at high refresh rates."
+        _ => "Deterministic prose keeps wrapping widths and line counts identical across every run."
+    }
+}
+
+priv fn rune_editor_paragraphs(count: u64) -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity<str>(count)
+    for p in 0..count {
+        out.push("Paragraph ${p + 1}: ${rune_editor_line(p)} ${rune_editor_line(p + 1)} ${rune_editor_line(p + 2)}")
+    }
+    out
+}
+
+priv fn rune_str_insert_a(s: str, pos: u64) -> str {
+    let bytes: Vec<u8> = Vec.with_capacity<u8>(s.len() + 1)
+    let clamped = std.num.min(pos, s.len())
+    for i in 0..clamped { bytes.push(s.byte(i)) }
+    bytes.push(97u8)
+    for i in clamped..s.len() { bytes.push(s.byte(i)) }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+priv fn rune_str_delete_at(s: str, pos: u64) -> str {
+    if pos == 0 || s.is_empty() { return s.clone() }
+    let target = std.num.min(pos - 1, s.len() - 1)
+    let bytes: Vec<u8> = Vec.with_capacity<u8>(s.len() - 1)
+    for i in 0..target { bytes.push(s.byte(i)) }
+    for i in (target + 1)..s.len() { bytes.push(s.byte(i)) }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+priv fn rune_str_slice(s: str, start: u64, end: u64) -> str {
+    let lo = std.num.min(start, s.len())
+    let hi = std.num.min(end, s.len())
+    if hi <= lo { return "" }
+    let bytes: Vec<u8> = Vec.with_capacity<u8>(hi - lo)
+    for i in lo..hi { bytes.push(s.byte(i)) }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+pub struct RuneEditorBench {
+    priv cx: TestAppContext
+    priv id: WindowId
+    priv paragraphs: Vec<str>
+    priv caret_para: u64
+    priv caret_col: u64
+    priv inserted: bool = false
+}
+
+priv fn build_rune_editor_root(paragraphs: Vec<str>, mut ui: Ui) -> UiNode {
+    let doc = div().id(ElementId.new("editor")).flex_col().flex_shrink_0().w_full().gap(10.0)
+    let wrap_w = px(764.0)
+    for p in paragraphs {
+        let runs: Vec<FontRun> = [FontRun { len: p.len() }]
+        let wrapped = ui.text_system.wrap_line(p, px(15.0), runs, wrap_w)
+        let para_div = div().flex_col().flex_shrink_0().w_full()
+        let start: u64 = 0
+        for b in wrapped.wrap_boundaries {
+            let seg = rune_str_slice(p, start, b)
+            para_div = para_div.push(div().flex_shrink_0().h(.Px(22.0)).push(text(move seg).font_size(px(15.0)).text_color(rgba(RUNE_WHITE)), mut ui), mut ui)
+            start = b
+        }
+        let tail = rune_str_slice(p, start, p.len())
+        para_div = para_div.push(div().flex_shrink_0().h(.Px(22.0)).push(text(move tail).font_size(px(15.0)).text_color(rgba(RUNE_WHITE)), mut ui), mut ui)
+        doc = doc.push(move para_div, mut ui)
+    }
+    let padded = div().flex_col().flex_shrink_0().w_full().px(28.0).py(20.0).push(move doc, mut ui)
+    let scroll = div().id(ElementId.new("editor-scroll")).flex_col().w_full().flex_1().min_h(.Px(0.0)).overflow_hidden()
+        .push(move padded, mut ui)
+    div().size_full().flex_col().bg(rgba(RUNE_EDITOR_BG)).push(move scroll, mut ui).into_ui(mut ui)
+}
+
+pub fn RuneEditorBench.open() -> RuneEditorBench fails { WindowError, FontError, LayoutError, ElementError } {
+    let cx = TestAppContext.new()
+    errdefer cx.close()
+    let id = open_rune_window(mut cx, "Rune editor_typing", 820.0, 900.0)?
+    let paragraphs = rune_editor_paragraphs(48)
+    let caret_para: u64 = 2
+    let caret_col = paragraphs[caret_para].len() / 2
+    cx.windows[id.value].begin_ui()
+    let root = build_rune_editor_root(paragraphs, mut cx.windows[id.value].ui)
+    let _ = cx.windows[id.value].finish_ui(root)?
+    RuneEditorBench { cx: move cx, id, paragraphs, caret_para, caret_col, inserted: false }
+}
+
+pub fn RuneEditorBench.close(move bench: RuneEditorBench) {
+    let RuneEditorBench { cx, .. } = move bench
+    cx.close()
+}
+
+pub fn RuneEditorBench.frame(mut bench: RuneEditorBench) -> BenchFrame fails { LayoutError, ElementError } {
+    let start = std.perf.now_ns()
+    if !bench.inserted {
+        bench.paragraphs[bench.caret_para] = rune_str_insert_a(bench.paragraphs[bench.caret_para], bench.caret_col)
+        bench.caret_col += 1
+        bench.inserted = true
+    } else {
+        bench.paragraphs[bench.caret_para] = rune_str_delete_at(bench.paragraphs[bench.caret_para], bench.caret_col)
+        if bench.caret_col > 0 { bench.caret_col -= 1 }
+        bench.inserted = false
+    }
+    bench.cx.windows[bench.id.value].begin_ui()
+    let root = build_rune_editor_root(bench.paragraphs, mut bench.cx.windows[bench.id.value].ui)
+    let paint = bench.cx.windows[bench.id.value].finish_ui(root)?
+    let rendered = std.perf.now_ns()
+    let native = compile_frame(paint.batches, 2.0)
+    let compiled = std.perf.now_ns()
+    BenchFrame { paint, native, sample: FrameSample { render_ns: rendered - start, compile_ns: compiled - rendered } }
+}
+
+priv fn rune_hit_noop(mut app: App, event: MouseDispatch) -> bool {
+    let _ = app
+    let _ = event
+    true
+}
+
+pub struct RuneHitBench {
+    priv cx: TestAppContext
+    priv id: WindowId
+    priv step: u64 = 0
+}
+
+priv fn build_rune_hit_root(include_passive: bool, mut ui: Ui) -> UiNode {
+    let list = div().flex_col().flex_shrink_0().w_full()
+    for i in 0..RUNE_HIT_ROWS {
+        let dot = div().flex_shrink_0().size(.Px(12.0), .Px(12.0)).rounded(6.0).bg(rgba(RUNE_WHITE_30))
+        let label = div().push(text("Hit target row ${pad3(i)} with label").font_size(px(12.0)).text_color(rgba(RUNE_WHITE)), mut ui)
+        if include_passive {
+            dot = dot.id(ElementId.new("hit-dot-$i"))
+            label = label.id(ElementId.new("hit-lbl-$i"))
+        }
+        let row_div = div().id(ElementId.new("hit-row-$i")).flex_row().flex_shrink_0().w_full().h(.Px(24.0)).px(8.0).gap(8.0)
+            .items_center().bg(rgba(RUNE_WHITE_03))
+            .push(move dot, mut ui)
+            .push(move label, mut ui)
+        list = list.push(move row_div, mut ui)
+    }
+    let scroll = div().id(ElementId.new("hit-scroll")).flex_col().w_full().flex_1().min_h(.Px(0.0)).overflow_hidden()
+        .push(move list, mut ui)
+    div().size_full().flex_col().bg(rgb(0x000000)).push(move scroll, mut ui).into_ui(mut ui)
+}
+
+pub fn RuneHitBench.open(include_passive: bool) -> RuneHitBench fails { WindowError, FontError, LayoutError, ElementError } {
+    let cx = TestAppContext.new()
+    errdefer cx.close()
+    let id = open_rune_window(mut cx, "Rune hit", 960.0, 720.0)?
+    for i in 0..RUNE_HIT_ROWS {
+        cx.windows[id.value].on_mouse(ElementId.new("hit-row-$i"), rune_hit_noop)
+    }
+    cx.windows[id.value].begin_ui()
+    let root = build_rune_hit_root(include_passive, mut cx.windows[id.value].ui)
+    let _ = cx.windows[id.value].finish_ui(root)?
+    RuneHitBench { cx: move cx, id, step: 0 }
+}
+
+pub fn RuneHitBench.close(move bench: RuneHitBench) {
+    let RuneHitBench { cx, .. } = move bench
+    cx.close()
+}
+
+pub fn RuneHitBench.pick_step(mut bench: RuneHitBench) -> u64 {
+    let k = bench.step
+    bench.step += 1
+    let x = 32.0 + ((k * 29) % 860).to_f32()
+    let y = 12.0 + ((k * 19) % 690).to_f32()
+    let pos = point(px(x), px(y))
+    let hitboxes = bench.cx.windows[bench.id.value].hitboxes
+    let i = hitboxes.len()
+    while i > 0 {
+        i -= 1
+        if hitboxes[i].bounds.contains(pos) { return hitboxes[i].id.value + 1 }
+    }
+    0
+}
+
+pub fn rune_micro_warm_shape_once(mut system: TextSystem) -> u64 {
+    let runs: Vec<FontRun> = [FontRun { len: RUNE_PARAGRAPH.len() }]
+    system.wrap_line(RUNE_PARAGRAPH, px(14.0), runs, px(960.0)).line_count()
+}
+
+pub fn rune_micro_cold_wrap_line(index: u64) -> str {
+    "[${pad5(index)}] $RUNE_PARAGRAPH"
+}

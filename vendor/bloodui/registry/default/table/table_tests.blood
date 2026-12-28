@@ -1,0 +1,31 @@
+namespace bloodui.kit
+
+test "table renders header, body rows, selected state, and caption" {
+    let theme = Theme.dark()
+    let window = kit_window(480.0, 240.0)?
+
+    let view = table(theme)
+        .id(bloodui.ElementId.new("table.invoices"))
+        .child(table_header(theme)
+            .child(table_row(theme)
+                .child(table_head("Invoice", theme))
+                .child(table_head("Status", theme))
+                .child(table_head("Amount", theme))))
+        .child(table_body()
+            .child(table_row(theme)
+                .child(table_cell_text("INV-001", theme))
+                .child(table_cell(Badge.new("Paid", theme)))
+                .child(table_cell_text("$250.00", theme)))
+            .child(table_row_selected(theme)
+                .child(table_cell_text("INV-002", theme))
+                .child(table_cell(Badge.new("Pending", theme).variant(.Secondary)))
+                .child(table_cell_text("$150.00", theme))))
+        .child(table_caption("Recent invoices.", theme))
+
+    let frame = window.render(move view)?
+    assert frame.hitboxes[0].element_id == .Some(bloodui.ElementId.new("table.invoices"))
+    assert frame.hitboxes[0].bounds.size().width == bloodui.px(480.0)
+    let .Quad { background, border_color, .. } = frame.commands[0] else { assert false; return }
+    assert background == .Some(theme.background)
+    assert border_color == .Some(theme.border)
+}

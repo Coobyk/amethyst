@@ -1,0 +1,180 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "blood-ui",
+  "homepage": "https://blood-ui.com",
+  "items": [
+    {
+      "name": "theme",
+      "type": "registry:file",
+      "title": "Theme",
+      "description": "Light and dark design tokens stored as an app global.",
+      "files": [
+        {
+          "path": "registry/default/theme/theme.blood",
+          "type": "registry:file",
+          "target": "ui/theme.blood"
+        }
+      ]
+    },
+    {
+      "name": "button",
+      "type": "registry:file",
+      "title": "Button",
+      "description": "Clickable action button with six variants, four sizes, and disabled state.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/button/button.blood",
+          "type": "registry:file",
+          "target": "ui/button.blood"
+        }
+      ]
+    },
+    {
+      "name": "badge",
+      "type": "registry:file",
+      "title": "Badge",
+      "description": "Compact pill label with default, secondary, destructive, and outline variants.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/badge/badge.blood",
+          "type": "registry:file",
+          "target": "ui/badge.blood"
+        }
+      ]
+    },
+    {
+      "name": "card",
+      "type": "registry:file",
+      "title": "Card",
+      "description": "Composable surface container with header, title, description, content, and footer.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/card/card.blood",
+          "type": "registry:file",
+          "target": "ui/card.blood"
+        }
+      ]
+    },
+    {
+      "name": "input",
+      "type": "registry:file",
+      "title": "Input",
+      "description": "Single-line text input with focus ring, invalid state, placeholder, and InputState key handling.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/input/input.blood",
+          "type": "registry:file",
+          "target": "ui/input.blood"
+        }
+      ]
+    },
+    {
+      "name": "separator",
+      "type": "registry:file",
+      "title": "Separator",
+      "description": "Horizontal or vertical divider rule using the theme border token.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/separator/separator.blood",
+          "type": "registry:file",
+          "target": "ui/separator.blood"
+        }
+      ]
+    },
+    {
+      "name": "avatar",
+      "type": "registry:file",
+      "title": "Avatar",
+      "description": "Circular user image with automatic initials fallback and preset sizes.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/avatar/avatar.blood",
+          "type": "registry:file",
+          "target": "ui/avatar.blood"
+        }
+      ]
+    },
+    {
+      "name": "progress",
+      "type": "registry:file",
+      "title": "Progress",
+      "description": "Linear progress bar with clamped value-to-max fraction indicator.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/progress/progress.blood",
+          "type": "registry:file",
+          "target": "ui/progress.blood"
+        }
+      ]
+    },
+    {
+      "name": "tabs",
+      "type": "registry:file",
+      "title": "Tabs",
+      "description": "Segmented tab bar with active trigger styling and conditional content panels.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/tabs/tabs.blood",
+          "type": "registry:file",
+          "target": "ui/tabs.blood"
+        }
+      ]
+    },
+    {
+      "name": "dialog",
+      "type": "registry:file",
+      "title": "Dialog",
+      "description": "Centered modal overlay with backdrop, shadow, header, title, description, and footer.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/dialog/dialog.blood",
+          "type": "registry:file",
+          "target": "ui/dialog.blood"
+        }
+      ]
+    },
+    {
+      "name": "table",
+      "type": "registry:file",
+      "title": "Table",
+      "description": "Structured data table with header, body, footer, row selection, cells, and caption.",
+      "registryDependencies": [
+        "https://blood-ui.com/r/theme.json"
+      ],
+      "files": [
+        {
+          "path": "registry/default/table/table.blood",
+          "type": "registry:file",
+          "target": "ui/table.blood"
+        }
+      ]
+    }
+  ]
+}

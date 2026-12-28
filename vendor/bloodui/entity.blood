@@ -1,0 +1,80 @@
+namespace bloodui
+
+@derive(Copy, Eq)
+pub struct EntityId {
+    pub slot: u64
+    pub generation: u64
+}
+
+@derive(Copy, Eq)
+pub struct Entity<T> {
+    priv owner: u64
+    priv id: EntityId
+}
+
+@derive(Copy, Eq)
+pub struct WeakEntity<T> {
+    priv owner: u64
+    priv id: EntityId
+}
+
+pub fn Entity.id<T>(entity: Entity<T>) -> EntityId { entity.id }
+
+pub fn Entity.downgrade<T>(entity: Entity<T>) -> WeakEntity<T> {
+    WeakEntity { owner: entity.owner, id: entity.id }
+}
+
+pub fn WeakEntity.upgrade<T>(weak: WeakEntity<T>, app: App) -> Option<Entity<T>> {
+    if !app_is_live(app, weak.owner, weak.id) { return .None }
+    .Some(Entity { owner: weak.owner, id: weak.id })
+}
+
+priv fn make_entity<T>(owner: u64, id: EntityId) -> Entity<T> { Entity { owner, id } }
+priv fn entity_owner<T>(entity: Entity<T>) -> u64 { entity.owner }
+
+@derive(Copy, Eq)
+pub enum AppError {
+    MissingEntity
+    EntityLeased
+    MissingGlobal
+    GlobalLeased
+    GlobalTypeMismatch
+    Capacity
+}
+
+pub trait Global {
+    fn key() -> str
+}
+
+@derive(Copy)
+priv struct ValueBox {
+    priv handle: u64
+    priv release: fn(u64) -> ()
+}
+
+priv fn box_value<T: std.Storable>(move value: T) -> ValueBox fails { AppError } {
+    let raw = match std.hot.try_box_new(move value) {
+        .Ok(handle) => handle
+        .Err(_) => { fail .Capacity }
+    }
+    let release: fn(u64) -> () = { raw => std.hot.box_drop<T>(raw) }
+    ValueBox { handle: raw, release }
+}
+
+priv fn release_value(value: ValueBox) {
+    let release = value.release
+    release(value.handle)
+}
+
+priv fn value_handle(value: ValueBox) -> u64 { value.handle }
+
+priv fn value_is<T: std.Storable>(raw: u64) -> bool {
+    std.hot.try_with_box<T, bool>(raw) { _ => true }.is_some()
+}
+
+priv fn clone_value<T: std.Storable + std.Clone>(raw: u64) -> Option<T> {
+    let .Some(value) = std.hot.try_box_take<T>(raw) else { return .None }
+    let result = value.clone()
+    std.hot.box_put(raw, move value)
+    .Some(result)
+}

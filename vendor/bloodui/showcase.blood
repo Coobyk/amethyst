@@ -1,0 +1,269 @@
+namespace bloodui
+
+priv fn showcase_button(move id: str, move label: str) -> Div {
+    div().id(ElementId.new(move id)).px(10.0).h(.Px(30.0)).flex_shrink_0().items_center()
+        .bg(rgb(0x344F83)).text_color(rgb(0xFFFFFF)).rounded(6.0).cursor(.Pointer).child(text(move label))
+}
+
+priv fn showcase_panel() -> Div {
+    div().size_full().flex_col().items_start().p(12.0).gap(8.0).bg(rgb(0x151F34)).text_color(rgb(0xF1F5FF))
+}
+
+@derive(Copy)
+pub struct CounterShowcase { pub count: i64 = 0 }
+
+@derive(Copy)
+priv struct CounterBinding { priv state: Entity<CounterShowcase> }
+impl Global for CounterBinding { fn key() -> str { "bloodui.showcase.counter" } }
+
+priv fn counter_change(mut app: App, action: str) -> bool {
+    let result = try {
+        let binding = app.get_global<CounterBinding>()?
+        app.update_entity(binding.state) { state, cx =>
+            state.count = match action {
+                "counter.increment" => if state.count < std.i64.MAX { state.count + 1 } else { state.count }
+                "counter.decrement" => if state.count > std.i64.MIN { state.count - 1 } else { state.count }
+                _ => 0
+            }
+            cx.notify()?
+        }?
+    }
+    result is .Ok(_)
+}
+
+priv fn counter_click(mut app: App, event: MouseDispatch) -> bool {
+    if !(event.event is .Up(_)) { return false }
+    let .Some(id) = event.element else { return false }
+    counter_change(mut app, id.value)
+}
+
+priv fn counter_action(mut app: App, mut event: ActionDispatch, _: FocusId) {
+    let action = event.action.clone()
+    if counter_change(mut app, action) { event.stop_propagation() }
+}
+
+pub fn CounterShowcase.mount(mut app: App, mut window: Window) -> Entity<CounterShowcase> fails { AppError, FocusError, KeystrokeError } {
+    let state = app.new_entity(CounterShowcase {})?
+    app.set_global(CounterBinding { state })?
+    let focus = window.add_focus(.None)?
+    let _ = window.focus(focus)
+    let actions: Vec<(str, str)> = [("up", "counter.increment"), ("down", "counter.decrement"), ("escape", "counter.reset")]
+    for (key, action) in actions {
+        let _ = window.add_key_binding(KeyBinding.parse(key, action.clone())?)
+        let _ = window.on_action(focus, action.clone(), .Bubble, counter_action)
+        let _ = window.set_mouse_focus(ElementId.new(action.clone()), focus)
+        window.on_mouse(ElementId.new(action.clone()), counter_click)
+    }
+    state
+}
+
+pub fn CounterShowcase.view(state: CounterShowcase) -> Div {
+    showcase_panel().child(text("Counter").font_size(px(20.0)))
+        .child(text("Count: ${state.count}").font_size(px(24.0)))
+        .child(div().gap(6.0).child(showcase_button("counter.decrement", "−"))
+            .child(showcase_button("counter.increment", "+")).child(showcase_button("counter.reset", "Reset")))
+        .child(text("Up / Down to change, Esc to reset"))
+}
+
+pub struct ChecklistItem {
+    pub id: u64
+    pub title: str
+    pub completed: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum ChecklistFilter { All, Active, Completed }
+
+pub struct ChecklistShowcase {
+    priv items: Vec<ChecklistItem> = []
+    priv next_id: u64 = 0
+    pub filter: ChecklistFilter = .All
+}
+
+@derive(Copy, Eq)
+pub struct ChecklistCounts { pub all: u64, pub active: u64, pub completed: u64 }
+
+pub fn ChecklistShowcase.counts(state: ChecklistShowcase) -> ChecklistCounts {
+    let completed: u64 = 0
+    for item in state.items { if item.completed { completed += 1 } }
+    ChecklistCounts { all: state.items.len(), active: state.items.len() - completed, completed }
+}
+
+pub fn ChecklistShowcase.add(mut state: ChecklistShowcase, move title: str) -> Option<u64> {
+    if title.trim().is_empty() || state.next_id == std.u64.MAX { return .None }
+    let id = state.next_id
+    state.next_id += 1
+    state.items.push(ChecklistItem { id, title: move title })
+    .Some(id)
+}
+
+pub fn ChecklistShowcase.toggle(mut state: ChecklistShowcase, id: u64) -> bool {
+    for item in mut state.items {
+        if item.id == id { item.completed = !item.completed; return true }
+    }
+    false
+}
+
+pub fn ChecklistShowcase.remove(mut state: ChecklistShowcase, id: u64) -> bool {
+    for i in 0..state.items.len() {
+        if state.items[i].id == id { return (try state.items.remove(i)) is .Ok(_) }
+    }
+    false
+}
+
+priv struct ChecklistBinding {
+    priv state: Entity<ChecklistShowcase>
+    priv focuses: Map<u64, FocusHandle> = Map.new()
+}
+impl Global for ChecklistBinding { fn key() -> str { "bloodui.showcase.checklist" } }
+
+priv fn checklist_click(mut app: App, event: MouseDispatch) -> bool {
+    if !(event.event is .Up(_)) { return false }
+    let .Some(element) = event.element else { return false }
+    let result = try {
+        let binding = app.get_global<ChecklistBinding>()?
+        app.update_entity(binding.state) { state, cx =>
+            let id = element.value
+            let changed = match id {
+                "checklist.add" => state.add("Task ${state.next_id + 1}").is_some()
+                "checklist.all" => { state.filter = .All; true }
+                "checklist.active" => { state.filter = .Active; true }
+                "checklist.completed" => { state.filter = .Completed; true }
+                _ => {
+                    let changed = false
+                    for item in state.items {
+                        let index = item.id
+                        if id == "checklist.toggle.$index" { changed = state.toggle(index); break }
+                        if id == "checklist.remove.$index" { changed = state.remove(index); break }
+                    }
+                    changed
+                }
+            }
+            if changed { cx.notify()? }
+            changed
+        }?
+    }
+    if result is .Ok(handled) { handled } else { false }
+}
+
+priv fn checklist_key(mut app: App, event: KeyDownEvent, focus: Option<FocusId>) -> bool {
+    if event.keystroke.key != "space" && event.keystroke.key != "enter" { return false }
+    let .Some(target) = focus else { return false }
+    let result = try {
+        let binding = app.get_global<ChecklistBinding>()?
+        let found: Option<u64> = .None
+        for (id, handle) in binding.focuses.entries() { if handle.id == target { found = .Some(id); break } }
+        if found is .Some(id) {
+            app.update_entity(binding.state) { state, cx =>
+                if !state.toggle(id) { return false }
+                cx.notify()?
+                true
+            }?
+        } else { false }
+    }
+    if result is .Ok(handled) { handled } else { false }
+}
+
+pub fn ChecklistShowcase.mount(mut app: App, mut window: Window, move state: ChecklistShowcase) -> Entity<ChecklistShowcase> fails { AppError } {
+    let entity = app.new_entity(move state)?
+    app.set_global(ChecklistBinding { state: entity })?
+    for name in ["checklist.add", "checklist.all", "checklist.active", "checklist.completed"] {
+        window.on_mouse(ElementId.new(name.clone()), checklist_click)
+    }
+    window.set_key_down_handler(.Some(checklist_key))
+    entity
+}
+
+pub fn ChecklistShowcase.bind_items(state: ChecklistShowcase, mut app: App, mut window: Window) -> () fails { AppError, FocusError } {
+    app.update_global<ChecklistBinding, ()> { binding, _ =>
+        for item in state.items {
+            let id = item.id
+            if binding.focuses.contains(id) { continue }
+            let focus = window.add_focus(.None)?
+            binding.focuses.insert(id, focus)
+            let toggle = ElementId.new("checklist.toggle.$id")
+            let _ = window.set_mouse_focus(toggle.clone(), focus)
+            window.on_mouse(move toggle, checklist_click)
+            window.on_mouse(ElementId.new("checklist.remove.$id"), checklist_click)
+        }
+    }?
+}
+
+pub fn ChecklistShowcase.view(state: ChecklistShowcase) -> Div {
+    let totals = state.counts()
+    let panel = showcase_panel().child(text("Checklist").font_size(px(20.0)))
+        .child(div().gap(5.0).child(showcase_button("checklist.add", "Add task"))
+            .child(showcase_button("checklist.all", "All ${totals.all}"))
+            .child(showcase_button("checklist.active", "Active ${totals.active}"))
+            .child(showcase_button("checklist.completed", "Done ${totals.completed}")))
+    let shown: u64 = 0
+    for item in state.items {
+        if (state.filter == .Active && item.completed) || (state.filter == .Completed && !item.completed) { continue }
+        let id = item.id
+        let mark = if item.completed { "[x]" } else { "[ ]" }
+        panel = panel.child(div().gap(5.0).child(showcase_button("checklist.toggle.$id", "$mark ${item.title}"))
+            .child(showcase_button("checklist.remove.$id", "Remove")))
+        shown += 1
+    }
+    if shown == 0 { panel = panel.child(text("No tasks in this view")) }
+    panel
+}
+
+@derive(Copy)
+pub struct VirtualListShowcase { priv list: UniformList }
+
+priv fn showcase_list_row(index: u64) -> AnyElement {
+    let fill = if index % 2 == 0 { rgb(0x263958) } else { rgb(0x314769) }
+    div().id(ElementId.new("virtual.row.$index")).size_full().items_center().px(6.0)
+        .bg(fill).text_color(rgb(0xFFFFFF)).child(text("Row ${index + 1}")).into_element()
+}
+
+pub fn VirtualListShowcase.new(extent: Size<Pixels>) -> VirtualListShowcase {
+    let viewport = Bounds.new(point(px(0.0), px(0.0)), extent)
+    VirtualListShowcase { list: UniformList.new(10000, px(24.0), ScrollHandle.new(viewport, extent), showcase_list_row) }
+}
+
+pub fn VirtualListShowcase.visible_range(state: VirtualListShowcase) -> VisibleRange { state.list.visible_range() }
+pub fn VirtualListShowcase.scroll_handle(state: VirtualListShowcase) -> ScrollHandle { state.list.scroll_handle() }
+pub fn VirtualListShowcase.scroll(mut state: VirtualListShowcase, event: ScrollWheelEvent) -> bool {
+    state.list.scroll_by(event.delta.x, event.delta.y)
+}
+pub fn VirtualListShowcase.view(state: VirtualListShowcase) -> UniformList { state.list }
+
+@derive(Copy)
+pub struct FakeClock { pub now_ms: u64 = 0 }
+
+pub fn FakeClock.advance(mut clock: FakeClock, elapsed_ms: u64) {
+    clock.now_ms += std.num.min(elapsed_ms, std.u64.MAX - clock.now_ms)
+}
+
+@derive(Copy)
+pub struct PopoverAnimationShowcase {
+    priv animation: Option<AnimationState> = .None
+    pub anchor: Point<Pixels>
+}
+
+pub fn PopoverAnimationShowcase.toggle(mut state: PopoverAnimationShowcase, clock: FakeClock) {
+    state.animation = if state.animation.is_some() { .None } else { .Some(Animation { duration_ms: 200 }.start(clock.now_ms)) }
+}
+
+priv const POPOVER_PPM: str = "P3\n2 1\n255\n38 176 255  255 215 94\n"
+priv const POPOVER_SVG: str = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='10' fill='#7DE8BD'/></svg>"
+
+pub fn PopoverAnimationShowcase.register_assets(mut native: NativeWindow) -> () needs { ui.WindowHost } fails { AssetError } {
+    let ppm = std.bytes.of_str(POPOVER_PPM)
+    let _ = native.register_image_bytes("popover.image", ppm.view_of())?
+    let _ = native.register_svg_bytes("popover.svg", POPOVER_SVG, 24, 24)?
+}
+
+pub fn PopoverAnimationShowcase.view(state: PopoverAnimationShowcase, clock: FakeClock) -> Div {
+    let panel = showcase_panel().child(text("Animated popover").font_size(px(20.0)))
+    let .Some(animation) = state.animation else { return panel }
+    let progress = animation.delta(clock.now_ms)
+    let anchor = point(state.anchor.x, px(state.anchor.y.value + 12.0 * (1.0 - progress)))
+    let icon = size(px(24.0), px(24.0))
+    let card = div().id(ElementId.new("popover.card")).flex_col().gap(8.0).p(8.0).w(.Px(160.0)).h(.Px(72.0))
+        .bg(rgb(0x344F83)).rounded(8.0).opacity(progress).child(text("Assets"))
+        .child(div().gap(8.0).child(Img.new("popover.image", icon)).child(Svg.new("popover.svg", icon)))
+    panel.child(Anchored.new(anchor, .TopLeft, move card))
+}

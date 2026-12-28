@@ -1,0 +1,338 @@
+namespace bloodui
+
+@derive(Copy, Eq, Hash)
+pub struct WindowId { pub value: u64 }
+
+@derive(Copy, Eq)
+pub enum WindowBounds {
+    Windowed { bounds: Bounds<Pixels> }
+    Maximized { bounds: Bounds<Pixels> }
+    Fullscreen { bounds: Bounds<Pixels> }
+}
+
+pub fn WindowBounds.bounds(mode: WindowBounds) -> Bounds<Pixels> {
+    match mode {
+        .Windowed { bounds } | .Maximized { bounds } | .Fullscreen { bounds } => bounds
+    }
+}
+
+priv fn resized_bounds(mode: WindowBounds, viewport: Size<Pixels>) -> WindowBounds {
+    let bounds = Bounds.new(mode.bounds().origin(), viewport)
+    match mode {
+        .Windowed { .. } => .Windowed { bounds }
+        .Maximized { .. } => .Maximized { bounds }
+        .Fullscreen { .. } => .Fullscreen { bounds }
+    }
+}
+
+pub struct WindowOptions {
+    pub bounds: WindowBounds
+    pub title: str
+    pub scale_factor: f32 = 1.0
+}
+
+@derive(Copy, Eq)
+pub enum WindowError {
+    MissingWindow
+    InvalidViewport
+    InvalidScale
+}
+
+pub struct Window {
+    priv id: WindowId
+    priv bounds: WindowBounds
+    priv title: str
+    priv scale_factor: f32
+    priv dirty: bool
+    priv frame_count: u64
+    priv scene: Scene
+    priv sprite_atlas: SpriteAtlas
+    priv deferred: DeferredQueue
+    pub ui: Ui
+    priv child_scratch: Vec<LayoutId> = []
+    priv focus_map: FocusMap
+    priv keymap: Keymap
+    priv pending_keys: Vec<Keystroke>
+    priv hitboxes: Vec<Hitbox>
+    priv pointer: Option<Point<Pixels>>
+    priv hovered_hitboxes: Vec<HitboxId>
+    priv mouse_handlers: Map<ElementId, fn(mut App, MouseDispatch) -> bool>
+    priv mouse_focus: Map<ElementId, FocusHandle>
+    priv key_down_handler: Option<fn(mut App, KeyDownEvent, Option<FocusId>) -> bool>
+}
+
+pub fn Window.id(window: Window) -> WindowId { window.id }
+pub fn Window.bounds(window: Window) -> WindowBounds { window.bounds }
+pub fn Window.viewport_size(window: Window) -> Size<Pixels> { window.bounds.bounds().size() }
+pub fn Window.scale_factor(window: Window) -> f32 { window.scale_factor }
+pub fn Window.title(window: Window) -> view str { window.title }
+pub fn Window.is_dirty(window: Window) -> bool { window.dirty }
+pub fn Window.frame_count(window: Window) -> u64 { window.frame_count }
+pub fn Window.scene(window: Window) -> view Scene { window.scene }
+pub fn Window.text_system(window: Window) -> view TextSystem { window.ui.text_system }
+pub fn Window.glyph_atlas(window: Window) -> view GlyphAtlas { window.ui.text_system.atlas() }
+pub fn Window.view_cache(window: Window) -> view ViewCache { window.ui.view_cache }
+pub fn Window.is_cached(window: Window, key: str, version: u64) -> bool { window.ui.view_cache.is_cached(key, version) }
+pub fn Window.is_cached_unclipped(window: Window, key: str, version: u64) -> bool { window.ui.view_cache.is_cached_unclipped(key, version) }
+
+pub fn Window.clear_view_cache(mut window: Window) {
+    window.ui.view_cache.clear()
+    window.invalidate()
+}
+
+pub fn Window.load_embedded_font(mut window: Window) -> u64 fails { FontError } {
+    let id = window.ui.text_system.load_embedded_font()?
+    window.invalidate()
+    id
+}
+
+pub fn Window.load_system_fonts(mut window: Window) -> u64 needs { std.sys.Fs } {
+    let count = window.ui.text_system.load_system_fonts()
+    if count > 0 { window.invalidate() }
+    count
+}
+
+pub fn Window.register_sprite(mut window: Window, move source_key: str, asset: SpriteAsset) {
+    window.sprite_atlas.register(move source_key, asset)
+    window.invalidate()
+}
+
+pub fn Window.defer_paint(mut window: Window, priority: i64, bounds: Bounds<Pixels>, callback: fn(Bounds<Pixels>, mut Scene) -> ()) {
+    window.deferred.enqueue(priority, bounds, callback)
+    window.invalidate()
+}
+
+pub fn Window.set_text_system(mut window: Window, move system: TextSystem) {
+    window.ui.text_system = move system
+    window.invalidate()
+}
+
+pub fn Window.invalidate(mut window: Window) {
+    window.dirty = true
+}
+
+pub fn Window.set_title(mut window: Window, move title: str) {
+    if window.title == title { return }
+    window.title = move title
+    window.invalidate()
+}
+
+priv fn check_viewport(viewport: Size<Pixels>) -> () fails { WindowError } {
+    let w = viewport.width.value
+    let h = viewport.height.value
+    if !w.is_finite() || !h.is_finite() || w < 0.0 || h < 0.0 { fail .InvalidViewport }
+}
+
+priv fn check_scale(scale: f32) -> () fails { WindowError } {
+    if !scale.is_finite() || scale <= 0.0 { fail .InvalidScale }
+}
+
+pub fn Window.new(id: WindowId, options: WindowOptions) -> Window fails { WindowError } {
+    check_viewport(options.bounds.bounds().size())?
+    check_scale(options.scale_factor)?
+    Window {
+        id,
+        bounds: options.bounds,
+        title: options.title.clone(),
+        scale_factor: options.scale_factor,
+        dirty: true,
+        frame_count: 0,
+        scene: Scene.new(),
+        sprite_atlas: SpriteAtlas.new(),
+        deferred: DeferredQueue.new(),
+        ui: Ui {
+            tree: LayoutTree.new(),
+            arena: RenderArena { nodes: [], texts: [], rare: [], highlights: [] },
+            text_system: TextSystem.new(),
+            view_cache: ViewCache.new(),
+        },
+        focus_map: FocusMap.new(),
+        keymap: Keymap.new(),
+        pending_keys: [],
+        hitboxes: [],
+        pointer: .None,
+        hovered_hitboxes: [],
+        mouse_handlers: Map.new(),
+        mouse_focus: Map.new(),
+        key_down_handler: .None,
+    }
+}
+
+pub fn Window.resize(mut window: Window, viewport: Size<Pixels>) -> bool fails { WindowError } {
+    check_viewport(viewport)?
+    if window.viewport_size() == viewport { return false }
+    window.bounds = resized_bounds(window.bounds, viewport)
+    window.invalidate()
+    true
+}
+
+pub fn Window.set_scale_factor(mut window: Window, scale: f32) -> bool fails { WindowError } {
+    check_scale(scale)?
+    if window.scale_factor == scale { return false }
+    window.scale_factor = scale
+    window.invalidate()
+    true
+}
+
+pub fn Window.refresh(mut window: Window) -> bool {
+    if !window.dirty { return false }
+    window.dirty = false
+    window.frame_count += 1
+    true
+}
+
+pub fn Window.add_focus(mut window: Window, parent: Option<FocusHandle>) -> FocusHandle fails { FocusError } {
+    window.focus_map.add(parent)?
+}
+
+pub fn Window.focused(window: Window) -> Option<FocusId> { window.focus_map.focused() }
+
+pub fn Window.focus(mut window: Window, handle: FocusHandle) -> bool {
+    if window.focus_map.is_focused(handle) { return true }
+    if !window.focus_map.focus(handle) { return false }
+    window.pending_keys.clear()
+    window.invalidate()
+    true
+}
+
+pub fn Window.blur(mut window: Window) {
+    if window.focus_map.focused().is_none() { return }
+    window.focus_map.blur()
+    window.pending_keys.clear()
+    window.invalidate()
+}
+
+pub fn Window.set_key_context(mut window: Window, handle: FocusHandle, move context: KeyContext) -> bool {
+    if !window.focus_map.set_key_context(handle, move context) { return false }
+    window.pending_keys.clear()
+    true
+}
+
+pub fn Window.add_key_binding(mut window: Window, move binding: KeyBinding) -> bool {
+    window.keymap.add(move binding)
+}
+
+pub fn Window.on_action(mut window: Window, handle: FocusHandle, move name: str, phase: DispatchPhase, handler: fn(mut App, mut ActionDispatch, FocusId) -> ()) -> bool {
+    window.focus_map.on_action(handle, move name, phase, handler)
+}
+
+pub fn Window.dispatch_action(window: Window, move name: str, mut app: App) -> ActionDispatch {
+    window.focus_map.dispatch_action(move name, mut app)
+}
+
+pub fn Window.set_key_down_handler(mut window: Window, handler: Option<fn(mut App, KeyDownEvent, Option<FocusId>) -> bool>) {
+    window.key_down_handler = handler
+}
+
+pub fn Window.dispatch_key_down(mut window: Window, event: KeyDownEvent, mut app: App) -> KeyDispatch {
+    if window.key_down_handler is .Some(handler) {
+        if handler(mut app, event.clone(), window.focused()) {
+            window.pending_keys.clear()
+            return .Consumed
+        }
+    }
+    let had_prefix = !window.pending_keys.is_empty()
+    window.pending_keys.push(event.keystroke.clone())
+    let contexts = window.focus_map.key_contexts()
+    let matched = window.keymap.match_keystrokes(window.pending_keys, contexts)
+    if matched is .None && had_prefix {
+        window.pending_keys.clear()
+        window.pending_keys.push(event.keystroke.clone())
+        matched = window.keymap.match_keystrokes(window.pending_keys, contexts)
+    }
+    match move matched {
+        .None => {
+            window.pending_keys.clear()
+            .Unmatched
+        }
+        .Pending => .Pending
+        .Action(name) => {
+            window.pending_keys.clear()
+            .Action(window.dispatch_action(move name, mut app))
+        }
+    }
+}
+
+pub fn Window.on_mouse(mut window: Window, move element: ElementId, handler: fn(mut App, MouseDispatch) -> bool) {
+    window.mouse_handlers.insert(move element, handler)
+}
+
+pub fn Window.set_mouse_focus(mut window: Window, move element: ElementId, handle: FocusHandle) -> bool {
+    if !window.focus_map.contains(handle) { return false }
+    window.mouse_focus.insert(move element, handle)
+    true
+}
+
+pub fn Window.hovered_hitboxes(window: Window) -> view Vec<HitboxId> { window.hovered_hitboxes }
+
+pub fn Window.update_drag(window: Window, mut drag: DragDropState, position: Point<Pixels>) {
+    drag.update(position, window.hitboxes)
+}
+
+priv fn update_hovered(mut window: Window, position: Point<Pixels>) {
+    let hovered: Vec<HitboxId> = []
+    let i = window.hitboxes.len()
+    while i > 0 {
+        i -= 1
+        if window.hitboxes[i].bounds.contains(position) { hovered.push(window.hitboxes[i].id) }
+    }
+    if !window.hovered_hitboxes.eq(hovered) {
+        window.hovered_hitboxes = move hovered
+        window.invalidate()
+    }
+}
+
+priv fn update_hitboxes(mut window: Window, hitboxes: Vec<Hitbox>) {
+    window.hitboxes = hitboxes.clone()
+    if window.pointer is .Some(position) { update_hovered(mut window, position) }
+}
+
+pub fn Window.dispatch_mouse(mut window: Window, event: MouseEvent, mut app: App) -> MouseDispatch {
+    let position = event.position()
+    window.pointer = .Some(position)
+    update_hovered(mut window, position)
+    let result = MouseDispatch { event, target: .None }
+    if window.hovered_hitboxes.is_empty() { return result }
+    let id = window.hovered_hitboxes[0]
+    let element = window.hitboxes[id.value].element_id.clone()
+    result.target = .Some(id)
+    result.element = element.clone()
+    if element is .Some(name) {
+        if event is .Down(down) && down.button == .Left {
+            if window.mouse_focus.lookup(name) is .Some(handle) { let _ = window.focus(handle) }
+        }
+        if window.mouse_handlers.lookup(name) is .Some(handler) {
+            let handled = handler(mut app, result.clone())
+            result.handled = handled
+        }
+    }
+    result
+}
+
+pub service PlatformHost {
+    fn open(id: WindowId, options: WindowOptions) -> Window fails { WindowError }
+    fn resize(mut window: Window, viewport: Size<Pixels>) -> bool fails { WindowError }
+    fn refresh(mut window: Window) -> bool
+    fn write_clipboard(mut clipboard: Clipboard, move text: str)
+    fn read_clipboard(clipboard: Clipboard) -> Option<str>
+}
+
+pub layer HeadlessHost: PlatformHost {
+    fn open(id: WindowId, options: WindowOptions) -> Window fails { WindowError } {
+        Window.new(id, options)?
+    }
+
+    fn resize(mut window: Window, viewport: Size<Pixels>) -> bool fails { WindowError } {
+        window.resize(viewport)?
+    }
+
+    fn refresh(mut window: Window) -> bool {
+        window.refresh()
+    }
+
+    fn write_clipboard(mut clipboard: Clipboard, move text: str) {
+        clipboard.write_text(move text)
+    }
+
+    fn read_clipboard(clipboard: Clipboard) -> Option<str> { clipboard.read_text() }
+}

@@ -1,0 +1,246 @@
+namespace bloodui
+
+pub struct Canvas {
+    priv bounds: Bounds<Pixels>
+    priv style: Style
+    priv callback: fn(Bounds<Pixels>, mut Scene) -> ()
+}
+
+priv fn sized_style(extent: Size<Pixels>) -> Style {
+    Style { layout: LayoutStyle { box_size: size<Length>(.Px(extent.width.value), .Px(extent.height.value)) } }
+}
+
+pub fn Canvas.new(bounds: Bounds<Pixels>, callback: fn(Bounds<Pixels>, mut Scene) -> ()) -> Canvas {
+    Canvas { bounds, style: sized_style(bounds.size()), callback }
+}
+
+pub fn Canvas.paint(canvas: Canvas, mut scene: Scene) {
+    paint_scene_callback(mut scene, canvas.bounds, canvas.callback)
+}
+
+@derive(Copy, Eq)
+pub enum ObjectFit { Contain, Cover, Fill }
+
+pub fn ObjectFit.bounds(fit: ObjectFit, target: Bounds<Pixels>, intrinsic: Size<Pixels>) -> Bounds<Pixels> {
+    if fit == .Fill { return target }
+    let extent = target.size()
+    let width = nonnegative_extent(intrinsic.width.value)
+    let height = nonnegative_extent(intrinsic.height.value)
+    if width == 0.0 || height == 0.0 || target.is_empty() {
+        return Bounds.new(target.origin(), size(px(0.0), px(0.0)))
+    }
+    let x = extent.width.value / width
+    let y = extent.height.value / height
+    let scale = if fit == .Contain { std.num.min(x, y) } else { std.num.max(x, y) }
+    let w = width * scale
+    let h = height * scale
+    let origin = target.origin()
+    Bounds.new(
+        point(px(origin.x.value + (extent.width.value - w) / 2.0), px(origin.y.value + (extent.height.value - h) / 2.0)),
+        size(px(w), px(h))
+    )
+}
+
+@derive(Copy)
+pub struct SpriteAsset { pub tile: AtlasTileId, pub intrinsic_size: Size<Pixels> }
+
+pub struct SpriteAtlas {
+    priv assets: Map<str, SpriteAsset>
+    priv native_images: Map<str, u64>
+}
+
+pub fn SpriteAtlas.new() -> SpriteAtlas { SpriteAtlas { assets: Map.new(), native_images: Map.new() } }
+
+pub fn SpriteAtlas.register(mut atlas: SpriteAtlas, move source_key: str, asset: SpriteAsset) {
+    let _ = atlas.native_images.remove(source_key)
+    atlas.assets.insert(move source_key, asset)
+}
+
+pub fn SpriteAtlas.lookup(atlas: SpriteAtlas, source_key: str) -> Option<SpriteAsset> {
+    atlas.assets.lookup(source_key)
+}
+
+priv struct SpriteElement {
+    priv source_key: str
+    priv fit: ObjectFit = .Contain
+    priv tint: Option<Rgba> = .None
+    priv style: Style
+}
+
+pub struct Img { priv sprite: SpriteElement }
+pub struct Svg { priv sprite: SpriteElement }
+
+pub fn Img.new(move source_key: str, extent: Size<Pixels>) -> Img {
+    Img { sprite: SpriteElement { source_key, style: sized_style(extent) } }
+}
+
+pub fn Svg.new(move source_key: str, extent: Size<Pixels>) -> Svg {
+    Svg { sprite: SpriteElement { source_key, style: sized_style(extent) } }
+}
+
+pub fn Img.object_fit(move image: Img, fit: ObjectFit) -> Img {
+    image.sprite.fit = fit
+    image
+}
+
+pub fn Svg.object_fit(move svg: Svg, fit: ObjectFit) -> Svg {
+    svg.sprite.fit = fit
+    svg
+}
+
+pub fn Img.tint(move image: Img, color: Rgba) -> Img {
+    image.sprite.tint = .Some(color)
+    image
+}
+
+pub fn Svg.tint(move svg: Svg, color: Rgba) -> Svg {
+    svg.sprite.tint = .Some(color)
+    svg
+}
+
+@derive(Copy, Eq)
+pub enum AnchorCorner { TopLeft, TopRight, BottomLeft, BottomRight }
+
+@derive(Copy)
+priv struct AnchorPlacement {
+    priv point: Point<Pixels>
+    priv corner: AnchorCorner
+}
+
+pub struct Anchored {
+    priv placement: AnchorPlacement
+    priv container: Div
+}
+
+pub fn Anchored.new<E: IntoElement>(anchor: Point<Pixels>, corner: AnchorCorner, move child: E) -> Anchored {
+    Anchored { placement: AnchorPlacement { point: anchor, corner }, container: div().absolute().overflow_hidden().child(move child) }
+}
+
+pub fn Anchored.new_ui<E: IntoUi>(anchor: Point<Pixels>, corner: AnchorCorner, move child: E, mut ui: Ui) -> Anchored {
+    Anchored { placement: AnchorPlacement { point: anchor, corner }, container: div().absolute().overflow_hidden().push(move child, mut ui) }
+}
+
+pub fn Anchored.bounds(anchored: Anchored, extent: Size<Pixels>, viewport: Bounds<Pixels>) -> Bounds<Pixels> {
+    anchor_bounds(anchored.placement, extent, viewport)
+}
+
+priv fn anchor_bounds(anchor: AnchorPlacement, extent: Size<Pixels>, viewport: Bounds<Pixels>) -> Bounds<Pixels> {
+    let origin = viewport.origin()
+    let viewport_extent = viewport.size()
+    let available_width = nonnegative_extent(viewport_extent.width.value)
+    let available_height = nonnegative_extent(viewport_extent.height.value)
+    let width = std.num.min(nonnegative_extent(extent.width.value), available_width)
+    let height = std.num.min(nonnegative_extent(extent.height.value), available_height)
+    let x = anchor.point.x.value - if anchor.corner == .TopRight || anchor.corner == .BottomRight { width } else { 0.0 }
+    let y = anchor.point.y.value - if anchor.corner == .BottomLeft || anchor.corner == .BottomRight { height } else { 0.0 }
+    Bounds.new(
+        point(px(std.num.clamp(x, origin.x.value, origin.x.value + (available_width - width))),
+            px(std.num.clamp(y, origin.y.value, origin.y.value + (available_height - height)))),
+        size(px(width), px(height))
+    )
+}
+
+@derive(Copy)
+priv struct DeferredPaint {
+    priv priority: i64
+    priv sequence: u64
+    priv bounds: Bounds<Pixels>
+    priv callback: fn(Bounds<Pixels>, mut Scene) -> ()
+}
+
+pub struct DeferredQueue { priv entries: Vec<DeferredPaint> }
+
+pub fn DeferredQueue.new() -> DeferredQueue { DeferredQueue { entries: [] } }
+
+pub fn DeferredQueue.enqueue(mut queue: DeferredQueue, priority: i64, bounds: Bounds<Pixels>, callback: fn(Bounds<Pixels>, mut Scene) -> ()) {
+    let sequence = queue.entries.len()
+    queue.entries.push(DeferredPaint { priority, sequence, bounds, callback })
+}
+
+pub fn DeferredQueue.flush(mut queue: DeferredQueue, mut scene: Scene) {
+    queue.entries.sort_by { a, b =>
+        if a.priority != b.priority { a.priority.cmp(b.priority) } else { a.sequence.cmp(b.sequence) }
+    }
+    for entry in queue.entries { paint_scene_callback(mut scene, entry.bounds, entry.callback) }
+    queue.entries.clear()
+}
+
+priv enum ExtraPaint {
+    Canvas(fn(Bounds<Pixels>, mut Scene) -> ())
+    Sprite { source_key: str, fit: ObjectFit, tint: Option<Rgba>, monochrome: bool }
+}
+
+priv fn paint_extra(extra: ExtraPaint, bounds: Bounds<Pixels>, text_color: Rgba, opacity: f32, atlas: SpriteAtlas, mut scene: Scene) {
+    match extra {
+        .Canvas(callback) => paint_scene_callback(mut scene, bounds, callback)
+        .Sprite { source_key, fit, tint, monochrome } => {
+            let .Some(asset) = atlas.lookup(source_key) else { return }
+            let fitted = fit.bounds(bounds, asset.intrinsic_size)
+            let order = scene.next_draw_order()
+            let mask = ContentMask { bounds }
+            if monochrome && atlas.native_images.lookup(source_key).is_none() {
+                scene.insert_monochrome_sprite(MonochromeSprite {
+                    order, bounds: fitted, content_mask: .Some(mask), tile: asset.tile, color: tint ?? text_color, opacity
+                })
+            } else {
+                scene.insert_polychrome_sprite(PolychromeSprite {
+                    order, bounds: fitted, content_mask: .Some(mask), tile: asset.tile, tint, opacity
+                })
+            }
+        }
+    }
+}
+
+priv fn request_extra(move style: Style, move paint: ExtraPaint, mut tree: LayoutTree) -> ElementLayout {
+    let layout_id = tree.add_leaf(style.layout.clone())
+    ElementLayout { layout_id, element_id: .None, style, shaped_text: .None, children: [], extra: .Some(move paint) }
+}
+
+priv fn request_sprite(move sprite: SpriteElement, monochrome: bool, mut tree: LayoutTree) -> ElementLayout {
+    let SpriteElement { source_key, fit, tint, style } = move sprite
+    request_extra(move style, .Sprite { source_key, fit, tint, monochrome }, mut tree)
+}
+
+impl IntoElement for Canvas {
+    fn into_element(move item: Self) -> AnyElement { .Canvas(move item) }
+}
+
+impl Styled for Canvas {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.style.refine(move refinement)
+        item
+    }
+}
+
+impl IntoElement for Img {
+    fn into_element(move item: Self) -> AnyElement { .Img(move item) }
+}
+
+impl Styled for Img {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.sprite.style.refine(move refinement)
+        item
+    }
+}
+
+impl IntoElement for Svg {
+    fn into_element(move item: Self) -> AnyElement { .Svg(move item) }
+}
+
+impl Styled for Svg {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.sprite.style.refine(move refinement)
+        item
+    }
+}
+
+impl IntoElement for Anchored {
+    fn into_element(move item: Self) -> AnyElement { .Anchored(move item) }
+}
+
+impl Styled for Anchored {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.container.style.refine(move refinement)
+        item
+    }
+}

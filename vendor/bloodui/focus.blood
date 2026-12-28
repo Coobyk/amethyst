@@ -1,0 +1,126 @@
+namespace bloodui
+
+@derive(Copy, Eq, Hash)
+pub struct FocusId { pub value: u64 }
+
+@derive(Copy, Eq)
+pub struct FocusHandle { pub id: FocusId }
+
+pub struct ActionDispatch {
+    priv action: str
+    priv target: Option<FocusId>
+    priv stopped: bool = false
+}
+
+pub fn ActionDispatch.stop_propagation(mut event: ActionDispatch) { event.stopped = true }
+pub fn ActionDispatch.propagation_stopped(event: ActionDispatch) -> bool { event.stopped }
+pub fn ActionDispatch.action(event: ActionDispatch) -> view str { event.action }
+pub fn ActionDispatch.target(event: ActionDispatch) -> Option<FocusId> { event.target }
+
+priv struct ActionListener {
+    priv name: str
+    priv phase: DispatchPhase
+    priv handler: fn(mut App, mut ActionDispatch, FocusId) -> ()
+}
+
+priv struct FocusNode {
+    priv parent: Option<FocusId>
+    priv context: KeyContext
+    priv listeners: Vec<ActionListener>
+}
+
+pub struct FocusMap {
+    priv nodes: Vec<FocusNode>
+    priv active: Option<FocusId>
+}
+
+pub fn FocusMap.new() -> FocusMap { FocusMap { nodes: [], active: .None } }
+
+pub fn FocusMap.add(mut map: FocusMap, parent: Option<FocusHandle>) -> FocusHandle fails { FocusError } {
+    let parent_id: Option<FocusId> = if parent is .Some(handle) {
+        if !map.contains(handle) { fail .UnknownHandle }
+        .Some(handle.id)
+    } else { .None }
+    let id = FocusId { value: map.nodes.len() }
+    map.nodes.push(FocusNode { parent: parent_id, context: KeyContext.new(), listeners: [] })
+    FocusHandle { id }
+}
+
+@derive(Copy, Eq)
+pub enum FocusError { UnknownHandle }
+
+pub fn FocusMap.contains(map: FocusMap, handle: FocusHandle) -> bool { handle.id.value < map.nodes.len() }
+pub fn FocusMap.focused(map: FocusMap) -> Option<FocusId> { map.active }
+
+pub fn FocusMap.focus(mut map: FocusMap, handle: FocusHandle) -> bool {
+    if !map.contains(handle) { return false }
+    map.active = .Some(handle.id)
+    true
+}
+
+pub fn FocusMap.blur(mut map: FocusMap) { map.active = .None }
+pub fn FocusMap.is_focused(map: FocusMap, handle: FocusHandle) -> bool { map.active == .Some(handle.id) }
+pub fn FocusHandle.is_focused(handle: FocusHandle, map: FocusMap) -> bool { map.is_focused(handle) }
+pub fn FocusHandle.contains_focused(handle: FocusHandle, map: FocusMap) -> bool { map.contains_focused(handle) }
+
+pub fn FocusMap.path(map: FocusMap) -> Vec<FocusId> {
+    let ancestors: Vec<FocusId> = []
+    let current = map.active
+    while current is .Some(id) {
+        ancestors.push(id)
+        current = map.nodes[id.value].parent
+    }
+    let path: Vec<FocusId> = []
+    let i = ancestors.len()
+    while i > 0 {
+        i -= 1
+        path.push(ancestors[i])
+    }
+    path
+}
+
+pub fn FocusMap.contains_focused(map: FocusMap, handle: FocusHandle) -> bool { map.path().contains(handle.id) }
+
+pub fn FocusMap.set_key_context(mut map: FocusMap, handle: FocusHandle, move context: KeyContext) -> bool {
+    if !map.contains(handle) { return false }
+    map.nodes[handle.id.value].context = move context
+    true
+}
+
+pub fn FocusMap.key_contexts(map: FocusMap) -> Vec<KeyContext> {
+    let contexts: Vec<KeyContext> = []
+    for id in map.path() { contexts.push(map.nodes[id.value].context.clone()) }
+    contexts
+}
+
+pub fn FocusMap.on_action(mut map: FocusMap, handle: FocusHandle, move name: str, phase: DispatchPhase, handler: fn(mut App, mut ActionDispatch, FocusId) -> ()) -> bool {
+    if !map.contains(handle) { return false }
+    map.nodes[handle.id.value].listeners.push(ActionListener { name, phase, handler })
+    true
+}
+
+priv fn dispatch_at(map: FocusMap, id: FocusId, phase: DispatchPhase, mut event: ActionDispatch, mut app: App) {
+    for listener in map.nodes[id.value].listeners {
+        if listener.phase == phase && listener.name == event.action {
+            let handler = listener.handler
+            handler(mut app, mut event, id)
+            if event.propagation_stopped() { return }
+        }
+    }
+}
+
+pub fn FocusMap.dispatch_action(map: FocusMap, move name: str, mut app: App) -> ActionDispatch {
+    let event = ActionDispatch { action: name, target: map.active }
+    let path = map.path()
+    for id in path {
+        dispatch_at(map, id, .Capture, mut event, mut app)
+        if event.propagation_stopped() { return event }
+    }
+    let i = path.len()
+    while i > 0 {
+        i -= 1
+        dispatch_at(map, path[i], .Bubble, mut event, mut app)
+        if event.propagation_stopped() { return event }
+    }
+    event
+}

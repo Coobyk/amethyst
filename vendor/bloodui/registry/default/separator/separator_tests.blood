@@ -1,0 +1,14 @@
+namespace bloodui.kit
+
+test "separator renders horizontal and vertical rules" {
+    let theme = Theme.dark()
+    let window = kit_window(200.0, 100.0)?
+
+    let horiz = window.render(Separator.horizontal(theme).id("sep.h"))?
+    assert horiz.hitboxes[0].bounds.size() == bloodui.size(bloodui.px(200.0), bloodui.px(1.0))
+    let .Quad { background, .. } = horiz.commands[0] else { assert false; return }
+    assert background == .Some(theme.border)
+
+    let vert = window.render(Separator.vertical(theme).thickness(2.0).id("sep.v"))?
+    assert vert.hitboxes[0].bounds.size() == bloodui.size(bloodui.px(2.0), bloodui.px(100.0))
+}

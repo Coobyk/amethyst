@@ -1,0 +1,25 @@
+namespace bloodui.kit
+
+test "badge renders pill variants from theme" {
+    let theme = Theme.light()
+    let window = kit_window(240.0, 120.0)?
+
+    let primary = window.render(Badge.new("Beta", theme).id("badge.beta"))?
+    assert primary.hitboxes.len() == 1
+    assert primary.hitboxes[0].bounds.size().height == bloodui.px(22.0)
+    let .Quad { background, radius, .. } = primary.commands[0] else { assert false; return }
+    assert background == .Some(theme.primary)
+    assert radius == bloodui.px(9999.0)
+    let .Text { content, color, .. } = primary.commands[1] else { assert false; return }
+    assert content == "Beta" && color == theme.primary_foreground
+
+    let outline = window.render(Badge.new("Draft", theme).variant(.Outline))?
+    let .Quad { background, border, border_color, .. } = outline.commands[0] else { assert false; return }
+    assert background == .None
+    assert border == bloodui.Edges.all(bloodui.px(1.0))
+    assert border_color == .Some(theme.border)
+
+    let destructive = window.render(Badge.new("Failed", theme).variant(.Destructive))?
+    let .Quad { background, .. } = destructive.commands[0] else { assert false; return }
+    assert background == .Some(theme.destructive)
+}

@@ -1,0 +1,53 @@
+namespace bloodui
+
+@derive(Copy, Eq)
+pub enum AssetError { InvalidImage, InvalidSvg, InvalidBitmap, UploadFailed }
+
+pub struct DecodedBitmap {
+    pub width: u32
+    pub height: u32
+    pub pixels: Vec<u8>
+}
+
+pub fn decode_image_bytes(bytes: [u8]) -> DecodedBitmap fails { AssetError } {
+    let decoded = image.decode(bytes, image.Caps.default()) catch { _ => fail .InvalidImage }
+    let image.Image { w, h, pixels } = move decoded
+    DecodedBitmap { width: w, height: h, pixels }
+}
+
+priv fn check_svg_root(bytes: [u8]) -> () fails { AssetError } {
+    let scanner = xml.Scanner.new()
+    let offset: u64 = 0
+    loop {
+        let step = scanner.next() catch { _ => fail .InvalidSvg }
+        match step {
+            .NeedMore => {
+                if offset == bytes.len() { fail .InvalidSvg }
+                let end = std.num.min(bytes.len(), offset + 4096)
+                scanner.try_push(bytes[offset..end]) catch { _ => fail .InvalidSvg }
+                offset = end
+                if offset == bytes.len() { scanner.finish() }
+            }
+            .Token { token } => match token.kind {
+                .StartTag | .EmptyTag => {
+                    if !token.named(scanner.buffer(), "svg") { fail .InvalidSvg }
+                    return
+                }
+                .Pi | .Comment | .Declaration => {}
+                .Text => for b in token.content(scanner.buffer()) {
+                    if b != 32 && b != 9 && b != 10 && b != 13 { fail .InvalidSvg }
+                }
+                _ => fail .InvalidSvg
+            }
+            .Eof => fail .InvalidSvg
+        }
+    }
+}
+
+pub fn rasterize_svg_bytes(source: str, width: u32, height: u32) -> DecodedBitmap fails { AssetError } {
+    let bytes = std.bytes.of_str(source)
+    check_svg_root(bytes.view_of())?
+    let decoded = svg.render(bytes.view_of(), width.to_u64(), height.to_u64()) catch { _ => fail .InvalidSvg }
+    let svg.Surface { width: w, height: h, pixels } = move decoded
+    DecodedBitmap { width: w.to_u32(), height: h.to_u32(), pixels }
+}

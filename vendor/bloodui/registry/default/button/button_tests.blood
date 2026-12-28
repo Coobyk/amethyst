@@ -1,0 +1,37 @@
+namespace bloodui.kit
+
+priv fn kit_window(w: f32, h: f32) -> bloodui.Window fails { bloodui.WindowError } {
+    let bounds = bloodui.Bounds.new(bloodui.point(bloodui.px(0.0), bloodui.px(0.0)), bloodui.size(bloodui.px(w), bloodui.px(h)))
+    bloodui.Window.new(bloodui.WindowId { value: 1 }, bloodui.WindowOptions { bounds: .Windowed { bounds }, title: "kit" })?
+}
+
+test "button renders variants with theme tokens and sizes" {
+    let theme = Theme.dark()
+    let window = kit_window(320.0, 200.0)?
+
+    let primary = window.render(Button.new("Save", theme).id("btn.save"))?
+    assert primary.hitboxes.len() == 1
+    assert primary.hitboxes[0].element_id == .Some(bloodui.ElementId.new("btn.save"))
+    assert primary.hitboxes[0].cursor == .Pointer
+    assert primary.hitboxes[0].bounds.size().height == bloodui.px(36.0)
+    let .Quad { background, radius, .. } = primary.commands[0] else { assert false; return }
+    assert background == .Some(theme.primary)
+    assert radius == bloodui.px(theme.radius)
+    let .Text { content, color, .. } = primary.commands[1] else { assert false; return }
+    assert content == "Save" && color == theme.primary_foreground
+
+    let outline = window.render(Button.new("Cancel", theme).variant(.Outline).size(.Sm))?
+    let .Quad { background, border, border_color, .. } = outline.commands[0] else { assert false; return }
+    assert background == .Some(theme.background)
+    assert border == bloodui.Edges.all(bloodui.px(1.0))
+    assert border_color == .Some(theme.input)
+
+    let icon = window.render(Button.new("+", theme).variant(.Ghost).size(.Icon).id("btn.icon"))?
+    assert icon.hitboxes[0].bounds.size() == bloodui.size(bloodui.px(36.0), bloodui.px(36.0))
+
+    let disabled = window.render(Button.new("Locked", theme).variant(.Destructive).disabled(true).id("btn.locked"))?
+    assert disabled.hitboxes[0].cursor == .NotAllowed
+    let .Quad { background, opacity, .. } = disabled.commands[0] else { assert false; return }
+    assert background == .Some(theme.destructive)
+    assert opacity == 0.5
+}

@@ -1,0 +1,43 @@
+namespace bloodui.kit
+
+test "dialog hides when closed and centers panel over backdrop when open" {
+    let theme = Theme.dark()
+    let window = kit_window(640.0, 480.0)?
+
+    let closed = window.render(Dialog.new(false, theme).child(dialog_title("Hidden", theme)))?
+    assert closed.commands.is_empty() && closed.hitboxes.is_empty()
+
+    let open = Dialog.new(true, theme)
+        .id("dialog.confirm")
+        .max_width(400.0)
+        .child(dialog_header()
+            .child(dialog_title("Delete project", theme))
+            .child(dialog_description("This action cannot be undone.", theme)))
+        .child(dialog_footer()
+            .child(Button.new("Cancel", theme).variant(.Outline))
+            .child(Button.new("Delete", theme).variant(.Destructive)))
+
+    let frame = window.render(move open)?
+    assert frame.hitboxes.len() == 4
+    assert frame.hitboxes[0].element_id == .Some(bloodui.ElementId.new("dialog.confirm.backdrop"))
+    assert frame.hitboxes[1].element_id == .Some(bloodui.ElementId.new("dialog.confirm"))
+    assert frame.hitboxes[1].bounds.size().width == bloodui.px(400.0)
+    assert frame.hitboxes[1].bounds.origin().x == bloodui.px(120.0)
+    let .Quad { background, .. } = frame.commands[0] else { assert false; return }
+    assert background == .Some(bloodui.rgba(0x00000080))
+    assert frame.commands[1] is .Shadow { .. }
+}
+
+test "dialog backdrop intercepts clicks outside the panel" {
+    let theme = Theme.dark()
+    let cx = bloodui.TestAppContext.new()
+    defer cx.close()
+    let bounds = bloodui.Bounds.new(bloodui.point(bloodui.px(0.0), bloodui.px(0.0)), bloodui.size(bloodui.px(640.0), bloodui.px(480.0)))
+    let win = cx.open_window(bloodui.WindowOptions { bounds: .Windowed { bounds }, title: "dialog" })?
+    let root = bloodui.div().relative().size_full()
+        .child(Button.new("Behind", theme).id("btn.behind"))
+        .child(Dialog.new(true, theme).id("dialog.modal").max_width(300.0).child(dialog_title("Modal", theme)))
+    let _ = cx.render_window(win, move root)?
+    let (down, _) = cx.simulate_click(win, bloodui.point(bloodui.px(10.0), bloodui.px(10.0)))?
+    assert down.element == .Some(bloodui.ElementId.new("dialog.modal.backdrop"))
+}

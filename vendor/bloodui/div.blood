@@ -1,0 +1,219 @@
+namespace bloodui
+
+pub struct Div {
+    priv element_id: Option<ElementId>
+    priv style: Style
+    priv contents: Vec<AnyElement>
+    priv first_child: u32 = LAYOUT_NONE
+    priv last_child: u32 = LAYOUT_NONE
+    priv child_count: u32 = 0
+}
+
+pub fn div() -> Div { Div { element_id: .None, style: Style {}, contents: [] } }
+
+pub fn Div.id(move div: Div, move id: ElementId) -> Div {
+    div.element_id = .Some(move id)
+    div
+}
+
+pub fn Div.id_shared(move div: Div, id: SharedString) -> Div {
+    div.element_id = .Some(ElementId.from_shared(id))
+    div
+}
+
+pub fn Div.child<E: IntoElement>(move div: Div, move child: E) -> Div {
+    div.contents.push(child.into_element())
+    div
+}
+
+pub fn Div.children(move div: Div, move children: Vec<AnyElement>) -> Div {
+    for child in move children { div.contents.push(move child) }
+    div
+}
+
+pub fn Div.push<E: IntoUi>(move div: Div, move child: E, mut ui: Ui) -> Div {
+    let cid = child.into_ui(mut ui).value
+    if cid.to_u64() >= ui.tree.nodes.len() || ui.tree.nodes[cid.to_u64()].parent != LAYOUT_NONE || ui.tree.nodes[cid.to_u64()].next_sibling != LAYOUT_NONE || cid == div.first_child || cid == div.last_child {
+        return div
+    }
+    if div.first_child == LAYOUT_NONE {
+        div.first_child = cid
+    } else {
+        ui.tree.nodes[div.last_child.to_u64()].next_sibling = cid
+    }
+    div.last_child = cid
+    div.child_count += 1
+    div
+}
+
+priv fn div_append_fresh(move div: Div, cid: u32, mut ui: Ui) -> Div {
+    if div.first_child == LAYOUT_NONE {
+        div.first_child = cid
+    } else {
+        ui.tree.nodes[div.last_child.to_u64()].next_sibling = cid
+    }
+    div.last_child = cid
+    div.child_count += 1
+    div
+}
+
+pub fn Div.push_text(move div: Div, content: SharedString, mut ui: Ui) -> Div {
+    let cid = ui.text_shared(content).value
+    div_append_fresh(move div, cid, mut ui)
+}
+
+pub fn Div.push_text_sized(move div: Div, content: SharedString, font_size: Pixels, mut ui: Ui) -> Div {
+    let cid = ui.text_shared_sized(content, font_size).value
+    div_append_fresh(move div, cid, mut ui)
+}
+
+pub fn Div.push_text_colored(move div: Div, content: SharedString, font_size: Pixels, color: Rgba, mut ui: Ui) -> Div {
+    let cid = ui.text_shared_colored(content, font_size, color).value
+    div_append_fresh(move div, cid, mut ui)
+}
+
+pub fn Div.push_str(move div: Div, content: str, mut ui: Ui) -> Div {
+    let cid = ui.text_str(content).value
+    div_append_fresh(move div, cid, mut ui)
+}
+
+pub fn Div.push_styled_text(move div: Div, content: SharedString, font_size: Pixels, default_color: Option<Rgba>, highlights: Vec<TextHighlight>, mut ui: Ui) -> Div {
+    let cid = ui.styled_text_shared(content, font_size, default_color, highlights).value
+    div_append_fresh(move div, cid, mut ui)
+}
+
+pub fn Div.flex(move item: Div) -> Div { item.style.layout.display = .Flex; item }
+pub fn Div.flex_col(move item: Div) -> Div { item.style.layout.flex_direction = .Column; item }
+pub fn Div.flex_row(move item: Div) -> Div { item.style.layout.flex_direction = .Row; item }
+pub fn Div.flex_1(move item: Div) -> Div {
+    item.style.layout.flex_grow = 1.0
+    item.style.layout.flex_shrink = 1.0
+    item.style.layout.flex_basis = .Px(0.0)
+    item
+}
+pub fn Div.flex_grow(move item: Div) -> Div { item.style.layout.flex_grow = 1.0; item }
+pub fn Div.flex_shrink_0(move item: Div) -> Div { item.style.layout.flex_shrink = 0.0; item }
+pub fn Div.items_center(move item: Div) -> Div { item.style.layout.align_items = .Center; item }
+pub fn Div.items_start(move item: Div) -> Div { item.style.layout.align_items = .FlexStart; item }
+pub fn Div.items_end(move item: Div) -> Div { item.style.layout.align_items = .FlexEnd; item }
+pub fn Div.justify_center(move item: Div) -> Div { item.style.layout.justify_content = .Center; item }
+pub fn Div.justify_between(move item: Div) -> Div { item.style.layout.justify_content = .SpaceBetween; item }
+pub fn Div.justify_start(move item: Div) -> Div { item.style.layout.justify_content = .FlexStart; item }
+pub fn Div.justify_end(move item: Div) -> Div { item.style.layout.justify_content = .FlexEnd; item }
+pub fn Div.gap(move item: Div, n: f32) -> Div { item.style.layout.gap = bloodui.size<Length>(.Px(n), .Px(n)); item }
+pub fn Div.p(move item: Div, n: f32) -> Div { item.style.layout.padding = Edges.all<Length>(.Px(n)); item }
+pub fn Div.px(move item: Div, n: f32) -> Div { item.style.layout.padding.left = .Px(n); item.style.layout.padding.right = .Px(n); item }
+pub fn Div.py(move item: Div, n: f32) -> Div { item.style.layout.padding.top = .Px(n); item.style.layout.padding.bottom = .Px(n); item }
+pub fn Div.pt(move item: Div, n: f32) -> Div { item.style.layout.padding.top = .Px(n); item }
+pub fn Div.pr(move item: Div, n: f32) -> Div { item.style.layout.padding.right = .Px(n); item }
+pub fn Div.pb(move item: Div, n: f32) -> Div { item.style.layout.padding.bottom = .Px(n); item }
+pub fn Div.pl(move item: Div, n: f32) -> Div { item.style.layout.padding.left = .Px(n); item }
+pub fn Div.m(move item: Div, n: f32) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout { margin: Edges.all<Length>(.Px(n)) }) }
+    else { item.style.layout.rare[0].margin = Edges.all<Length>(.Px(n)) }
+    item
+}
+pub fn Div.mx(move item: Div, n: f32) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].margin.left = .Px(n)
+    item.style.layout.rare[0].margin.right = .Px(n)
+    item
+}
+pub fn Div.my(move item: Div, n: f32) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].margin.top = .Px(n)
+    item.style.layout.rare[0].margin.bottom = .Px(n)
+    item
+}
+pub fn Div.w(move item: Div, len: Length) -> Div { item.style.layout.box_size.width = len; item }
+pub fn Div.h(move item: Div, len: Length) -> Div { item.style.layout.box_size.height = len; item }
+pub fn Div.size(move item: Div, w: Length, h: Length) -> Div { item.style.layout.box_size = bloodui.size(w, h); item }
+pub fn Div.w_full(move item: Div) -> Div { item.style.layout.box_size.width = .Percent(1.0); item }
+pub fn Div.h_full(move item: Div) -> Div { item.style.layout.box_size.height = .Percent(1.0); item }
+pub fn Div.size_full(move item: Div) -> Div { item.style.layout.box_size = bloodui.size<Length>(.Percent(1.0), .Percent(1.0)); item }
+pub fn Div.min_w(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].min_size.width = len
+    item
+}
+pub fn Div.min_h(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].min_size.height = len
+    item
+}
+pub fn Div.max_w(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].max_size.width = len
+    item
+}
+pub fn Div.max_h(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].max_size.height = len
+    item
+}
+pub fn Div.bg(move item: Div, color: Rgba) -> Div { item.style.background = .Some(color); item }
+pub fn Div.text_color(move item: Div, color: Rgba) -> Div { item.style.text_color = .Some(color); item }
+pub fn Div.border_color(move item: Div, color: Rgba) -> Div { item.style.border_color = .Some(color); item }
+pub fn Div.border(move item: Div, n: f32) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout { border: Edges.all<Length>(.Px(n)) }) }
+    else { item.style.layout.rare[0].border = Edges.all<Length>(.Px(n)) }
+    item
+}
+pub fn Div.border_1(move item: Div) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout { border: Edges.all<Length>(.Px(1.0)) }) }
+    else { item.style.layout.rare[0].border = Edges.all<Length>(.Px(1.0)) }
+    item
+}
+pub fn Div.rounded(move item: Div, n: f32) -> Div { item.style.corner_radius = bloodui.px(n); item }
+pub fn Div.rounded_full(move item: Div) -> Div { item.style.corner_radius = bloodui.px(9999.0); item }
+pub fn Div.opacity(move item: Div, value: f32) -> Div { item.style.opacity = std.num.clamp(value, 0.0, 1.0); item }
+pub fn Div.overflow_hidden(move item: Div) -> Div { item.style.layout.overflow = .Hidden; item }
+pub fn Div.overflow_scroll(move item: Div) -> Div { item.style.layout.overflow = .Scroll; item }
+pub fn Div.relative(move item: Div) -> Div { item.style.layout.position = .Relative; item }
+pub fn Div.absolute(move item: Div) -> Div { item.style.layout.position = .Absolute; item }
+pub fn Div.top(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].inset.top = len
+    item
+}
+pub fn Div.left(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].inset.left = len
+    item
+}
+pub fn Div.right(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].inset.right = len
+    item
+}
+pub fn Div.bottom(move item: Div, len: Length) -> Div {
+    if item.style.layout.rare.is_empty() { item.style.layout.rare.push(RareLayout {}) }
+    item.style.layout.rare[0].inset.bottom = len
+    item
+}
+pub fn Div.cursor_pointer(move item: Div) -> Div { item.style.cursor = .Pointer; item }
+pub fn Div.cursor_text(move item: Div) -> Div { item.style.cursor = .Text; item }
+
+priv fn request_div(move div: Div, mut tree: LayoutTree, mut system: TextSystem, cache: ViewCache) -> ElementLayout fails { LayoutError } {
+    let Div { element_id, style, contents, .. } = move div
+    let children: Vec<ElementLayout> = []
+    let ids: Vec<LayoutId> = []
+    for child in move contents {
+        let requested = request_element(move child, mut tree, mut system, cache)?
+        ids.push(requested.layout_id)
+        children.push(move requested)
+    }
+    let layout_id = tree.add_node(style.layout.clone(), move ids)?
+    ElementLayout { layout_id, element_id, style, shaped_text: .None, children }
+}
+
+impl IntoElement for Div {
+    fn into_element(move item: Self) -> AnyElement { .Div(move item) }
+}
+
+impl Styled for Div {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.style.refine(move refinement)
+        item
+    }
+}

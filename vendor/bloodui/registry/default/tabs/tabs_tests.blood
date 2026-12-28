@@ -1,0 +1,31 @@
+namespace bloodui.kit
+
+test "tabs highlights active trigger and hides inactive content" {
+    let theme = Theme.dark()
+    let window = kit_window(360.0, 180.0)?
+    let active = "account"
+
+    let view = tabs()
+        .child(tabs_list(theme)
+            .child(TabsTrigger.new("account", "Account", active == "account", theme))
+            .child(TabsTrigger.new("password", "Password", active == "password", theme)))
+        .child(tabs_content("account", active)
+            .child(bloodui.text("Account panel")))
+        .child(tabs_content("password", active)
+            .child(bloodui.text("Password panel")))
+
+    let frame = window.render(move view)?
+    assert frame.hitboxes.len() == 2
+    assert frame.hitboxes[0].element_id == .Some(bloodui.ElementId.new("tabs.trigger.account"))
+    assert frame.hitboxes[1].element_id == .Some(bloodui.ElementId.new("tabs.trigger.password"))
+
+    let saw_account = false
+    let saw_password = false
+    for cmd in frame.commands {
+        if cmd is .Text { content, .. } {
+            if content == "Account panel" { saw_account = true }
+            if content == "Password panel" { saw_password = true }
+        }
+    }
+    assert saw_account && !saw_password
+}

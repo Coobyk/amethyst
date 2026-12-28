@@ -1,0 +1,135 @@
+namespace bloodui
+
+@derive(Copy, Eq)
+pub struct Modifiers {
+    pub control: bool = false
+    pub alt: bool = false
+    pub shift: bool = false
+    pub platform: bool = false
+    pub function: bool = false
+}
+
+@derive(Eq)
+pub struct Keystroke {
+    pub key: str
+    pub modifiers: Modifiers = Modifiers {}
+    pub key_char: Option<str> = .None
+}
+
+@derive(Copy, Eq)
+pub enum KeystrokeError { MissingKey, UnknownModifier, DuplicateModifier, InvalidKey }
+
+pub fn Keystroke.parse(spec: str) -> Keystroke fails { KeystrokeError } {
+    let parts = spec.trim().split("-")
+    let last = parts.len() - 1
+    let modifiers = Modifiers {}
+    for i in 0..last {
+        match parts[i] {
+            "ctrl" | "control" => {
+                if modifiers.control { fail .DuplicateModifier }
+                modifiers.control = true
+            }
+            "alt" | "option" => {
+                if modifiers.alt { fail .DuplicateModifier }
+                modifiers.alt = true
+            }
+            "shift" => {
+                if modifiers.shift { fail .DuplicateModifier }
+                modifiers.shift = true
+            }
+            "cmd" | "command" | "meta" | "super" | "platform" => {
+                if modifiers.platform { fail .DuplicateModifier }
+                modifiers.platform = true
+            }
+            "fn" | "function" => {
+                if modifiers.function { fail .DuplicateModifier }
+                modifiers.function = true
+            }
+            _ => { fail .UnknownModifier }
+        }
+    }
+    let key = parts[last].clone()
+    if key.is_empty() { fail .MissingKey }
+    let chars: u64 = 0
+    for c in key.chars() {
+        if c <= 32 || c == 127 { fail .InvalidKey }
+        chars += 1
+    }
+    let key_char: Option<str> = if chars == 1 && !modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.function {
+        .Some(key.clone())
+    } else { .None }
+    Keystroke { key, modifiers, key_char }
+}
+
+pub fn Keystroke.matches(binding: Keystroke, event: Keystroke) -> bool {
+    binding.key == event.key && binding.modifiers == event.modifiers
+}
+
+@derive(Copy, Eq)
+pub enum MouseButton { Left, Right, Middle }
+
+@derive(Copy)
+pub struct MouseDownEvent {
+    pub position: Point<Pixels>
+    pub button: MouseButton
+    pub modifiers: Modifiers = Modifiers {}
+    pub click_count: u64 = 1
+}
+
+@derive(Copy)
+pub struct MouseUpEvent {
+    pub position: Point<Pixels>
+    pub button: MouseButton
+    pub modifiers: Modifiers = Modifiers {}
+    pub click_count: u64 = 1
+}
+
+@derive(Copy)
+pub struct MouseMoveEvent {
+    pub position: Point<Pixels>
+    pub pressed_button: Option<MouseButton> = .None
+    pub modifiers: Modifiers = Modifiers {}
+}
+
+@derive(Copy)
+pub struct ScrollWheelEvent {
+    pub position: Point<Pixels>
+    pub delta: Point<Pixels>
+    pub modifiers: Modifiers = Modifiers {}
+}
+
+pub struct KeyDownEvent {
+    pub keystroke: Keystroke
+    pub is_held: bool = false
+}
+
+pub struct KeyUpEvent { pub keystroke: Keystroke }
+
+@derive(Copy, Eq)
+pub enum DispatchPhase { Capture, Bubble }
+
+@derive(Copy)
+pub enum MouseEvent {
+    Down(MouseDownEvent)
+    Up(MouseUpEvent)
+    Move(MouseMoveEvent)
+    Scroll(ScrollWheelEvent)
+}
+
+pub struct MouseDispatch {
+    pub event: MouseEvent
+    pub target: Option<HitboxId>
+    pub element: Option<ElementId> = .None
+    pub handled: bool = false
+}
+
+pub enum KeyDispatch { Unmatched, Pending, Consumed, Action(ActionDispatch) }
+
+pub fn MouseEvent.position(event: MouseEvent) -> Point<Pixels> {
+    match event {
+        .Down(down) => down.position
+        .Up(up) => up.position
+        .Move(movement) => movement.position
+        .Scroll(scroll) => scroll.position
+    }
+}

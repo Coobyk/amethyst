@@ -1,0 +1,114 @@
+namespace bloodui.kit
+
+@derive(Copy, Eq)
+pub enum ButtonVariant { Default, Destructive, Outline, Secondary, Ghost, Link }
+
+@derive(Copy, Eq)
+pub enum ButtonSize { Default, Sm, Lg, Icon }
+
+pub struct Button {
+    priv label: str
+    priv theme: Theme
+    priv variant: ButtonVariant = .Default
+    priv size: ButtonSize = .Default
+    priv disabled: bool = false
+    priv full_width: bool = false
+    priv element_id: Option<str> = .None
+}
+
+pub fn Button.new(move label: str, theme: Theme) -> Button {
+    Button { label, theme: theme.clone() }
+}
+
+pub fn Button.variant(move button: Button, variant: ButtonVariant) -> Button {
+    button.variant = variant
+    button
+}
+
+pub fn Button.size(move button: Button, size: ButtonSize) -> Button {
+    button.size = size
+    button
+}
+
+pub fn Button.disabled(move button: Button, disabled: bool) -> Button {
+    button.disabled = disabled
+    button
+}
+
+pub fn Button.full_width(move button: Button, full_width: bool) -> Button {
+    button.full_width = full_width
+    button
+}
+
+pub fn Button.id(move button: Button, move id: str) -> Button {
+    button.element_id = .Some(move id)
+    button
+}
+
+pub fn Button.into_div(move button: Button) -> bloodui.Div {
+    let Button { label, theme, variant, size, disabled, full_width, element_id } = move button
+    let (height, pad_x, font_px, radius): (f32, f32, f32, f32) = match size {
+        .Default => (36.0, 16.0, 14.0, theme.radius)
+        .Sm => (32.0, 12.0, 13.0, std.num.max(theme.radius - 2.0, 0.0))
+        .Lg => (40.0, 24.0, 15.0, theme.radius)
+        .Icon => (36.0, 0.0, 14.0, theme.radius)
+    }
+
+    let root = bloodui.div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .h(.Px(height))
+        .px(pad_x)
+        .rounded(radius)
+
+    if size == .Icon {
+        root = root.w(.Px(height))
+    } else if full_width {
+        root = root.w_full()
+    }
+
+    if element_id is .Some(id) {
+        root = root.id(bloodui.ElementId.new(move id))
+    }
+
+    let fg = match variant {
+        .Default => {
+            root = root.bg(theme.primary)
+            theme.primary_foreground
+        }
+        .Destructive => {
+            root = root.bg(theme.destructive)
+            theme.destructive_foreground
+        }
+        .Outline => {
+            root = root.bg(theme.background).border_1().border_color(theme.input)
+            theme.foreground
+        }
+        .Secondary => {
+            root = root.bg(theme.secondary)
+            theme.secondary_foreground
+        }
+        .Ghost => theme.foreground
+        .Link => theme.primary
+    }
+
+    root = root.text_color(fg)
+    root = if disabled {
+        bloodui.Styled.cursor(move root, .NotAllowed).opacity(0.5)
+    } else {
+        root.cursor_pointer()
+    }
+
+    let content = bloodui.text(move label).font_size(bloodui.px(font_px)).text_color(fg)
+    if variant == .Link {
+        content = content.underline()
+    }
+    root.child(move content)
+}
+
+impl bloodui.IntoElement for Button {
+    fn into_element(move item: Self) -> bloodui.AnyElement { item.into_div().into_element() }
+}

@@ -1,0 +1,1615 @@
+namespace bloodui
+
+@derive(Eq, Hash)
+pub struct ElementId { pub value: str }
+
+pub fn ElementId.new(move value: str) -> ElementId { ElementId { value } }
+pub fn ElementId.from_shared(value: SharedString) -> ElementId { ElementId { value: value.to_owned_str() } }
+
+@derive(Copy, Eq, Hash)
+pub struct HitboxId { pub value: u64 }
+
+pub struct Hitbox {
+    pub id: HitboxId
+    pub element_id: Option<ElementId>
+    pub bounds: Bounds<Pixels>
+    pub cursor: CursorStyle
+}
+
+pub enum PaintCommand {
+    Quad {
+        bounds: Bounds<Pixels>
+        background: Option<Rgba>
+        border_color: Option<Rgba>
+        border: Edges<Pixels>
+        radius: Pixels
+        opacity: f32
+    }
+    Text { bounds: Bounds<Pixels>, content: str, color: Rgba, opacity: f32 }
+    Shadow { bounds: Bounds<Pixels>, shadow: BoxShadow, radius: Pixels, opacity: f32 }
+    PushClip { bounds: Bounds<Pixels>, radius: Pixels }
+    PopClip
+}
+
+pub enum AnyElement { Div(Div), Text(TextElement), StyledText(StyledTextElement), Canvas(Canvas), Img(Img), Svg(Svg), Anchored(Anchored), Cached(CachedElement) }
+
+pub trait IntoElement {
+    fn into_element(move item: Self) -> AnyElement
+
+    fn request_layout(move item: Self, mut tree: LayoutTree) -> ElementLayout fails { LayoutError } {
+        let system = TextSystem.new()
+        let cache = ViewCache.new()
+        request_element(IntoElement.into_element(move item), mut tree, mut system, cache)?
+    }
+
+    fn request_layout_with_text_system(move item: Self, mut tree: LayoutTree, mut system: TextSystem) -> ElementLayout fails { LayoutError } {
+        let cache = ViewCache.new()
+        request_element(IntoElement.into_element(move item), mut tree, mut system, cache)?
+    }
+
+    fn request_layout_with_cache(move item: Self, mut tree: LayoutTree, mut system: TextSystem, cache: ViewCache) -> ElementLayout fails { LayoutError } {
+        request_element(IntoElement.into_element(move item), mut tree, mut system, cache)?
+    }
+}
+
+impl IntoElement for AnyElement {
+    fn into_element(move item: Self) -> AnyElement { item }
+}
+
+impl Styled for AnyElement {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        match move item {
+            .Div(div) => .Div(div.refine(move refinement))
+            .Text(text) => .Text(text.refine(move refinement))
+            .StyledText(st) => .StyledText(st.refine(move refinement))
+            .Canvas(canvas) => .Canvas(canvas.refine(move refinement))
+            .Img(image) => .Img(image.refine(move refinement))
+            .Svg(svg) => .Svg(svg.refine(move refinement))
+            .Anchored(anchored) => .Anchored(anchored.refine(move refinement))
+            .Cached(cached_el) => .Cached(cached_el.refine(move refinement))
+        }
+    }
+}
+
+pub struct TextElement {
+    priv content: str
+    priv element_id: Option<ElementId>
+    priv style: Style
+    priv font: Font = Font {}
+    priv font_size: Pixels = Pixels { value: 16.0 }
+    priv underline: bool = false
+}
+
+pub fn text(move content: str) -> TextElement { TextElement { content, element_id: .None, style: Style {} } }
+pub fn text_shared(content: SharedString) -> TextElement { TextElement { content: content.to_owned_str(), element_id: .None, style: Style {} } }
+
+pub fn TextElement.id(move text: TextElement, move id: ElementId) -> TextElement {
+    text.element_id = .Some(move id)
+    text
+}
+
+pub fn TextElement.font(move text: TextElement, move font: Font) -> TextElement {
+    text.font = move font
+    text
+}
+
+pub fn TextElement.font_size(move text: TextElement, size: Pixels) -> TextElement {
+    text.font_size = size
+    text
+}
+
+pub fn TextElement.underline(move text: TextElement) -> TextElement {
+    text.underline = true
+    text
+}
+
+pub fn TextElement.text_color(move item: TextElement, color: Rgba) -> TextElement { item.style.text_color = .Some(color); item }
+pub fn TextElement.bg(move item: TextElement, color: Rgba) -> TextElement { item.style.background = .Some(color); item }
+pub fn TextElement.flex_1(move item: TextElement) -> TextElement {
+    item.style.layout.flex_grow = 1.0
+    item.style.layout.flex_shrink = 1.0
+    item.style.layout.flex_basis = .Px(0.0)
+    item
+}
+pub fn TextElement.flex_shrink_0(move item: TextElement) -> TextElement { item.style.layout.flex_shrink = 0.0; item }
+pub fn TextElement.w(move item: TextElement, len: Length) -> TextElement { item.style.layout.box_size.width = len; item }
+pub fn TextElement.h(move item: TextElement, len: Length) -> TextElement { item.style.layout.box_size.height = len; item }
+pub fn TextElement.px(move item: TextElement, n: f32) -> TextElement { item.style.layout.padding.left = .Px(n); item.style.layout.padding.right = .Px(n); item }
+pub fn TextElement.py(move item: TextElement, n: f32) -> TextElement { item.style.layout.padding.top = .Px(n); item.style.layout.padding.bottom = .Px(n); item }
+pub fn TextElement.opacity(move item: TextElement, value: f32) -> TextElement { item.style.opacity = std.num.clamp(value, 0.0, 1.0); item }
+
+impl IntoElement for TextElement {
+    fn into_element(move item: Self) -> AnyElement { .Text(move item) }
+}
+
+impl Styled for TextElement {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.style.refine(move refinement)
+        item
+    }
+}
+
+pub struct StyledTextElement {
+    priv content: str
+    priv highlights: Vec<TextHighlight> = []
+    priv element_id: Option<ElementId> = .None
+    priv style: Style = Style {}
+    priv font: Font = Font {}
+    priv font_size: Pixels = Pixels { value: 16.0 }
+    priv underline: bool = false
+}
+
+pub fn styled_text(move content: str) -> StyledTextElement { StyledTextElement { content } }
+pub fn styled_text_shared(content: SharedString) -> StyledTextElement { StyledTextElement { content: content.to_owned_str() } }
+
+pub fn StyledTextElement.with_highlights(move item: StyledTextElement, move highlights: Vec<TextHighlight>) -> StyledTextElement {
+    item.highlights = move highlights
+    item
+}
+
+pub fn StyledTextElement.id(move item: StyledTextElement, move id: ElementId) -> StyledTextElement {
+    item.element_id = .Some(move id)
+    item
+}
+
+pub fn StyledTextElement.font(move item: StyledTextElement, move font: Font) -> StyledTextElement {
+    item.font = move font
+    item
+}
+
+pub fn StyledTextElement.font_size(move item: StyledTextElement, size: Pixels) -> StyledTextElement {
+    item.font_size = size
+    item
+}
+
+pub fn StyledTextElement.underline(move item: StyledTextElement) -> StyledTextElement {
+    item.underline = true
+    item
+}
+
+pub fn StyledTextElement.text_color(move item: StyledTextElement, color: Rgba) -> StyledTextElement {
+    item.style.text_color = .Some(color)
+    item
+}
+
+impl IntoElement for StyledTextElement {
+    fn into_element(move item: Self) -> AnyElement { .StyledText(move item) }
+}
+
+impl Styled for StyledTextElement {
+    fn refine(move item: Self, move refinement: StyleRefinement) -> Self {
+        item.style.refine(move refinement)
+        item
+    }
+}
+
+priv enum ElementText {
+    Cached { line_id: u32 }
+    Inline { content: str, lines: Vec<ShapedLine> }
+    Highlighted { content: str, lines: Vec<ShapedLine>, highlights: Vec<TextHighlight> }
+}
+
+priv fn shape_element_text(move content: str, font: Font, font_size: Pixels, underline: bool, mut system: TextSystem) -> (ElementText, Size<f32>, Size<f32>) {
+    if content.is_empty() {
+        return (.Inline { content, lines: [] }, size(0.0, 0.0), size(0.0, 0.0))
+    }
+    if !content.contains("\n") {
+        let runs: Vec<FontRun> = [FontRun { len: content.len(), font: font.clone(), underline }]
+        let lines: Vec<ShapedLine> = [system.shape_line(content, font_size, runs)]
+        let (min, max) = lines_intrinsic(lines)
+        return (.Inline { content, lines }, min, max)
+    }
+    let lines: Vec<ShapedLine> = []
+    for line in content.split("\n") {
+        let runs: Vec<FontRun> = [FontRun { len: line.len(), font: font.clone(), underline }]
+        lines.push(system.shape_line(line, font_size, runs))
+    }
+    let (min, max) = lines_intrinsic(lines)
+    (.Inline { content, lines }, min, max)
+}
+
+priv fn lines_intrinsic(lines: Vec<ShapedLine>) -> (Size<f32>, Size<f32>) {
+    let widest: f32 = 0.0
+    let longest_word: f32 = 0.0
+    let height: f32 = 0.0
+    for line in lines {
+        widest = std.num.max(widest, line.width.value)
+        height += line.ascent.value + line.descent.value
+        let word_start: f32 = 0.0
+        for run in line.runs {
+            for glyph in run.glyphs {
+                if glyph.index < line.text.len() && text_break(line.text.byte(glyph.index)) {
+                    longest_word = std.num.max(longest_word, glyph.position.x.value - word_start)
+                    word_start = glyph.position.x.value + glyph.advance.value
+                }
+            }
+        }
+        longest_word = std.num.max(longest_word, line.width.value - word_start)
+    }
+    (size(longest_word, height), size(widest, height))
+}
+
+pub struct ElementLayout {
+    pub layout_id: LayoutId
+    priv element_id: Option<ElementId>
+    priv style: Style
+    priv shaped_text: Option<ElementText>
+    priv children: Vec<ElementLayout>
+    priv extra: Option<ExtraPaint> = .None
+    priv anchor: Option<AnchorPlacement> = .None
+    priv cache_info: Vec<CacheLayoutInfo> = []
+}
+
+priv fn request_element(move element: AnyElement, mut tree: LayoutTree, mut system: TextSystem, cache: ViewCache) -> ElementLayout fails { LayoutError } {
+    match move element {
+        .Div(div) => request_div(move div, mut tree, mut system, cache)?
+        .Text(text) => {
+            let TextElement { content, element_id, style, font, font_size, underline } = move text
+            let (shaped, min, max) = shape_element_text(move content, font, font_size, underline, mut system)
+            let layout_id = tree.add_measured_leaf(style.layout.clone(), min, max)
+            ElementLayout { layout_id, element_id, style, shaped_text: .Some(move shaped), children: [] }
+        }
+        .StyledText(st) => {
+            let StyledTextElement { content, highlights, element_id, style, font, font_size, underline } = move st
+            let (shaped, min, max) = shape_element_text(move content, font, font_size, underline, mut system)
+            let out_shaped = if move shaped is .Inline { content: c, lines } {
+                ElementText.Highlighted { content: c, lines, highlights }
+            } else { ElementText.Inline { content: "", lines: [] } }
+            let layout_id = tree.add_measured_leaf(style.layout.clone(), min, max)
+            ElementLayout { layout_id, element_id, style, shaped_text: .Some(move out_shaped), children: [] }
+        }
+        .Canvas(canvas) => {
+            let Canvas { style, callback, .. } = move canvas
+            request_extra(move style, .Canvas(callback), mut tree)
+        }
+        .Img(image) => request_sprite(move image.sprite, false, mut tree)
+        .Svg(svg) => request_sprite(move svg.sprite, true, mut tree)
+        .Anchored(anchored) => {
+            let Anchored { placement, container } = move anchored
+            let requested = request_div(move container, mut tree, mut system, cache)?
+            requested.anchor = .Some(placement)
+            requested
+        }
+        .Cached(cached_el) => {
+            let CachedElement { key, version, style, has_outer_style, child } = move cached_el
+            if view_cache_lookup_prev(cache, key, version) is .Some(entry) {
+                let leaf_layout = if has_outer_style { style.layout.clone() } else { entry.layout_style.clone() }
+                let zero_edges = Edges { top: Length.Px(0.0), right: Length.Px(0.0), bottom: Length.Px(0.0), left: Length.Px(0.0) }
+                leaf_layout.padding = zero_edges
+                if !leaf_layout.rare.is_empty() { leaf_layout.rare[0].border = zero_edges }
+                let es = entry.bounds.size()
+                let intrinsic = size(es.width.value, es.height.value)
+                let layout_id = tree.add_measured_leaf(leaf_layout, intrinsic, intrinsic)
+                return ElementLayout {
+                    layout_id,
+                    element_id: .None,
+                    style,
+                    shaped_text: .None,
+                    children: [],
+                    cache_info: [.Hit { key, version, entry, fallback: move child }]
+                }
+            }
+            if !child.is_empty() {
+                let inner = child.pop() ?? .Div(div())
+                let requested = request_element(move inner, mut tree, mut system, cache)?
+                let recorded_layout = if has_outer_style { style.layout.clone() } else { requested.style.layout.clone() }
+                requested.cache_info = [.Miss { key, version, layout_style: recorded_layout }]
+                return requested
+            }
+            let layout_id = tree.add_leaf(style.layout.clone())
+            ElementLayout { layout_id, element_id: .None, style, shaped_text: .None, children: [] }
+        }
+    }
+}
+
+@derive(Copy, Eq)
+pub enum ElementError { NotLaidOut }
+
+priv struct PaintNode {
+    priv bounds: Bounds<Pixels>
+    priv border: Edges<Pixels>
+    priv clip: Option<Bounds<Pixels>>
+    priv style: Style
+    priv shaped_text: Option<ElementText>
+    priv text_color: Rgba
+    priv opacity: f32
+    priv children: Vec<PaintNode>
+    priv extra: Option<ExtraPaint>
+    priv cache_paint: Vec<CachePaintAction> = []
+}
+
+@derive(Copy)
+priv struct PaintPlacement {
+    priv clip: Bounds<Pixels>
+    priv viewport: Bounds<Pixels>
+    priv translation: Point<Pixels>
+}
+
+pub struct Prepaint {
+    pub window_id: WindowId
+    pub viewport: Bounds<Pixels>
+    pub hitboxes: Vec<Hitbox>
+    priv root: Option<PaintNode>
+    priv atlas: SpriteAtlas
+}
+
+pub struct PaintFrame {
+    pub window_id: WindowId
+    pub viewport: Bounds<Pixels>
+    pub hitboxes: Vec<Hitbox>
+    pub commands: Vec<PaintCommand>
+    pub batches: Vec<PrimitiveBatch>
+}
+
+priv fn intersect_bounds(a: Bounds<Pixels>, b: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+    if !a.intersects(b) { return .None }
+    let pa = a.origin()
+    let pb = b.origin()
+    let ea = a.bottom_right()
+    let eb = b.bottom_right()
+    .Some(Bounds.from_corners(
+        point(px(std.num.max(pa.x.value, pb.x.value)), px(std.num.max(pa.y.value, pb.y.value))),
+        point(px(std.num.min(ea.x.value, eb.x.value)), px(std.num.min(ea.y.value, eb.y.value)))
+    ))
+}
+
+priv fn pixel_edges(edges: Edges<f32>) -> Edges<Pixels> {
+    Edges { top: px(edges.top), right: px(edges.right), bottom: px(edges.bottom), left: px(edges.left) }
+}
+
+priv fn materialize_text(move shaped: Option<ElementText>, system: TextSystem) -> Option<ElementText> {
+    if move shaped is .Some(item) {
+        match move item {
+            .Cached { line_id } => {
+                let line = system.line_store[line_id.to_u64()].line.clone()
+                let content = line.text.clone()
+                .Some(.Inline { content, lines: [line] })
+            }
+            .Inline { content, lines } => .Some(.Inline { content, lines })
+            .Highlighted { content, lines, highlights } => .Some(.Highlighted { content, lines, highlights })
+        }
+    } else { .None }
+}
+
+priv fn prepare_node(
+    move element: ElementLayout, tree: LayoutTree, placement: PaintPlacement, inherited_color: Rgba,
+    inherited_opacity: f32, mut hitboxes: Vec<Hitbox>, mut system: TextSystem, materialize: bool
+) -> Option<PaintNode> fails { ElementError, LayoutError } {
+    if element.style.layout.display == .None { return .None }
+    let .Some(layout_bounds) = tree.bounds(element.layout_id) else { fail .NotLaidOut }
+    let ElementLayout { layout_id, element_id, style, shaped_text, children, extra, anchor, cache_info } = move element
+    let origin = layout_bounds.origin()
+    let extent = layout_bounds.size()
+    let translation = placement.translation
+    let bounds = Bounds.new(point(px(origin.x.value + translation.x.value), px(origin.y.value + translation.y.value)), extent)
+    if anchor is .Some(anchor_at) {
+        bounds = anchor_bounds(anchor_at, extent, placement.viewport)
+        let anchored_origin = bounds.origin()
+        translation = point(px(anchored_origin.x.value - origin.x.value), px(anchored_origin.y.value - origin.y.value))
+    }
+    let clip = placement.clip
+    if !cache_info.is_empty() {
+        let maybe_info: Option<CacheLayoutInfo> = try { cache_info.pop()? }
+        let .Some(info) = move maybe_info else { return .None }
+        match move info {
+            .Hit { key, version, entry, fallback } => {
+                if can_reuse_cached(entry, bounds, clip) {
+                    let culled = !bounds.intersects(clip)
+                    let dx = bounds.origin().x.value - entry.bounds.origin().x.value
+                    let dy = bounds.origin().y.value - entry.bounds.origin().y.value
+                    if !culled { replay_hitboxes(entry.hitboxes, dx, dy, clip, clip == entry.clip, mut hitboxes) }
+                    return .Some(PaintNode {
+                        bounds,
+                        border: Edges { top: px(0.0), right: px(0.0), bottom: px(0.0), left: px(0.0) },
+                        clip: .None,
+                        style,
+                        shaped_text: .None,
+                        text_color: inherited_color,
+                        opacity: inherited_opacity,
+                        children: [],
+                        extra: .None,
+                        cache_paint: [.Replay(CachePaintReplay { key, entry, dx, dy, culled })]
+                    })
+                }
+                if !fallback.is_empty() {
+                    let inner = fallback.pop() ?? .Div(div())
+                    let sub_tree = LayoutTree.new()
+                    let empty_cache = ViewCache.new()
+                    let sub_req = request_element(move inner, mut sub_tree, mut system, empty_cache)?
+                    let recorded_layout = sub_req.style.layout.clone()
+                    let _ = sub_tree.compute_layout(sub_req.layout_id, size<AvailableSpace>(.Definite(extent.width.value), .Definite(extent.height.value)))?
+                    sub_req.cache_info = [.Miss { key, version, layout_style: recorded_layout }]
+                    let sub_placement = PaintPlacement { clip, viewport: placement.viewport, translation: bounds.origin() }
+                    return prepare_node(move sub_req, sub_tree, sub_placement, inherited_color, inherited_opacity, mut hitboxes, mut system, materialize)?
+                }
+                return .None
+            }
+            .Miss { key, version, layout_style } => {
+                let start_hb = hitboxes.len()
+                let rebuilt = ElementLayout { layout_id, element_id, style, shaped_text, children, extra, anchor }
+                let maybe_node = prepare_node(move rebuilt, tree, placement, inherited_color, inherited_opacity, mut hitboxes, mut system, materialize)?
+                if move maybe_node is .Some(node) {
+                    let captured_hb = slice_hitboxes(hitboxes, start_hb)
+                    let culled = !bounds.intersects(clip)
+                    let fully_unclipped = !culled && bounds_inside(bounds, clip)
+                    node.cache_paint = [.Record(CachePaintRecord {
+                        key, version, layout_style, bounds, clip,
+                        was_fully_unclipped: fully_unclipped,
+                        was_culled: culled,
+                        hitboxes: captured_hb
+                    })]
+                    return .Some(move node)
+                }
+                return .None
+            }
+        }
+    }
+    if element_id.is_some() || style.cursor != .Default {
+        if intersect_bounds(bounds, clip) is .Some(hit_bounds) {
+            hitboxes.push(Hitbox {
+                id: HitboxId { value: hitboxes.len() },
+                element_id: move element_id,
+                bounds: hit_bounds,
+                cursor: style.cursor
+            })
+        }
+    }
+    let text_color = style.text_color ?? inherited_color
+    let opacity = style.opacity * inherited_opacity
+    let border = pixel_edges(layout_border(tree, layout_id))
+    let prepared: Vec<PaintNode> = []
+    let child_clip: Option<Bounds<Pixels>> = if style.layout.overflow == .Visible { .Some(clip) } else { intersect_bounds(clip, bounds.inset_edges(border)) }
+    if child_clip is .Some(next_clip) {
+        for child in move children {
+            let child_placement = PaintPlacement { clip: next_clip, viewport: placement.viewport, translation }
+            let maybe_child = prepare_node(move child, tree, child_placement, text_color, opacity, mut hitboxes, mut system, materialize)?
+            if move maybe_child is .Some(node) { prepared.push(move node) }
+        }
+    }
+    let paint_clip: Option<Bounds<Pixels>> = if style.layout.overflow == .Visible { .None } else { child_clip }
+    let out_text = if materialize { materialize_text(move shaped_text, system) } else { move shaped_text }
+    .Some(PaintNode { bounds, border, clip: paint_clip, style, shaped_text: move out_text, text_color, opacity, children: prepared, extra })
+}
+
+pub fn ElementLayout.prepaint(move element: ElementLayout, tree: LayoutTree, window: Window) -> Prepaint fails { ElementError } {
+    let viewport = Bounds.new(point(px(0.0), px(0.0)), window.viewport_size())
+    let hitboxes: Vec<Hitbox> = []
+    let placement = PaintPlacement { clip: viewport, viewport, translation: point(px(0.0), px(0.0)) }
+    let system = window.ui.text_system.clone()
+    let root = prepare_node(move element, tree, placement, rgb(0x000000), 1.0, mut hitboxes, mut system, true) catch {
+        ElementError.NotLaidOut => fail .NotLaidOut
+        LayoutError.MissingNode | LayoutError.InvalidChild | LayoutError.Cycle | LayoutError.DuplicateChild | LayoutError.AlreadyParented => fail .NotLaidOut
+    }
+    Prepaint { window_id: window.id(), viewport, hitboxes, root, atlas: window.sprite_atlas.clone() }
+}
+
+priv fn paint_shaped_line(line: ShapedLine, origin: Point<Pixels>, y: f32, color: Rgba, opacity: f32, mut scene: Scene) -> f32 {
+    let height = line.ascent.value + line.descent.value
+    for run in line.runs {
+        if scene.native_text && !run.glyphs.is_empty() {
+            let first = run.glyphs[0]
+            let last = run.glyphs[run.glyphs.len() - 1]
+            if first.index <= last.index && last.index < line.text.len() && line.text.is_char_boundary(first.index) && line.text.is_char_boundary(last.index) {
+                let end = last.index + std.text.decode_char(line.text, last.index).len
+                let order = scene.next_draw_order()
+                scene.insert_text_run(TextRun {
+                    order,
+                    bounds: Bounds.new(point(px(origin.x.value + first.position.x.value), px(y)), size(px(last.position.x.value + last.advance.value - first.position.x.value), px(height))),
+                    text: line.text[first.index..end].clone(), font: run.font.clone(), font_size: line.font_size, color, opacity
+                })
+            }
+        }
+        let start: Option<f32> = .None
+        let end: f32 = 0.0
+        for glyph in run.glyphs {
+            let x = origin.x.value + glyph.position.x.value
+            if start.is_none() { start = .Some(x) }
+            end = x + glyph.advance.value
+            if scene.native_text || (glyph.index < line.text.len() && text_break(line.text.byte(glyph.index))) { continue }
+            let sprite_bounds = if glyph.bitmap_size.width.value > 0.0 && glyph.bitmap_size.height.value > 0.0 {
+                Bounds.new(
+                    point(px(x + glyph.bitmap_offset.x.value), px(y + line.ascent.value + glyph.bitmap_offset.y.value)),
+                    glyph.bitmap_size
+                )
+            } else if glyph.tile.tile_id == 0 {
+                continue
+            } else {
+                Bounds.new(point(px(x), px(y + glyph.position.y.value)), size(glyph.advance, px(height)))
+            }
+            let order = scene.next_draw_order()
+            scene.insert_monochrome_sprite(MonochromeSprite {
+                order, bounds: sprite_bounds,
+                tile: glyph.tile, color, opacity
+            })
+        }
+        if run.underline && start is .Some(x) {
+            let thickness = px(std.num.max(1.0, line.font_size.value / 16.0))
+            let order = scene.next_draw_order()
+            scene.insert_underline(Underline {
+                order, bounds: Bounds.new(point(px(x), px(y + line.ascent.value)), size(px(end - x), thickness)),
+                color, thickness, opacity
+            })
+        }
+    }
+    y + height
+}
+
+priv fn span_has_visible_bytes(text: str, start: u64, end: u64) -> bool {
+    let i = start
+    while i < end {
+        let b = text.byte(i)
+        if b != 32 && b != 9 { return true }
+        i += 1
+    }
+    false
+}
+
+priv fn emit_native_highlight_span(
+    line: ShapedLine, run: ShapedRun, mut glyph_i: u64, seg_start: u64, seg_end: u64,
+    origin: Point<Pixels>, y: f32, height: f32, color: Rgba, do_underline: bool, opacity: f32, mut scene: Scene
+) {
+    let text_len = line.text.len()
+    let s = std.num.min(seg_start, text_len)
+    let e = std.num.min(seg_end, text_len)
+    if s >= e { return }
+    if !do_underline && !span_has_visible_bytes(line.text, s, e) { return }
+    let glyphs = run.glyphs
+    while glyph_i < glyphs.len() && glyphs[glyph_i].index < s { glyph_i += 1 }
+    if glyph_i >= glyphs.len() || glyphs[glyph_i].index >= e { return }
+    let first = glyphs[glyph_i]
+    let last_i = glyph_i
+    while last_i + 1 < glyphs.len() && glyphs[last_i + 1].index < e { last_i += 1 }
+    let last = glyphs[last_i]
+    glyph_i = last_i + 1
+    if first.index <= last.index && last.index < text_len && line.text.is_char_boundary(first.index) && line.text.is_char_boundary(last.index) {
+        let byte_end = std.num.min(e, last.index + std.text.decode_char(line.text, last.index).len)
+        let span_x = origin.x.value + first.position.x.value
+        let span_w = last.position.x.value + last.advance.value - first.position.x.value
+        let order = scene.next_draw_order()
+        scene.insert_text_run(TextRun {
+            order,
+            bounds: Bounds.new(point(px(span_x), px(y)), size(px(span_w), px(height))),
+            text: line.text[first.index..byte_end].clone(), font: run.font.clone(), font_size: line.font_size, color, opacity
+        })
+        if do_underline {
+            let thickness = px(std.num.max(1.0, line.font_size.value / 16.0))
+            let ul_order = scene.next_draw_order()
+            scene.insert_underline(Underline {
+                order: ul_order,
+                bounds: Bounds.new(point(px(span_x), px(y + line.ascent.value)), size(px(span_w), thickness)),
+                color, thickness, opacity
+            })
+        }
+    }
+}
+
+priv fn paint_shaped_line_highlighted(
+    line: ShapedLine, origin: Point<Pixels>, y: f32, default_color: Rgba, opacity: f32,
+    highlights: Vec<TextHighlight>, hl_start: u64, hl_len: u64, mut scene: Scene
+) -> f32 {
+    if hl_len == 0 {
+        return paint_shaped_line(line, origin, y, default_color, opacity, mut scene)
+    }
+    let height = line.ascent.value + line.descent.value
+    let text_len = line.text.len()
+    for run in line.runs {
+        if run.glyphs.is_empty() { continue }
+        if scene.native_text {
+            let pos: u64 = 0
+            let glyph_i: u64 = 0
+            for k in 0..hl_len {
+                let hl = highlights[hl_start + k]
+                let hs = std.num.min(hl.start, text_len)
+                let he = std.num.min(hl.end, text_len)
+                if he <= hs || he <= pos { continue }
+                if hs > pos {
+                    emit_native_highlight_span(line, run, mut glyph_i, pos, hs, origin, y, height, default_color, run.underline, opacity, mut scene)
+                }
+                let seg_start = std.num.max(hs, pos)
+                let seg_color = hl.color ?? default_color
+                let seg_ul = run.underline || hl.underline
+                emit_native_highlight_span(line, run, mut glyph_i, seg_start, he, origin, y, height, seg_color, seg_ul, opacity, mut scene)
+                pos = he
+            }
+            if pos < text_len {
+                emit_native_highlight_span(line, run, mut glyph_i, pos, text_len, origin, y, height, default_color, run.underline, opacity, mut scene)
+            }
+        } else {
+            let hl_i: u64 = 0
+            let ul_active = false
+            let ul_start: f32 = 0.0
+            let ul_end: f32 = 0.0
+            let ul_color = default_color
+            let thickness = px(std.num.max(1.0, line.font_size.value / 16.0))
+            for glyph in run.glyphs {
+                while hl_i < hl_len && highlights[hl_start + hl_i].end <= glyph.index { hl_i += 1 }
+                let g_color = default_color
+                let g_ul = run.underline
+                if hl_i < hl_len {
+                    let hl = highlights[hl_start + hl_i]
+                    if glyph.index >= hl.start && glyph.index < hl.end {
+                        g_color = hl.color ?? default_color
+                        g_ul = run.underline || hl.underline
+                    }
+                }
+                let x = origin.x.value + glyph.position.x.value
+                let x_end = x + glyph.advance.value
+                if g_ul {
+                    if ul_active && ul_color == g_color {
+                        ul_end = x_end
+                    } else {
+                        if ul_active {
+                            let ul_order = scene.next_draw_order()
+                            scene.insert_underline(Underline {
+                                order: ul_order,
+                                bounds: Bounds.new(point(px(ul_start), px(y + line.ascent.value)), size(px(ul_end - ul_start), thickness)),
+                                color: ul_color, thickness, opacity
+                            })
+                        }
+                        ul_active = true
+                        ul_start = x
+                        ul_end = x_end
+                        ul_color = g_color
+                    }
+                } else if ul_active {
+                    let ul_order = scene.next_draw_order()
+                    scene.insert_underline(Underline {
+                        order: ul_order,
+                        bounds: Bounds.new(point(px(ul_start), px(y + line.ascent.value)), size(px(ul_end - ul_start), thickness)),
+                        color: ul_color, thickness, opacity
+                    })
+                    ul_active = false
+                }
+                if glyph.index < text_len && text_break(line.text.byte(glyph.index)) { continue }
+                let sprite_bounds = if glyph.bitmap_size.width.value > 0.0 && glyph.bitmap_size.height.value > 0.0 {
+                    Bounds.new(
+                        point(px(x + glyph.bitmap_offset.x.value), px(y + line.ascent.value + glyph.bitmap_offset.y.value)),
+                        glyph.bitmap_size
+                    )
+                } else if glyph.tile.tile_id == 0 {
+                    continue
+                } else {
+                    Bounds.new(point(px(x), px(y + glyph.position.y.value)), size(glyph.advance, px(height)))
+                }
+                let order = scene.next_draw_order()
+                scene.insert_monochrome_sprite(MonochromeSprite {
+                    order, bounds: sprite_bounds,
+                    tile: glyph.tile, color: g_color, opacity
+                })
+            }
+            if ul_active {
+                let ul_order = scene.next_draw_order()
+                scene.insert_underline(Underline {
+                    order: ul_order,
+                    bounds: Bounds.new(point(px(ul_start), px(y + line.ascent.value)), size(px(ul_end - ul_start), thickness)),
+                    color: ul_color, thickness, opacity
+                })
+            }
+        }
+    }
+    y + height
+}
+
+priv fn paint_text(shaped: ElementText, origin: Point<Pixels>, color: Rgba, opacity: f32, mut scene: Scene, system: TextSystem) {
+    match shaped {
+        .Cached { line_id, .. } => {
+            let _ = paint_shaped_line(system.line_store[line_id.to_u64()].line, origin, origin.y.value, color, opacity, mut scene)
+        }
+        .Inline { lines, .. } => {
+            let y = origin.y.value
+            for line in lines {
+                y = paint_shaped_line(line, origin, y, color, opacity, mut scene)
+            }
+        }
+        .Highlighted { lines, highlights, .. } => {
+            let y = origin.y.value
+            let offset: u64 = 0
+            for line in lines {
+                let line_len = line.text.len()
+                let shifted: Vec<TextHighlight> = []
+                for hl in highlights {
+                    if hl.end > offset && hl.start < offset + line_len {
+                        let s = if hl.start > offset { hl.start - offset } else { 0 }
+                        let e = std.num.min(hl.end - offset, line_len)
+                        shifted.push(TextHighlight { start: s, end: e, color: hl.color, underline: hl.underline })
+                    }
+                }
+                y = paint_shaped_line_highlighted(line, origin, y, color, opacity, shifted, 0, shifted.len(), mut scene)
+                offset += line_len + 1
+            }
+        }
+    }
+}
+
+priv fn element_text_content(shaped: ElementText, system: TextSystem) -> str {
+    match shaped {
+        .Cached { line_id } => system.line_store[line_id.to_u64()].line.text.clone()
+        .Inline { content, .. } => content.clone()
+        .Highlighted { content, .. } => content.clone()
+    }
+}
+
+priv fn element_text_is_empty(shaped: ElementText, system: TextSystem) -> bool {
+    match shaped {
+        .Cached { line_id } => system.line_store[line_id.to_u64()].line.text.is_empty()
+        .Inline { content, .. } => content.is_empty()
+        .Highlighted { content, .. } => content.is_empty()
+    }
+}
+
+priv fn paint_node(move node: PaintNode, mut commands: Vec<PaintCommand>, mut scene: Scene, atlas: SpriteAtlas, mut cache: ViewCache, system: TextSystem) {
+    let PaintNode { bounds, style, border, clip, shaped_text, text_color, opacity, children, extra, cache_paint } = move node
+    let record_opt: Option<CachePaintRecord> = .None
+    if !cache_paint.is_empty() {
+        let maybe_action: Option<CachePaintAction> = try { cache_paint.pop()? }
+        if move maybe_action is .Some(action) {
+            match move action {
+                .Replay(replay) => {
+                    if !replay.culled {
+                        replay_commands(replay.entry.commands, replay.dx, replay.dy, mut commands)
+                        let already_clipped = if scene.content_mask() is .Some(m) { m.bounds == replay.entry.clip } else { false }
+                        scene_replay_primitives(mut scene, replay.entry.primitives, replay.dx, replay.dy, already_clipped)
+                    }
+                    view_cache_store(mut cache, move replay.key, move replay.entry)
+                    cache.hits += 1
+                    return
+                }
+                .Record(record) => { record_opt = .Some(move record) }
+            }
+        }
+    }
+    let start_cmd = commands.len()
+    let start_prim = scene_entry_count(scene)
+    for shadow in style.shadows {
+        commands.push(.Shadow { bounds, shadow, radius: style.corner_radius, opacity })
+        let origin = bounds.origin()
+        let extent = bounds.size()
+        let spread = shadow.spread_radius.value
+        let order = scene.next_draw_order()
+        scene.insert_shadow(Shadow {
+            order,
+            bounds: Bounds.new(
+                point(px(origin.x.value + shadow.offset.x.value - spread), px(origin.y.value + shadow.offset.y.value - spread)),
+                size(px(extent.width.value + spread * 2.0), px(extent.height.value + spread * 2.0))
+            ),
+            color: shadow.color, blur_radius: shadow.blur_radius, corner_radius: style.corner_radius, opacity
+        })
+    }
+    if style.background.is_some() || style.border_color.is_some() {
+        commands.push(.Quad { bounds, background: style.background, border_color: style.border_color, border, radius: style.corner_radius, opacity })
+        let order = scene.next_draw_order()
+        scene.insert_quad(Quad {
+            order, bounds, background: style.background, border_color: style.border_color,
+            border_widths: border, corner_radii: Corners.all(style.corner_radius), opacity
+        })
+    }
+    if clip is .Some(bounds) {
+        commands.push(.PushClip { bounds, radius: style.corner_radius })
+        scene.push_content_mask(bounds)
+    }
+    if shaped_text is .Some(shaped) {
+        if !element_text_is_empty(shaped, system) && (style.layout.overflow == .Visible || clip.is_some()) {
+            commands.push(.Text { bounds, content: element_text_content(shaped, system), color: text_color, opacity })
+            paint_text(shaped, bounds.origin(), text_color, opacity, mut scene, system)
+        }
+    }
+    if extra is .Some(paint) && (style.layout.overflow == .Visible || clip.is_some()) {
+        paint_extra(paint, bounds, text_color, opacity, atlas, mut scene)
+    }
+    for child in move children { paint_node(move child, mut commands, mut scene, atlas, mut cache, system) }
+    if clip.is_some() {
+        commands.push(.PopClip)
+        let _ = scene.pop_content_mask()
+    }
+    if move record_opt is .Some(record) {
+        let captured_cmds = slice_commands(commands, start_cmd)
+        let captured_prims = scene_slice_primitives(scene, start_prim)
+        view_cache_store(mut cache, move record.key, CachedSubtree {
+            version: record.version,
+            layout_style: record.layout_style,
+            bounds: record.bounds,
+            clip: record.clip,
+            was_fully_unclipped: record.was_fully_unclipped,
+            was_culled: record.was_culled,
+            hitboxes: record.hitboxes,
+            commands: captured_cmds,
+            primitives: captured_prims
+        })
+        cache.misses += 1
+    }
+}
+
+pub fn Prepaint.paint(move prepared: Prepaint) -> PaintFrame {
+    let scene = Scene.new()
+    prepared.paint_into(mut scene)
+}
+
+pub fn Prepaint.paint_into(move prepared: Prepaint, mut scene: Scene) -> PaintFrame {
+    let deferred = DeferredQueue.new()
+    let cache = ViewCache.new()
+    let system = TextSystem.new()
+    paint_with_deferred(move prepared, mut scene, mut deferred, mut cache, system)
+}
+
+priv fn paint_with_deferred(move prepared: Prepaint, mut scene: Scene, mut deferred: DeferredQueue, mut cache: ViewCache, system: TextSystem) -> PaintFrame {
+    let Prepaint { window_id, viewport, hitboxes, root, atlas } = move prepared
+    let commands: Vec<PaintCommand> = []
+    scene.clear()
+    scene.push_content_mask(viewport)
+    if move root is .Some(root) { paint_node(move root, mut commands, mut scene, atlas, mut cache, system) }
+    deferred.flush(mut scene)
+    let _ = scene.pop_content_mask()
+    PaintFrame { window_id, viewport, hitboxes, commands, batches: scene.finish() }
+}
+
+priv const ARENA_NONE: u32 = 0xFFFFFFFF
+
+priv struct ArenaNode {
+    priv display: Display
+    priv overflow: Overflow
+    priv cursor: CursorStyle
+    priv background: Option<Rgba>
+    priv text_color: Option<Rgba>
+    priv border_color: Option<Rgba>
+    priv corner_radius: Pixels
+    priv opacity: f32
+    priv cached_line_id: u32
+    priv text_idx: u32
+    priv rare_idx: u32
+}
+
+priv struct RareArenaNode {
+    priv element_id: Option<ElementId> = .None
+    priv shadows: Vec<BoxShadow> = []
+    priv extra: Option<ExtraPaint> = .None
+    priv anchor: Option<AnchorPlacement> = .None
+    priv cache_info: Vec<CacheLayoutInfo> = []
+    priv hl_start: u32 = 0
+    priv hl_len: u32 = 0
+}
+
+priv struct RenderArena {
+    priv nodes: Vec<ArenaNode>
+    priv texts: Vec<ElementText>
+    priv rare: Vec<RareArenaNode>
+    priv highlights: Vec<TextHighlight>
+}
+
+priv fn RenderArena.new() -> RenderArena {
+    RenderArena { nodes: [], texts: [], rare: [], highlights: [] }
+}
+
+priv fn RenderArena.clear(mut arena: RenderArena) {
+    arena.nodes.clear()
+    arena.texts.clear()
+    arena.rare.clear()
+    arena.highlights.clear()
+}
+
+priv fn push_styled_text_arena_node(
+    mut arena: RenderArena, display: Display, overflow: Overflow, cursor: CursorStyle,
+    background: Option<Rgba>, text_color: Option<Rgba>, border_color: Option<Rgba>,
+    corner_radius: Pixels, opacity: f32, cached_line_id: u32, text_idx: u32,
+    move element_id: Option<ElementId>, move shadows: Vec<BoxShadow>,
+    highlights: Vec<TextHighlight>
+) {
+    let hl_start = arena.highlights.len().to_u32()
+    for hl in highlights { arena.highlights.push(hl) }
+    let hl_len = (arena.highlights.len() - hl_start.to_u64()).to_u32()
+    let rare_idx = if hl_len > 0 || element_id.is_some() || !shadows.is_empty() {
+        let idx = arena.rare.len().to_u32()
+        arena.rare.push(RareArenaNode { element_id, shadows, hl_start, hl_len })
+        idx
+    } else { ARENA_NONE }
+    arena.nodes.push(ArenaNode {
+        display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, cached_line_id, text_idx, rare_idx
+    })
+}
+
+priv fn push_arena_node(
+    mut arena: RenderArena, display: Display, overflow: Overflow, cursor: CursorStyle,
+    background: Option<Rgba>, text_color: Option<Rgba>, border_color: Option<Rgba>,
+    corner_radius: Pixels, opacity: f32, cached_line_id: u32, text_idx: u32,
+    move element_id: Option<ElementId>, move shadows: Vec<BoxShadow>,
+    move extra: Option<ExtraPaint>, anchor: Option<AnchorPlacement>, move cache_info: Vec<CacheLayoutInfo>
+) {
+    let rare_idx = if element_id.is_some() || !shadows.is_empty() || extra.is_some() || anchor.is_some() || !cache_info.is_empty() {
+        let idx = arena.rare.len().to_u32()
+        arena.rare.push(RareArenaNode { element_id, shadows, extra, anchor, cache_info })
+        idx
+    } else { ARENA_NONE }
+    arena.nodes.push(ArenaNode {
+        display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, cached_line_id, text_idx, rare_idx
+    })
+}
+
+priv fn set_arena_anchor(mut arena: RenderArena, node_idx: u64, placement: AnchorPlacement) {
+    let rare_idx = arena.nodes[node_idx].rare_idx
+    if rare_idx != ARENA_NONE {
+        arena.rare[rare_idx.to_u64()].anchor = .Some(placement)
+    } else {
+        let idx = arena.rare.len().to_u32()
+        arena.rare.push(RareArenaNode { anchor: .Some(placement) })
+        arena.nodes[node_idx].rare_idx = idx
+    }
+}
+
+priv fn set_arena_cache_info(mut arena: RenderArena, node_idx: u64, move info: CacheLayoutInfo) {
+    let rare_idx = arena.nodes[node_idx].rare_idx
+    if rare_idx != ARENA_NONE {
+        arena.rare[rare_idx.to_u64()].cache_info = [move info]
+    } else {
+        let idx = arena.rare.len().to_u32()
+        arena.rare.push(RareArenaNode { cache_info: [move info] })
+        arena.nodes[node_idx].rare_idx = idx
+    }
+}
+
+priv fn request_div_arena(
+    move div: Div, mut tree: LayoutTree, mut arena: RenderArena, mut scratch: Vec<LayoutId>,
+    mut system: TextSystem, cache: ViewCache
+) -> LayoutId fails { LayoutError } {
+    let Div { element_id, style, contents, .. } = move div
+    let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+    let display = layout.display
+    let overflow = layout.overflow
+    let base = scratch.len()
+    for child in move contents {
+        let child_id = request_into_arena(move child, mut tree, mut arena, mut scratch, mut system, cache)?
+        scratch.push(child_id)
+    }
+    let count = scratch.len() - base
+    let layout_id = layout_add_node_trusted(mut tree, move layout, scratch, base, count)
+    scratch.truncate(base)
+    push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+    layout_id
+}
+
+priv fn request_into_arena(
+    move element: AnyElement, mut tree: LayoutTree, mut arena: RenderArena, mut scratch: Vec<LayoutId>,
+    mut system: TextSystem, cache: ViewCache
+) -> LayoutId fails { LayoutError } {
+    match move element {
+        .Div(div) => request_div_arena(move div, mut tree, mut arena, mut scratch, mut system, cache)?
+        .Text(text) => {
+            let TextElement { content, element_id, style, font, font_size, underline } = move text
+            let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+            let display = layout.display
+            let overflow = layout.overflow
+            if !content.is_empty() && !content.contains("\n") && system.hook.is_none() && !system.fonts.is_empty() && system.line_cache.len() < LINE_CACHE_MAX_ENTRIES {
+                if shape_single_run_cached(mut system, move content, font, font_size, underline) is .Some(hit) {
+                    let layout_id = tree.add_measured_leaf(move layout, size(hit.min_width, hit.height), size(hit.max_width, hit.height))
+                    push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, hit.line_id, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+                    return layout_id
+                }
+                let layout_id = tree.add_leaf(move layout)
+                push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+                return layout_id
+            }
+            let (shaped, min, max) = shape_element_text(move content, font, font_size, underline, mut system)
+            let layout_id = tree.add_measured_leaf(move layout, min, max)
+            let text_idx = arena.texts.len().to_u32()
+            arena.texts.push(move shaped)
+            push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, text_idx, move element_id, move shadows, .None, .None, [])
+            layout_id
+        }
+        .StyledText(st) => {
+            let StyledTextElement { content, highlights, element_id, style, font, font_size, underline } = move st
+            let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+            let display = layout.display
+            let overflow = layout.overflow
+            if !content.is_empty() && !content.contains("\n") && system.hook.is_none() && !system.fonts.is_empty() && system.line_cache.len() < LINE_CACHE_MAX_ENTRIES {
+                if shape_single_run_cached(mut system, move content, font, font_size, underline) is .Some(hit) {
+                    let layout_id = tree.add_measured_leaf(move layout, size(hit.min_width, hit.height), size(hit.max_width, hit.height))
+                    push_styled_text_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, hit.line_id, ARENA_NONE, move element_id, move shadows, highlights)
+                    return layout_id
+                }
+                let layout_id = tree.add_leaf(move layout)
+                push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+                return layout_id
+            }
+            let (shaped, min, max) = shape_element_text(move content, font, font_size, underline, mut system)
+            let out_shaped = if move shaped is .Inline { content: c, lines } {
+                ElementText.Highlighted { content: c, lines, highlights }
+            } else { ElementText.Inline { content: "", lines: [] } }
+            let layout_id = tree.add_measured_leaf(move layout, min, max)
+            let text_idx = arena.texts.len().to_u32()
+            arena.texts.push(move out_shaped)
+            push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, text_idx, move element_id, move shadows, .None, .None, [])
+            layout_id
+        }
+        .Canvas(canvas) => {
+            let Canvas { style, callback, .. } = move canvas
+            let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+            let display = layout.display
+            let overflow = layout.overflow
+            let layout_id = tree.add_leaf(move layout)
+            push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .Some(.Canvas(callback)), .None, [])
+            layout_id
+        }
+        .Img(image) => {
+            let SpriteElement { source_key, fit, tint, style } = move image.sprite
+            let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+            let display = layout.display
+            let overflow = layout.overflow
+            let layout_id = tree.add_leaf(move layout)
+            push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .Some(.Sprite { source_key, fit, tint, monochrome: false }), .None, [])
+            layout_id
+        }
+        .Svg(svg) => {
+            let SpriteElement { source_key, fit, tint, style } = move svg.sprite
+            let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+            let display = layout.display
+            let overflow = layout.overflow
+            let layout_id = tree.add_leaf(move layout)
+            push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .Some(.Sprite { source_key, fit, tint, monochrome: true }), .None, [])
+            layout_id
+        }
+        .Anchored(anchored) => {
+            let Anchored { placement, container } = move anchored
+            let layout_id = request_div_arena(move container, mut tree, mut arena, mut scratch, mut system, cache)?
+            set_arena_anchor(mut arena, layout_id.value, placement)
+            layout_id
+        }
+        .Cached(cached_el) => {
+            let CachedElement { key, version, style, has_outer_style, child } = move cached_el
+            if view_cache_lookup_prev(cache, key, version) is .Some(entry) {
+                let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+                let leaf_layout = if has_outer_style { move layout } else { entry.layout_style.clone() }
+                let display = leaf_layout.display
+                let overflow = leaf_layout.overflow
+                let zero_edges = Edges { top: Length.Px(0.0), right: Length.Px(0.0), bottom: Length.Px(0.0), left: Length.Px(0.0) }
+                leaf_layout.padding = zero_edges
+                if !leaf_layout.rare.is_empty() { leaf_layout.rare[0].border = zero_edges }
+                let es = entry.bounds.size()
+                let intrinsic = size(es.width.value, es.height.value)
+                let layout_id = tree.add_measured_leaf(move leaf_layout, intrinsic, intrinsic)
+                push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .None, .None, [.Hit { key, version, entry, fallback: move child }])
+                return layout_id
+            }
+            if !child.is_empty() {
+                let inner = child.pop() ?? .Div(div())
+                let layout_id = request_into_arena(move inner, mut tree, mut arena, mut scratch, mut system, cache)?
+                let recorded_layout = if has_outer_style { move style.layout } else { layout_node_style(tree, layout_id) }
+                set_arena_cache_info(mut arena, layout_id.value, .Miss { key, version, layout_style: move recorded_layout })
+                return layout_id
+            }
+            let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+            let display = layout.display
+            let overflow = layout.overflow
+            let layout_id = tree.add_leaf(move layout)
+            push_arena_node(mut arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .None, .None, [])
+            layout_id
+        }
+    }
+}
+
+priv fn render_arena_node(
+    id: LayoutId, tree: LayoutTree, mut arena: RenderArena, placement: PaintPlacement,
+    inherited_color: Rgba, inherited_opacity: f32, mut hitboxes: Vec<Hitbox>,
+    mut commands: Vec<PaintCommand>, mut scene: Scene, atlas: SpriteAtlas,
+    mut cache: ViewCache, mut system: TextSystem
+) -> () fails { ElementError, LayoutError } {
+    let node = arena.nodes[id.value]
+    if node.display == .None { return }
+    let .Some(layout_bounds) = tree.bounds(id) else { fail .NotLaidOut }
+    let origin = layout_bounds.origin()
+    let extent = layout_bounds.size()
+    let translation = placement.translation
+    let bounds = Bounds.new(point(px(origin.x.value + translation.x.value), px(origin.y.value + translation.y.value)), extent)
+    let rare_idx = node.rare_idx
+    if rare_idx != ARENA_NONE {
+        if arena.rare[rare_idx.to_u64()].anchor is .Some(anchor_at) {
+            bounds = anchor_bounds(anchor_at, extent, placement.viewport)
+            let anchored_origin = bounds.origin()
+            translation = point(px(anchored_origin.x.value - origin.x.value), px(anchored_origin.y.value - origin.y.value))
+        }
+    }
+    let clip = placement.clip
+    if rare_idx != ARENA_NONE && !arena.rare[rare_idx.to_u64()].cache_info.is_empty() {
+        let maybe_info: Option<CacheLayoutInfo> = try { arena.rare[rare_idx.to_u64()].cache_info.pop()? }
+        let .Some(info) = move maybe_info else { return }
+        match move info {
+            .Hit { key, version, entry, fallback } => {
+                if can_reuse_cached(entry, bounds, clip) {
+                    let culled = !bounds.intersects(clip)
+                    let dx = bounds.origin().x.value - entry.bounds.origin().x.value
+                    let dy = bounds.origin().y.value - entry.bounds.origin().y.value
+                    if !culled {
+                        let same_clip = clip == entry.clip
+                        replay_hitboxes(entry.hitboxes, dx, dy, clip, same_clip, mut hitboxes)
+                        replay_commands(entry.commands, dx, dy, mut commands)
+                        let already_clipped = if scene.content_mask() is .Some(m) { m.bounds == entry.clip } else { false }
+                        scene_replay_primitives(mut scene, entry.primitives, dx, dy, already_clipped)
+                    }
+                    view_cache_store(mut cache, move key, move entry)
+                    cache.hits += 1
+                    return
+                }
+                if !fallback.is_empty() {
+                    let inner = fallback.pop() ?? .Div(div())
+                    let sub_tree = LayoutTree.new()
+                    let sub_arena = RenderArena.new()
+                    let sub_scratch: Vec<LayoutId> = []
+                    let empty_cache = ViewCache.new()
+                    let sub_root = request_into_arena(move inner, mut sub_tree, mut sub_arena, mut sub_scratch, mut system, empty_cache)?
+                    let recorded_layout = layout_node_style(sub_tree, sub_root)
+                    let _ = sub_tree.compute_layout(sub_root, size<AvailableSpace>(.Definite(extent.width.value), .Definite(extent.height.value)))?
+                    set_arena_cache_info(mut sub_arena, sub_root.value, .Miss { key, version, layout_style: move recorded_layout })
+                    let sub_placement = PaintPlacement { clip, viewport: placement.viewport, translation: bounds.origin() }
+                    render_arena_node(sub_root, sub_tree, mut sub_arena, sub_placement, inherited_color, inherited_opacity, mut hitboxes, mut commands, mut scene, atlas, mut cache, mut system)?
+                }
+                return
+            }
+            .Miss { key, version, layout_style } => {
+                let start_hb = hitboxes.len()
+                let start_cmd = commands.len()
+                let start_prim = scene_entry_count(scene)
+                render_arena_node(id, tree, mut arena, placement, inherited_color, inherited_opacity, mut hitboxes, mut commands, mut scene, atlas, mut cache, mut system)?
+                let captured_hb = slice_hitboxes(hitboxes, start_hb)
+                let captured_cmds = slice_commands(commands, start_cmd)
+                let captured_prims = scene_slice_primitives(scene, start_prim)
+                let culled = !bounds.intersects(clip)
+                let fully_unclipped = !culled && bounds_inside(bounds, clip)
+                view_cache_store(mut cache, move key, CachedSubtree {
+                    version,
+                    layout_style,
+                    bounds,
+                    clip,
+                    was_fully_unclipped: fully_unclipped,
+                    was_culled: culled,
+                    hitboxes: captured_hb,
+                    commands: captured_cmds,
+                    primitives: captured_prims
+                })
+                cache.misses += 1
+                return
+            }
+        }
+    }
+    let intersects_clip = bounds.intersects(clip)
+    let has_shadows = rare_idx != ARENA_NONE && !arena.rare[rare_idx.to_u64()].shadows.is_empty()
+    if !intersects_clip && node.overflow != .Visible && !has_shadows { return }
+    let has_elem_id = rare_idx != ARENA_NONE && arena.rare[rare_idx.to_u64()].element_id.is_some()
+    if intersects_clip && (has_elem_id || node.cursor != .Default) {
+        if intersect_bounds(bounds, clip) is .Some(hit_bounds) {
+            let elem_id: Option<ElementId> = if has_elem_id { arena.rare[rare_idx.to_u64()].element_id.clone() } else { .None }
+            hitboxes.push(Hitbox {
+                id: HitboxId { value: hitboxes.len() },
+                element_id: move elem_id,
+                bounds: hit_bounds,
+                cursor: node.cursor
+            })
+        }
+    }
+    let text_color = node.text_color ?? inherited_color
+    let opacity = node.opacity * inherited_opacity
+    let border = pixel_edges(layout_border(tree, id))
+    let child_clip: Option<Bounds<Pixels>> = if node.overflow == .Visible { .Some(clip) } else { intersect_bounds(clip, bounds.inset_edges(border)) }
+    let paint_clip: Option<Bounds<Pixels>> = if node.overflow == .Visible { .None } else { child_clip }
+
+    if has_shadows {
+        for shadow in arena.rare[rare_idx.to_u64()].shadows {
+            commands.push(.Shadow { bounds, shadow, radius: node.corner_radius, opacity })
+            let sorigin = bounds.origin()
+            let sextent = bounds.size()
+            let spread = shadow.spread_radius.value
+            let order = scene.next_draw_order()
+            scene.insert_shadow(Shadow {
+                order,
+                bounds: Bounds.new(
+                    point(px(sorigin.x.value + shadow.offset.x.value - spread), px(sorigin.y.value + shadow.offset.y.value - spread)),
+                    size(px(sextent.width.value + spread * 2.0), px(sextent.height.value + spread * 2.0))
+                ),
+                color: shadow.color, blur_radius: shadow.blur_radius, corner_radius: node.corner_radius, opacity
+            })
+        }
+    }
+    if !intersects_clip && node.overflow != .Visible { return }
+    if intersects_clip && (node.background.is_some() || node.border_color.is_some()) {
+        commands.push(.Quad { bounds, background: node.background, border_color: node.border_color, border, radius: node.corner_radius, opacity })
+        let order = scene.next_draw_order()
+        scene.insert_quad(Quad {
+            order, bounds, background: node.background, border_color: node.border_color,
+            border_widths: border, corner_radii: Corners.all(node.corner_radius), opacity
+        })
+    }
+    if paint_clip is .Some(cb) {
+        commands.push(.PushClip { bounds: cb, radius: node.corner_radius })
+        scene.push_content_mask(cb)
+    }
+    if node.cached_line_id != ARENA_NONE {
+        if node.overflow == .Visible || paint_clip.is_some() {
+            let line_id = node.cached_line_id.to_u64()
+            if !system.line_store[line_id].line.text.is_empty() {
+                commands.push(.Text { bounds, content: system.line_store[line_id].line.text.clone(), color: text_color, opacity })
+                if rare_idx != ARENA_NONE && arena.rare[rare_idx.to_u64()].hl_len > 0 {
+                    let hl_start = arena.rare[rare_idx.to_u64()].hl_start.to_u64()
+                    let hl_len = arena.rare[rare_idx.to_u64()].hl_len.to_u64()
+                    let _ = paint_shaped_line_highlighted(system.line_store[line_id].line, bounds.origin(), bounds.origin().y.value, text_color, opacity, arena.highlights, hl_start, hl_len, mut scene)
+                } else {
+                    let _ = paint_shaped_line(system.line_store[line_id].line, bounds.origin(), bounds.origin().y.value, text_color, opacity, mut scene)
+                }
+            }
+        }
+    } else if node.text_idx != ARENA_NONE {
+        let shaped = arena.texts[node.text_idx.to_u64()]
+        if !element_text_is_empty(shaped, system) && (node.overflow == .Visible || paint_clip.is_some()) {
+            commands.push(.Text { bounds, content: element_text_content(shaped, system), color: text_color, opacity })
+            paint_text(shaped, bounds.origin(), text_color, opacity, mut scene, system)
+        }
+    }
+    if rare_idx != ARENA_NONE {
+        if arena.rare[rare_idx.to_u64()].extra is .Some(paint) && (node.overflow == .Visible || paint_clip.is_some()) {
+            paint_extra(paint, bounds, text_color, opacity, atlas, mut scene)
+        }
+    }
+    if child_clip is .Some(next_clip) {
+        let child_placement = PaintPlacement { clip: next_clip, viewport: placement.viewport, translation }
+        let child_cursor = tree.nodes[id.value].first_child
+        while child_cursor != LAYOUT_NONE {
+            let child_id = LayoutId { value: child_cursor.to_u64() }
+            render_arena_node(child_id, tree, mut arena, child_placement, text_color, opacity, mut hitboxes, mut commands, mut scene, atlas, mut cache, mut system)?
+            child_cursor = tree.nodes[child_cursor.to_u64()].next_sibling
+        }
+    }
+    if paint_clip.is_some() {
+        commands.push(.PopClip)
+        let _ = scene.pop_content_mask()
+    }
+}
+
+pub struct Ui {
+    priv tree: LayoutTree
+    priv arena: RenderArena
+    priv text_system: TextSystem
+    priv view_cache: ViewCache
+}
+
+@derive(Copy, Eq)
+pub struct UiNode { pub value: u32 }
+
+pub trait IntoUi {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode
+}
+
+impl IntoUi for UiNode {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode { item }
+}
+
+pub fn Ui.is_cached(ui: Ui, key: str, version: u64) -> bool {
+    ui.view_cache.is_cached(key, version)
+}
+
+priv fn push_text_borrowed_ui(
+    mut ui: Ui, content: str, content_hash: u64, font: Font, font_size: Pixels, underline: bool,
+    text_color: Option<Rgba>
+) -> UiNode {
+    if !content.is_empty() && !content.contains("\n") && ui.text_system.hook.is_none() && !ui.text_system.fonts.is_empty() && ui.text_system.line_cache.len() < LINE_CACHE_MAX_ENTRIES {
+        if shape_single_run_cached_borrowed(mut ui.text_system, content, content_hash, font, font_size, underline) is .Some(hit) {
+            let layout_id = add_text_leaf(mut ui.tree, size(hit.min_width, hit.height), size(hit.max_width, hit.height))
+            push_arena_node(mut ui.arena, .Flex, .Visible, .Default, .None, text_color, .None, px(0.0), 1.0, hit.line_id, ARENA_NONE, .None, [], .None, .None, [])
+            return UiNode { value: layout_id.value.to_u32() }
+        }
+        let layout_id = ui.tree.add_leaf(LayoutStyle {})
+        push_arena_node(mut ui.arena, .Flex, .Visible, .Default, .None, text_color, .None, px(0.0), 1.0, ARENA_NONE, ARENA_NONE, .None, [], .None, .None, [])
+        return UiNode { value: layout_id.value.to_u32() }
+    }
+    let (shaped, min, max) = shape_element_text(content.clone(), font, font_size, underline, mut ui.text_system)
+    let layout_id = ui.tree.add_measured_leaf(LayoutStyle {}, min, max)
+    let text_idx = ui.arena.texts.len().to_u32()
+    ui.arena.texts.push(move shaped)
+    push_arena_node(mut ui.arena, .Flex, .Visible, .Default, .None, text_color, .None, px(0.0), 1.0, ARENA_NONE, text_idx, .None, [], .None, .None, [])
+    UiNode { value: layout_id.value.to_u32() }
+}
+
+priv fn push_text_default_shared_ui(
+    mut ui: Ui, content: SharedString, font_size: Pixels, text_color: Option<Rgba>
+) -> UiNode {
+    let raw = content.as_str()
+    if !raw.is_empty() && !content.has_newline() && ui.text_system.hook.is_none() && !ui.text_system.fonts.is_empty() && ui.text_system.line_cache.len() < LINE_CACHE_MAX_ENTRIES {
+        if shape_default_font_cached_borrowed(mut ui.text_system, raw, content.hash_value(), font_size) is .Some(hit) {
+            let layout_id = add_text_leaf(mut ui.tree, size(hit.min_width, hit.height), size(hit.max_width, hit.height))
+            ui.arena.nodes.push(ArenaNode {
+                display: .Flex, overflow: .Visible, cursor: .Default, background: .None, text_color,
+                border_color: .None, corner_radius: px(0.0), opacity: 1.0, cached_line_id: hit.line_id,
+                text_idx: ARENA_NONE, rare_idx: ARENA_NONE
+            })
+            return UiNode { value: layout_id.value.to_u32() }
+        }
+        let layout_id = ui.tree.add_leaf(LayoutStyle {})
+        ui.arena.nodes.push(ArenaNode {
+            display: .Flex, overflow: .Visible, cursor: .Default, background: .None, text_color,
+            border_color: .None, corner_radius: px(0.0), opacity: 1.0, cached_line_id: ARENA_NONE,
+            text_idx: ARENA_NONE, rare_idx: ARENA_NONE
+        })
+        return UiNode { value: layout_id.value.to_u32() }
+    }
+    push_text_borrowed_ui(mut ui, raw, content.hash_value(), Font {}, font_size, false, text_color)
+}
+
+pub fn Ui.text_shared(mut ui: Ui, content: SharedString) -> UiNode {
+    push_text_default_shared_ui(mut ui, content, px(16.0), .None)
+}
+
+pub fn Ui.text_shared_sized(mut ui: Ui, content: SharedString, font_size: Pixels) -> UiNode {
+    push_text_default_shared_ui(mut ui, content, font_size, .None)
+}
+
+pub fn Ui.text_shared_colored(mut ui: Ui, content: SharedString, font_size: Pixels, color: Rgba) -> UiNode {
+    push_text_default_shared_ui(mut ui, content, font_size, .Some(color))
+}
+
+pub fn Ui.text_str(mut ui: Ui, content: str) -> UiNode {
+    push_text_borrowed_ui(mut ui, content, hash_str_fnv64(content), Font {}, px(16.0), false, .None)
+}
+
+pub fn Ui.text_str_sized(mut ui: Ui, content: str, font_size: Pixels) -> UiNode {
+    push_text_borrowed_ui(mut ui, content, hash_str_fnv64(content), Font {}, font_size, false, .None)
+}
+
+pub fn Ui.text_str_colored(mut ui: Ui, content: str, font_size: Pixels, color: Rgba) -> UiNode {
+    push_text_borrowed_ui(mut ui, content, hash_str_fnv64(content), Font {}, font_size, false, .Some(color))
+}
+
+pub fn Ui.styled_text_shared(mut ui: Ui, content: SharedString, font_size: Pixels, default_color: Option<Rgba>, highlights: Vec<TextHighlight>) -> UiNode {
+    let raw = content.as_str()
+    if !raw.is_empty() && !content.has_newline() && ui.text_system.hook.is_none() && !ui.text_system.fonts.is_empty() && ui.text_system.line_cache.len() < LINE_CACHE_MAX_ENTRIES {
+        if shape_default_font_cached_borrowed(mut ui.text_system, raw, content.hash_value(), font_size) is .Some(hit) {
+            let layout_id = add_text_leaf(mut ui.tree, size(hit.min_width, hit.height), size(hit.max_width, hit.height))
+            push_styled_text_arena_node(mut ui.arena, .Flex, .Visible, .Default, .None, default_color, .None, px(0.0), 1.0, hit.line_id, ARENA_NONE, .None, [], highlights)
+            return UiNode { value: layout_id.value.to_u32() }
+        }
+        let layout_id = ui.tree.add_leaf(LayoutStyle {})
+        push_arena_node(mut ui.arena, .Flex, .Visible, .Default, .None, default_color, .None, px(0.0), 1.0, ARENA_NONE, ARENA_NONE, .None, [], .None, .None, [])
+        return UiNode { value: layout_id.value.to_u32() }
+    }
+    let (shaped, min, max) = shape_element_text(content.to_owned_str(), Font {}, font_size, false, mut ui.text_system)
+    let out_shaped = if move shaped is .Inline { content: c, lines } {
+        ElementText.Highlighted { content: c, lines, highlights: highlights.clone() }
+    } else { ElementText.Inline { content: "", lines: [] } }
+    let layout_id = ui.tree.add_measured_leaf(LayoutStyle {}, min, max)
+    let text_idx = ui.arena.texts.len().to_u32()
+    ui.arena.texts.push(move out_shaped)
+    push_arena_node(mut ui.arena, .Flex, .Visible, .Default, .None, default_color, .None, px(0.0), 1.0, ARENA_NONE, text_idx, .None, [], .None, .None, [])
+    UiNode { value: layout_id.value.to_u32() }
+}
+
+pub fn Ui.cached_miss(mut ui: Ui, move key: str, version: u64, node: UiNode) -> UiNode {
+    let layout_id = LayoutId { value: node.value.to_u64() }
+    let recorded_layout = layout_node_style(ui.tree, layout_id)
+    set_arena_cache_info(mut ui.arena, layout_id.value, .Miss { key, version, layout_style: move recorded_layout })
+    node
+}
+
+pub fn Ui.cached_hit(mut ui: Ui, move key: str, version: u64, move style: Style) -> UiNode {
+    if view_cache_take_prev(mut ui.view_cache, key, version) is .Some(entry) {
+        let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+        let display = layout.display
+        let overflow = layout.overflow
+        let zero_edges = Edges { top: Length.Px(0.0), right: Length.Px(0.0), bottom: Length.Px(0.0), left: Length.Px(0.0) }
+        layout.padding = zero_edges
+        if !layout.rare.is_empty() { layout.rare[0].border = zero_edges }
+        let es = entry.bounds.size()
+        let intrinsic = size(es.width.value, es.height.value)
+        let layout_id = ui.tree.add_measured_leaf(move layout, intrinsic, intrinsic)
+        push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .None, .None, [.Hit { key, version, entry, fallback: [] }])
+        return UiNode { value: layout_id.value.to_u32() }
+    }
+    let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+    let display = layout.display
+    let overflow = layout.overflow
+    let layout_id = ui.tree.add_leaf(move layout)
+    push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .None, .None, [])
+    UiNode { value: layout_id.value.to_u32() }
+}
+
+impl IntoUi for Div {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        let Div { element_id, style, contents, first_child, last_child, child_count } = move item
+        for child in move contents {
+            let cid = child.into_ui(mut ui).value
+            if first_child == LAYOUT_NONE {
+                first_child = cid
+            } else {
+                ui.tree.nodes[last_child.to_u64()].next_sibling = cid
+            }
+            last_child = cid
+            child_count += 1
+        }
+        let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+        let display = layout.display
+        let overflow = layout.overflow
+        let layout_id = layout_add_node_linked(mut ui.tree, move layout, first_child, last_child, child_count)
+        if element_id.is_none() && shadows.is_empty() {
+            ui.arena.nodes.push(ArenaNode {
+                display, overflow, cursor, background, text_color, border_color, corner_radius, opacity,
+                cached_line_id: ARENA_NONE, text_idx: ARENA_NONE, rare_idx: ARENA_NONE
+            })
+        } else {
+            push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+        }
+        UiNode { value: layout_id.value.to_u32() }
+    }
+}
+
+impl IntoUi for AnyElement {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        match move item {
+            .Div(div) => div.into_ui(mut ui)
+            .Text(text) => text.into_ui(mut ui)
+            .StyledText(st) => st.into_ui(mut ui)
+            .Canvas(canvas) => canvas.into_ui(mut ui)
+            .Img(image) => image.into_ui(mut ui)
+            .Svg(svg) => svg.into_ui(mut ui)
+            .Anchored(anchored) => anchored.into_ui(mut ui)
+            .Cached(cached_el) => {
+                let CachedElement { key, version, style, has_outer_style, child } = move cached_el
+                if view_cache_take_prev(mut ui.view_cache, key, version) is .Some(entry) {
+                    let outer_style = if has_outer_style { style } else { Style { layout: entry.layout_style.clone() } }
+                    let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move outer_style
+                    let display = layout.display
+                    let overflow = layout.overflow
+                    let zero_edges = Edges { top: Length.Px(0.0), right: Length.Px(0.0), bottom: Length.Px(0.0), left: Length.Px(0.0) }
+                    layout.padding = zero_edges
+                    if !layout.rare.is_empty() { layout.rare[0].border = zero_edges }
+                    let es = entry.bounds.size()
+                    let intrinsic = size(es.width.value, es.height.value)
+                    let layout_id = ui.tree.add_measured_leaf(move layout, intrinsic, intrinsic)
+                    push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .None, .None, [.Hit { key, version, entry, fallback: move child }])
+                    return UiNode { value: layout_id.value.to_u32() }
+                }
+                for inner in move child {
+                    let inner_node = inner.into_ui(mut ui)
+                    if has_outer_style {
+                        let w = Div { element_id: .None, style, contents: [], first_child: inner_node.value, last_child: inner_node.value, child_count: 1 }.into_ui(mut ui)
+                        return ui.cached_miss(key, version, w)
+                    }
+                    return ui.cached_miss(key, version, inner_node)
+                }
+                let empty = Div { element_id: .None, style, contents: [], first_child: LAYOUT_NONE, last_child: LAYOUT_NONE, child_count: 0 }.into_ui(mut ui)
+                ui.cached_miss(key, version, empty)
+            }
+        }
+    }
+}
+
+impl IntoUi for TextElement {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        let TextElement { content, element_id, style, font, font_size, underline } = move item
+        let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+        let display = layout.display
+        let overflow = layout.overflow
+        if !content.is_empty() && !content.contains("\n") && ui.text_system.hook.is_none() && !ui.text_system.fonts.is_empty() && ui.text_system.line_cache.len() < LINE_CACHE_MAX_ENTRIES {
+            if shape_single_run_cached(mut ui.text_system, move content, font, font_size, underline) is .Some(hit) {
+                let layout_id = ui.tree.add_measured_leaf(move layout, size(hit.min_width, hit.height), size(hit.max_width, hit.height))
+                push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, hit.line_id, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+                return UiNode { value: layout_id.value.to_u32() }
+            }
+            let layout_id = ui.tree.add_leaf(move layout)
+            push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+            return UiNode { value: layout_id.value.to_u32() }
+        }
+        let (shaped, min, max) = shape_element_text(move content, font, font_size, underline, mut ui.text_system)
+        let layout_id = ui.tree.add_measured_leaf(move layout, min, max)
+        let text_idx = ui.arena.texts.len().to_u32()
+        ui.arena.texts.push(move shaped)
+        push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, text_idx, move element_id, move shadows, .None, .None, [])
+        UiNode { value: layout_id.value.to_u32() }
+    }
+}
+
+impl IntoUi for StyledTextElement {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        let StyledTextElement { content, highlights, element_id, style, font, font_size, underline } = move item
+        let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+        let display = layout.display
+        let overflow = layout.overflow
+        if !content.is_empty() && !content.contains("\n") && ui.text_system.hook.is_none() && !ui.text_system.fonts.is_empty() && ui.text_system.line_cache.len() < LINE_CACHE_MAX_ENTRIES {
+            if shape_single_run_cached(mut ui.text_system, move content, font, font_size, underline) is .Some(hit) {
+                let layout_id = ui.tree.add_measured_leaf(move layout, size(hit.min_width, hit.height), size(hit.max_width, hit.height))
+                push_styled_text_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, hit.line_id, ARENA_NONE, move element_id, move shadows, highlights)
+                return UiNode { value: layout_id.value.to_u32() }
+            }
+            let layout_id = ui.tree.add_leaf(move layout)
+            push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, move element_id, move shadows, .None, .None, [])
+            return UiNode { value: layout_id.value.to_u32() }
+        }
+        let (shaped, min, max) = shape_element_text(move content, font, font_size, underline, mut ui.text_system)
+        let out_shaped = if move shaped is .Inline { content: c, lines } {
+            ElementText.Highlighted { content: c, lines, highlights }
+        } else { ElementText.Inline { content: "", lines: [] } }
+        let layout_id = ui.tree.add_measured_leaf(move layout, min, max)
+        let text_idx = ui.arena.texts.len().to_u32()
+        ui.arena.texts.push(move out_shaped)
+        push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, text_idx, move element_id, move shadows, .None, .None, [])
+        UiNode { value: layout_id.value.to_u32() }
+    }
+}
+
+impl IntoUi for Canvas {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        let Canvas { style, callback, .. } = move item
+        let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+        let display = layout.display
+        let overflow = layout.overflow
+        let layout_id = ui.tree.add_leaf(move layout)
+        push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .Some(.Canvas(callback)), .None, [])
+        UiNode { value: layout_id.value.to_u32() }
+    }
+}
+
+impl IntoUi for Img {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        let SpriteElement { source_key, fit, tint, style } = move item.sprite
+        let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+        let display = layout.display
+        let overflow = layout.overflow
+        let layout_id = ui.tree.add_leaf(move layout)
+        push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .Some(.Sprite { source_key, fit, tint, monochrome: false }), .None, [])
+        UiNode { value: layout_id.value.to_u32() }
+    }
+}
+
+impl IntoUi for Svg {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        let SpriteElement { source_key, fit, tint, style } = move item.sprite
+        let Style { layout, background, text_color, border_color, corner_radius, shadows, opacity, cursor } = move style
+        let display = layout.display
+        let overflow = layout.overflow
+        let layout_id = ui.tree.add_leaf(move layout)
+        push_arena_node(mut ui.arena, display, overflow, cursor, background, text_color, border_color, corner_radius, opacity, ARENA_NONE, ARENA_NONE, .None, move shadows, .Some(.Sprite { source_key, fit, tint, monochrome: true }), .None, [])
+        UiNode { value: layout_id.value.to_u32() }
+    }
+}
+
+impl IntoUi for Anchored {
+    fn into_ui(move item: Self, mut ui: Ui) -> UiNode {
+        let Anchored { placement, container } = move item
+        let node = container.into_ui(mut ui)
+        set_arena_anchor(mut ui.arena, node.value.to_u64(), placement)
+        node
+    }
+}
+
+priv fn finish_render_arena(mut window: Window, root_id: LayoutId) -> PaintFrame fails { LayoutError, ElementError } {
+    let viewport = window.viewport_size()
+    let _ = window.ui.tree.compute_layout(root_id, size<AvailableSpace>(.Definite(viewport.width.value), .Definite(viewport.height.value)))?
+    let viewport_bounds = Bounds.new(point(px(0.0), px(0.0)), viewport)
+    let hitboxes: Vec<Hitbox> = []
+    let commands: Vec<PaintCommand> = []
+    let placement = PaintPlacement { clip: viewport_bounds, viewport: viewport_bounds, translation: point(px(0.0), px(0.0)) }
+    window.scene.clear()
+    window.scene.push_content_mask(viewport_bounds)
+    render_arena_node(root_id, window.ui.tree, mut window.ui.arena, placement, rgb(0x000000), 1.0, mut hitboxes, mut commands, mut window.scene, window.sprite_atlas, mut window.ui.view_cache, mut window.ui.text_system)?
+    window.deferred.flush(mut window.scene)
+    let _ = window.scene.pop_content_mask()
+    let frame = PaintFrame { window_id: window.id(), viewport: viewport_bounds, hitboxes, commands, batches: window.scene.finish() }
+    update_hitboxes(mut window, frame.hitboxes)
+    window.ui.text_system.finish_frame()
+    window.ui.view_cache.finish_frame()
+    let _ = window.refresh()
+    frame
+}
+
+pub fn Window.begin_ui(mut window: Window) {
+    window.ui.tree.clear()
+    window.ui.arena.clear()
+}
+
+pub fn Window.finish_ui(mut window: Window, root: UiNode) -> PaintFrame fails { LayoutError, ElementError } {
+    finish_render_arena(mut window, LayoutId { value: root.value.to_u64() })?
+}
+
+pub fn Window.render_ui<E: IntoUi>(mut window: Window, build: fn(mut Ui) -> E) -> PaintFrame fails { LayoutError, ElementError } {
+    window.begin_ui()
+    let root = build(mut window.ui).into_ui(mut window.ui)
+    window.finish_ui(root)?
+}
+
+pub fn Window.render<E: IntoElement>(mut window: Window, move element: E) -> PaintFrame fails { LayoutError, ElementError } {
+    window.begin_ui()
+    window.child_scratch.clear()
+    let root_id = request_into_arena(element.into_element(), mut window.ui.tree, mut window.ui.arena, mut window.child_scratch, mut window.ui.text_system, window.ui.view_cache)?
+    finish_render_arena(mut window, root_id)?
+}

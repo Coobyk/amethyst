@@ -1,0 +1,17 @@
+{
+  "name": "blood-ui-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "registry": "node -e \"require('fs').rmSync('public/r',{recursive:true,force:true})\" && shadcn build registry.json --cwd .. --output site/public/r",
+    "dev": "npm run registry && astro dev",
+    "build": "npm run registry && astro build",
+    "preview": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "astro": "^5.18.2",
+    "shadcn": "^4.24.1",
+    "wrangler": "^4.177.0"
+  }
+}

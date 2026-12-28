@@ -1,0 +1,88 @@
+namespace bloodui
+
+pub linear struct TestAppContext {
+    pub app: App
+    pub clipboard: Clipboard
+    priv windows: Vec<Window>
+}
+
+pub fn TestAppContext.new() -> TestAppContext {
+    TestAppContext { app: App.new(), clipboard: Clipboard.new(), windows: [] }
+}
+
+pub fn TestAppContext.close(move cx: TestAppContext) {
+    let TestAppContext { app, .. } = move cx
+    app.close()
+}
+
+pub fn TestAppContext.open_window(mut cx: TestAppContext, options: WindowOptions) -> WindowId fails { WindowError } {
+    let id = WindowId { value: cx.windows.len() }
+    let window = provide { HeadlessHost } { PlatformHost.open(id, options)? }
+    cx.windows.push(move window)
+    id
+}
+
+pub fn TestAppContext.window(cx: TestAppContext, id: WindowId) -> Option<view Window> {
+    cx.windows.get_view(id.value)
+}
+
+pub fn TestAppContext.update_window<T>(mut cx: TestAppContext, id: WindowId, update: |mut Window| -> T from {} fails E) -> T fails { WindowError, E } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    update(mut cx.windows[id.value])?
+}
+
+pub fn TestAppContext.render_window<E: IntoElement>(mut cx: TestAppContext, id: WindowId, move element: E) -> PaintFrame fails { WindowError, LayoutError, ElementError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    cx.windows[id.value].render(move element)?
+}
+
+pub fn TestAppContext.render_window_ui<E: IntoUi>(mut cx: TestAppContext, id: WindowId, build: fn(mut Ui) -> E) -> PaintFrame fails { WindowError, LayoutError, ElementError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    cx.windows[id.value].render_ui(build)?
+}
+
+pub fn TestAppContext.simulate_click(mut cx: TestAppContext, id: WindowId, point: Point<Pixels>) -> (MouseDispatch, MouseDispatch) fails { WindowError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    let down = cx.windows[id.value].dispatch_mouse(.Down(MouseDownEvent { position: point, button: .Left }), mut cx.app)
+    let up = cx.windows[id.value].dispatch_mouse(.Up(MouseUpEvent { position: point, button: .Left }), mut cx.app)
+    (down, up)
+}
+
+pub fn TestAppContext.simulate_mouse_move(mut cx: TestAppContext, id: WindowId, point: Point<Pixels>) -> MouseDispatch fails { WindowError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    cx.windows[id.value].dispatch_mouse(.Move(MouseMoveEvent { position: point }), mut cx.app)
+}
+
+pub fn TestAppContext.simulate_scroll(mut cx: TestAppContext, id: WindowId, event: ScrollWheelEvent) -> MouseDispatch fails { WindowError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    cx.windows[id.value].dispatch_mouse(.Scroll(event), mut cx.app)
+}
+
+pub fn TestAppContext.simulate_keystroke(mut cx: TestAppContext, id: WindowId, spec: str) -> KeyDispatch fails { WindowError, KeystrokeError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    let keystroke = Keystroke.parse(spec)?
+    cx.windows[id.value].dispatch_key_down(KeyDownEvent { keystroke }, mut cx.app)
+}
+
+pub fn TestAppContext.resize_window(mut cx: TestAppContext, id: WindowId, viewport: Size<Pixels>) -> bool fails { WindowError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    provide { HeadlessHost } { PlatformHost.resize(mut cx.windows[id.value], viewport)? }
+}
+
+pub fn TestAppContext.invalidate_window(mut cx: TestAppContext, id: WindowId) -> () fails { WindowError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    cx.windows[id.value].invalidate()
+}
+
+pub fn TestAppContext.refresh_window(mut cx: TestAppContext, id: WindowId) -> bool fails { WindowError } {
+    if id.value >= cx.windows.len() { fail .MissingWindow }
+    provide { HeadlessHost } { PlatformHost.refresh(mut cx.windows[id.value]) }
+}
+
+pub fn TestAppContext.refresh_windows(mut cx: TestAppContext) -> u64 {
+    let refreshed: u64 = 0
+    for i in 0..cx.windows.len() {
+        if (provide { HeadlessHost } { PlatformHost.refresh(mut cx.windows[i]) }) { refreshed += 1 }
+    }
+    refreshed
+}

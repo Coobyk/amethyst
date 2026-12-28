@@ -1,0 +1,179 @@
+namespace amethyst.bui
+
+pub fn to_rgba(c: ui.Color) -> bloodui.Rgba {
+    bloodui.Rgba { r: c.r, g: c.g, b: c.b, a: c.a }
+}
+
+pub fn tx(move s: str, size: f32, color: bloodui.Rgba) -> bloodui.TextElement {
+    bloodui.text(move s).font_size(bloodui.px(size)).text_color(color)
+}
+
+pub fn tx_full(move s: str, size: f32, color: bloodui.Rgba) -> bloodui.TextElement {
+    bloodui.text(move s).font_size(bloodui.px(size)).text_color(color).w(.Percent(1.0))
+}
+
+fn eid(move s: str) -> bloodui.ElementId {
+    bloodui.ElementId.new(move s)
+}
+
+fn icon_btn(move id: str, move glyph: str, p: amethyst.theme.Palette, on: bool) -> bloodui.Div {
+    let col = if on { to_rgba(p.accent) } else { to_rgba(p.muted) }
+    bloodui.div()
+        .id(eid(move id))
+        .flex().items_center().justify_center()
+        .w(.Px(32.0)).h(.Px(32.0)).rounded(6.0)
+        .child(tx(move glyph, 16.0, col))
+}
+
+fn ribbon(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    let bg = to_rgba(p.panel)
+    let sep = to_rgba(p.border)
+    bloodui.div()
+        .flex().flex_col().items_center().flex_shrink_0()
+        .w(.Px(amethyst.theme.RIBBON_W)).h_full()
+        .bg(bg)
+        .pt(8.0).gap(6.0)
+        .child(icon_btn("sidebar", "◧", p, s.sidebar))
+        .child(icon_btn("new", "＋", p, false))
+        .child(icon_btn("palette", "⌘", p, false))
+        .child(icon_btn("search", "⌕", p, false))
+        .child(icon_btn("settings", "⚙", p, false))
+}
+
+fn sidebar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    if !s.sidebar { return bloodui.div() }
+    let bg = to_rgba(p.panel)
+    let sep = to_rgba(p.border)
+    let head = to_rgba(p.muted)
+    let list = bloodui.div().flex().flex_col().gap(1.0).p(6.0)
+    for f in s.files {
+        let selected = amethyst.current_tab(s) is .Some(t) && t == f
+        let row_bg = if selected { to_rgba(p.selected) } else { to_rgba(p.panel) }
+        let row = bloodui.div()
+            .id(eid("open:${f}"))
+            .flex().items_center().h(.Px(25.0)).px(8.0).rounded(6.0)
+            .bg(row_bg)
+            .child(tx_full(amethyst.util.stem(f.clone()), 13.0, to_rgba(p.text)))
+        list = list.child(row)
+    }
+    bloodui.div()
+        .flex().flex_col().flex_shrink_0()
+        .w(.Px(s.sidebar_w)).h_full()
+        .bg(bg)
+        .child(bloodui.div().flex().items_center().h(.Px(40.0)).px(10.0)
+            .child(tx("FILES", 12.0, head)))
+        .child(list.overflow_hidden())
+}
+
+fn heading_size(level: u64) -> f32 {
+    match level {
+        1u64 => amethyst.theme.HEADING_H1
+        2u64 => amethyst.theme.HEADING_H2
+        3u64 => amethyst.theme.HEADING_H3
+        4u64 => amethyst.theme.HEADING_H4
+        5u64 => amethyst.theme.HEADING_H5
+        _ => amethyst.theme.HEADING_H6
+    }
+}
+
+fn note_view(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    let path = amethyst.current_tab(s) ?? ""
+    if path.len() == 0u64 {
+        return bloodui.div().flex().flex_1().items_center().justify_center()
+            .child(tx("No note open", 15.0, to_rgba(p.muted)))
+    }
+    let text = amethyst.active_text(s)
+    let (props, body_text) = amethyst.frontmatter.split(text)
+    let doc = amethyst.markdown.parse(body_text)
+    let col = bloodui.div().flex().flex_col().gap(6.0).w(.Px(700.0))
+    for b in doc.blocks {
+        match b.kind {
+            .Heading => {
+                col = col.child(tx_full(b.text.clone(), heading_size(b.level), to_rgba(p.text)))
+            }
+            .Bullet => {
+                col = col.child(tx_full("• ${b.text}", 16.0, to_rgba(p.text)))
+            }
+            .Ordered => {
+                col = col.child(tx_full("1. ${b.text}", 16.0, to_rgba(p.text)))
+            }
+            .Task => {
+                col = col.child(tx_full("${if b.checked { "☑" } else { "☐" }} ${b.text}", 16.0, to_rgba(p.text)))
+            }
+            .Quote => {
+                col = col.child(bloodui.div().pl(12.0).border_1().border_color(to_rgba(p.border))
+                    .child(tx_full(b.text.clone(), 16.0, to_rgba(p.muted))))
+            }
+            .Code => {
+                col = col.child(bloodui.div().p(10.0).rounded(6.0).bg(to_rgba(p.code_bg))
+                    .child(tx_full(b.text.clone(), 13.0, to_rgba(p.text))))
+            }
+            .Rule => {
+                col = col.child(bloodui.div().h(.Px(1.0)).w_full().bg(to_rgba(p.border)))
+            }
+            _ => {
+                col = col.child(tx_full(b.text.clone(), 16.0, to_rgba(p.text)))
+            }
+        }
+    }
+    bloodui.div().flex().flex_col().flex_1().overflow_scroll().px(32.0).py(32.0)
+        .child(col)
+}
+
+fn tabbar(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    let bg = to_rgba(p.panel)
+    let sep = to_rgba(p.border)
+    let api = amethyst.active_pane(s)
+    let row = bloodui.div().flex().flex_row().items_center().gap(2.0).px(6.0).h_full()
+    if s.panes.len() > 0u64 {
+        let pane = s.panes[api]
+        for ti in 0..pane.tabs.len() {
+            let t = pane.tabs[ti]
+            let selected = ti == pane.active
+            let bgc = if selected { to_rgba(p.tab_active) } else { to_rgba(p.panel) }
+            let col = if selected { to_rgba(p.text) } else { to_rgba(p.muted) }
+            let label = amethyst.tab_title(t.path.clone(), t.view)
+            row = row.child(bloodui.div()
+                .id(eid("tab:${api}:${ti}"))
+                .flex().items_center().h(.Px(32.0)).px(12.0).rounded(6.0)
+                .bg(bgc)
+                .child(tx(label, 13.0, col)))
+        }
+    }
+    bloodui.div().flex().flex_row().flex_shrink_0().w_full().h(.Px(amethyst.theme.HEADER_H))
+        .bg(bg)
+        .child(row)
+}
+
+fn center(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    let bg = to_rgba(p.bg)
+    bloodui.div().flex().flex_col().flex_1().h_full().bg(bg)
+        .child(tabbar(s, p))
+        .child(note_view(s, p))
+}
+
+fn status(s: amethyst.App, p: amethyst.theme.Palette) -> bloodui.Div {
+    let path = amethyst.current_tab(s) ?? ""
+    let text = amethyst.active_text(s)
+    let words = amethyst.markdown.count_words(text.clone())
+    let chars = text.len()
+    let label = if words == 0u64 && chars == 0u64 { "".clone() } else {
+        "${amethyst.theme.format_count(words)} ${amethyst.theme.plural(words, "word", "words")}  ${amethyst.theme.format_count(chars)} ${amethyst.theme.plural(chars, "character", "characters")}"
+    }
+    bloodui.div().flex().flex_row().items_center().justify_end()
+        .h(.Px(22.0)).w_full().px(12.0).gap(10.0)
+        .bg(to_rgba(p.panel))
+        .child(tx(label, 12.0, to_rgba(p.muted)))
+}
+
+pub fn view(s: amethyst.App) -> bloodui.Div {
+    let p = amethyst.theme.th(s.dark)
+    let bg = to_rgba(p.bg)
+    let body = bloodui.div().flex().flex_row().flex_1().w_full()
+        .child(ribbon(s, p))
+        .child(sidebar(s, p))
+        .child(center(s, p))
+    bloodui.div().flex().flex_col().size_full().bg(bg).text_color(to_rgba(p.text))
+        .child(body)
+        .child(status(s, p))
+}

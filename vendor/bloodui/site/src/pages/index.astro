@@ -1,0 +1,75 @@
+---
+import { Code } from "astro:components";
+import Base from "../layouts/Base.astro";
+import { loadItems } from "../lib/registry";
+
+const items = loadItems();
+const install = `git clone https://github.com/Mail-0/BloodUI
+cd BloodUI/cli
+blood build --release -o ~/.local/bin/blood-ui`;
+const usage = `blood-ui init
+blood-ui add button card`;
+const example = `namespace app
+
+pub fn deploy_card(theme: app.ui.Theme) -> bloodui.Div {
+    app.ui.card(theme).w(.Px(360.0))
+        .child(app.ui.card_header()
+            .child(app.ui.card_title("Deployments", theme))
+            .child(app.ui.card_description("Ship the latest build.", theme)))
+        .child(app.ui.card_footer()
+            .child(app.ui.Button.new("Deploy", theme))
+            .child(app.ui.Button.new("Cancel", theme).variant(.Outline)))
+}`;
+---
+<Base title="BloodUI: native app UI kit for Blood">
+  <section class="hero">
+    <p class="eyebrow">Native app UI kit for <a href="https://blood-lang.org">Blood</a></p>
+    <h1>Copy it.<br /><span class="red">Own it.</span></h1>
+    <p class="lede">BloodUI is a UI kit for native Blood apps, not a web kit. Components are plain <code>.blood</code> files that build BloodUI element trees for native windows and headless tests. This site hosts the docs and registry; the <code>blood-ui</code> CLI copies files into your package and renames the namespace, and <code>npx shadcn add</code> works too.</p>
+    <div class="cta">
+      <a class="button" href="/docs">Get started</a>
+      <a class="ghost" href="/components">Browse the registry</a>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div>
+      <h3>1. Build the CLI</h3>
+      <Code code={install} lang="sh" theme="github-dark-default" />
+    </div>
+    <div>
+      <h3>2. Add components</h3>
+      <Code code={usage} lang="sh" theme="github-dark-default" />
+      <p>Files land in <code>ui/</code> as <code>namespace &lt;package&gt;.ui</code>. Dependencies like <code>theme</code> come along automatically.</p>
+    </div>
+  </section>
+
+  <h2>Use them like your own code</h2>
+  <Code code={example} lang="rust" theme="github-dark-default" />
+
+  <h2>In the registry ({items.length})</h2>
+  <table>
+    <thead><tr><th>Item</th><th>Description</th><th>Install</th></tr></thead>
+    <tbody>
+      {items.map((item) => (
+        <tr>
+          <td><a href={`/components/${item.name}`}>{item.name}</a></td>
+          <td>{item.description}</td>
+          <td><code>blood-ui add {item.name}</code></td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</Base>
+
+<style>
+  .hero { padding: 24px 0 32px; }
+  .eyebrow { text-transform: uppercase; letter-spacing: 0.12em; font-size: 12px; color: var(--ink-3); }
+  .lede { font-size: 17px; }
+  .cta { display: flex; gap: 16px; margin-top: 32px; flex-wrap: wrap; }
+  .button, .ghost { padding: 10px 18px; text-decoration: none; border: 1px solid var(--red); font-weight: 500; }
+  .button { background: var(--red); color: #fff; }
+  .button:hover { background: var(--danger); color: #fff; }
+  .ghost { border-color: var(--rule); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; margin-top: 32px; }
+</style>

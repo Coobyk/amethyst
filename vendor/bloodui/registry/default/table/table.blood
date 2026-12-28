@@ -1,0 +1,98 @@
+namespace bloodui.kit
+
+pub fn table(theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .bg(theme.background)
+        .text_color(theme.foreground)
+        .border_1()
+        .border_color(theme.border)
+        .rounded(theme.radius)
+        .overflow_hidden()
+}
+
+pub fn table_header(theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .bg(theme.muted)
+}
+
+pub fn table_body() -> bloodui.Div {
+    bloodui.div().flex().flex_col().w_full()
+}
+
+pub fn table_footer(theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .bg(theme.muted)
+}
+
+pub fn table_row(theme: Theme) -> bloodui.Div {
+    let bottom = bloodui.Edges<bloodui.Length> {
+        top: .Px(0.0)
+        right: .Px(0.0)
+        bottom: .Px(1.0)
+        left: .Px(0.0)
+    }
+    bloodui.Styled.refine(
+        bloodui.div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .min_h(.Px(40.0))
+            .px(12.0)
+            .gap(12.0)
+            .border_color(theme.border),
+        .Border(bottom)
+    )
+}
+
+pub fn table_row_selected(theme: Theme) -> bloodui.Div {
+    table_row(theme).bg(theme.muted)
+}
+
+pub fn table_head(move label: str, theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .py(10.0)
+        .text_color(theme.muted_foreground)
+        .child(bloodui.text(move label).font_size(bloodui.px(13.0)).text_color(theme.muted_foreground))
+}
+
+pub fn table_cell<E: bloodui.IntoElement>(move content: E) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .py(10.0)
+        .child(move content)
+}
+
+pub fn table_cell_text(move content: str, theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .py(10.0)
+        .text_color(theme.foreground)
+        .child(bloodui.text(move content).font_size(bloodui.px(14.0)).text_color(theme.foreground))
+}
+
+pub fn table_caption(move caption: str, theme: Theme) -> bloodui.Div {
+    bloodui.div()
+        .flex()
+        .justify_center()
+        .w_full()
+        .py(10.0)
+        .text_color(theme.muted_foreground)
+        .child(bloodui.text(move caption).font_size(bloodui.px(13.0)).text_color(theme.muted_foreground))
+}

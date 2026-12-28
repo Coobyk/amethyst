@@ -1,0 +1,68 @@
+namespace bloodui.kit
+
+@derive(Copy, Eq)
+pub enum BadgeVariant { Default, Secondary, Destructive, Outline }
+
+pub struct Badge {
+    priv label: str
+    priv theme: Theme
+    priv variant: BadgeVariant = .Default
+    priv element_id: Option<str> = .None
+}
+
+pub fn Badge.new(move label: str, theme: Theme) -> Badge {
+    Badge { label, theme: theme.clone() }
+}
+
+pub fn Badge.variant(move badge: Badge, variant: BadgeVariant) -> Badge {
+    badge.variant = variant
+    badge
+}
+
+pub fn Badge.id(move badge: Badge, move id: str) -> Badge {
+    badge.element_id = .Some(move id)
+    badge
+}
+
+pub fn Badge.into_div(move badge: Badge) -> bloodui.Div {
+    let Badge { label, theme, variant, element_id } = move badge
+    let root = bloodui.div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .h(.Px(22.0))
+        .px(10.0)
+        .rounded_full()
+
+    if element_id is .Some(id) {
+        root = root.id(bloodui.ElementId.new(move id))
+    }
+
+    let fg = match variant {
+        .Default => {
+            root = root.bg(theme.primary)
+            theme.primary_foreground
+        }
+        .Secondary => {
+            root = root.bg(theme.secondary)
+            theme.secondary_foreground
+        }
+        .Destructive => {
+            root = root.bg(theme.destructive)
+            theme.destructive_foreground
+        }
+        .Outline => {
+            root = root.border_1().border_color(theme.border)
+            theme.foreground
+        }
+    }
+
+    root.text_color(fg)
+        .child(bloodui.text(move label).font_size(bloodui.px(12.0)).text_color(fg))
+}
+
+impl bloodui.IntoElement for Badge {
+    fn into_element(move item: Self) -> bloodui.AnyElement { item.into_div().into_element() }
+}

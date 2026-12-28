@@ -1,0 +1,19 @@
+namespace bloodui.kit
+
+test "progress clamps fraction and paints track plus indicator" {
+    let theme = Theme.dark()
+    let window = kit_window(200.0, 60.0)?
+
+    assert Progress.new(-10.0, theme).fraction() == 0.0
+    assert Progress.new(50.0, theme).fraction() == 0.5
+    assert Progress.new(150.0, theme).fraction() == 1.0
+    assert Progress.new(10.0, theme).max(0.0).fraction() == 0.0
+
+    let frame = window.render(Progress.new(50.0, theme).id("progress.sync"))?
+    assert frame.hitboxes[0].bounds.size() == bloodui.size(bloodui.px(200.0), bloodui.px(8.0))
+    let .Quad { background, .. } = frame.commands[0] else { assert false; return }
+    assert background == .Some(theme.secondary)
+    let .Quad { bounds, background, .. } = frame.commands[2] else { assert false; return }
+    assert background == .Some(theme.primary)
+    assert bounds.size() == bloodui.size(bloodui.px(100.0), bloodui.px(8.0))
+}

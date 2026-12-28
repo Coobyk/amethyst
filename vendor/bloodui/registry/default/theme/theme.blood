@@ -1,0 +1,98 @@
+namespace bloodui.kit
+
+@derive(Copy, Eq)
+pub enum ThemeMode { Light, Dark }
+
+@derive(Eq)
+pub struct Theme {
+    pub mode: ThemeMode
+    pub background: bloodui.Rgba
+    pub foreground: bloodui.Rgba
+    pub card: bloodui.Rgba
+    pub card_foreground: bloodui.Rgba
+    pub popover: bloodui.Rgba
+    pub popover_foreground: bloodui.Rgba
+    pub primary: bloodui.Rgba
+    pub primary_foreground: bloodui.Rgba
+    pub secondary: bloodui.Rgba
+    pub secondary_foreground: bloodui.Rgba
+    pub muted: bloodui.Rgba
+    pub muted_foreground: bloodui.Rgba
+    pub accent: bloodui.Rgba
+    pub accent_foreground: bloodui.Rgba
+    pub destructive: bloodui.Rgba
+    pub destructive_foreground: bloodui.Rgba
+    pub border: bloodui.Rgba
+    pub input: bloodui.Rgba
+    pub ring: bloodui.Rgba
+    pub radius: f32
+}
+
+impl bloodui.Global for Theme { fn key() -> str { "bloodui.kit.theme" } }
+
+pub fn Theme.light() -> Theme {
+    Theme {
+        mode: .Light
+        background: bloodui.rgb(0xFFFFFF)
+        foreground: bloodui.rgb(0x09090B)
+        card: bloodui.rgb(0xFFFFFF)
+        card_foreground: bloodui.rgb(0x09090B)
+        popover: bloodui.rgb(0xFFFFFF)
+        popover_foreground: bloodui.rgb(0x09090B)
+        primary: bloodui.rgb(0x18181B)
+        primary_foreground: bloodui.rgb(0xFAFAFA)
+        secondary: bloodui.rgb(0xF4F4F5)
+        secondary_foreground: bloodui.rgb(0x18181B)
+        muted: bloodui.rgb(0xF4F4F5)
+        muted_foreground: bloodui.rgb(0x71717A)
+        accent: bloodui.rgb(0xF4F4F5)
+        accent_foreground: bloodui.rgb(0x18181B)
+        destructive: bloodui.rgb(0xDC1F3A)
+        destructive_foreground: bloodui.rgb(0xFAFAFA)
+        border: bloodui.rgb(0xE4E4E7)
+        input: bloodui.rgb(0xE4E4E7)
+        ring: bloodui.rgb(0x18181B)
+        radius: 8.0
+    }
+}
+
+pub fn Theme.dark() -> Theme {
+    Theme {
+        mode: .Dark
+        background: bloodui.rgb(0x09090B)
+        foreground: bloodui.rgb(0xFAFAFA)
+        card: bloodui.rgb(0x09090B)
+        card_foreground: bloodui.rgb(0xFAFAFA)
+        popover: bloodui.rgb(0x09090B)
+        popover_foreground: bloodui.rgb(0xFAFAFA)
+        primary: bloodui.rgb(0xFAFAFA)
+        primary_foreground: bloodui.rgb(0x18181B)
+        secondary: bloodui.rgb(0x27272A)
+        secondary_foreground: bloodui.rgb(0xFAFAFA)
+        muted: bloodui.rgb(0x27272A)
+        muted_foreground: bloodui.rgb(0xA1A1AA)
+        accent: bloodui.rgb(0x27272A)
+        accent_foreground: bloodui.rgb(0xFAFAFA)
+        destructive: bloodui.rgb(0xFF4057)
+        destructive_foreground: bloodui.rgb(0xFAFAFA)
+        border: bloodui.rgb(0x27272A)
+        input: bloodui.rgb(0x27272A)
+        ring: bloodui.rgb(0xD4D4D8)
+        radius: 8.0
+    }
+}
+
+pub fn Theme.for_mode(mode: ThemeMode) -> Theme {
+    match mode {
+        .Light => Theme.light()
+        .Dark => Theme.dark()
+    }
+}
+
+pub fn Theme.install(theme: Theme, mut app: bloodui.App) fails { bloodui.AppError } {
+    app.set_global(theme.clone())?
+}
+
+pub fn Theme.current(app: bloodui.App) -> Theme {
+    app.get_global<Theme>() ?? Theme.dark()
+}

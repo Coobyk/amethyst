@@ -1,0 +1,27 @@
+namespace bloodui.kit
+
+test "avatar renders initials fallback and sized circle" {
+    let theme = Theme.dark()
+    let window = kit_window(200.0, 200.0)?
+
+    let fallback = window.render(Avatar.new("AL", theme).id("avatar.al"))?
+    assert fallback.hitboxes[0].bounds.size() == bloodui.size(bloodui.px(40.0), bloodui.px(40.0))
+    let .Quad { background, radius, .. } = fallback.commands[0] else { assert false; return }
+    assert background == .Some(theme.muted)
+    assert radius == bloodui.px(9999.0)
+    let .Text { content, color, .. } = fallback.commands[2] else { assert false; return }
+    assert content == "AL" && color == theme.muted_foreground
+
+    let small = window.render(Avatar.new("GH", theme).size(.Sm).id("avatar.sm"))?
+    assert small.hitboxes[0].bounds.size() == bloodui.size(bloodui.px(32.0), bloodui.px(32.0))
+
+    let large = window.render(Avatar.new("AT", theme).size(.Lg).id("avatar.lg"))?
+    assert large.hitboxes[0].bounds.size() == bloodui.size(bloodui.px(48.0), bloodui.px(48.0))
+
+    let missing = window.render(Avatar.new("ED", theme).image("avatar.unregistered"))?
+    let saw_initials = false
+    for cmd in missing.commands {
+        if cmd is .Text { content, .. } && content == "ED" { saw_initials = true }
+    }
+    assert saw_initials
+}

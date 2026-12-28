@@ -1,0 +1,20 @@
+namespace bloodui.kit
+
+test "light and dark themes swap surfaces and text" {
+    let light = Theme.light()
+    let dark = Theme.dark()
+    assert light.mode == .Light
+    assert dark.mode == .Dark
+    assert light.background != dark.background
+    assert light.primary == dark.primary_foreground
+    assert Theme.for_mode(.Light) == light
+    assert Theme.for_mode(.Dark) == dark
+}
+
+test "current theme defaults to dark and follows install" {
+    let app = bloodui.App.new()
+    defer app.close()
+    assert Theme.current(app) == Theme.dark()
+    Theme.light().install(mut app)?
+    assert Theme.current(app) == Theme.light()
+}

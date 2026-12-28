@@ -1,0 +1,10 @@
+Package {
+    name: "bloodui"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "ui", source: .Path { path: "../ui" } },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "svg", source: .Blood },
+        Dep { name: "xml", source: .Blood },
+    ]
+}

@@ -1,0 +1,146 @@
+namespace bloodui.kit
+
+pub struct InputState {
+    pub value: str = ""
+}
+
+pub fn InputState.new(move value: str) -> InputState { InputState { value } }
+
+pub fn InputState.insert(mut state: InputState, text: str) {
+    state.value.push(text)
+}
+
+pub fn InputState.backspace(mut state: InputState) -> bool {
+    if state.value.is_empty() { return false }
+    let end = state.value.len() - 1
+    while end > 0 && (state.value.byte(end) & 0xC0) == 0x80 {
+        end -= 1
+    }
+    state.value = "${state.value[0..end]}"
+    true
+}
+
+pub fn InputState.clear(mut state: InputState) {
+    state.value = ""
+}
+
+pub fn InputState.handle_key(mut state: InputState, event: bloodui.KeyDownEvent) -> bool {
+    if event.keystroke.modifiers.control || event.keystroke.modifiers.platform || event.keystroke.modifiers.alt {
+        return false
+    }
+    let key = event.keystroke.key
+    if key == "backspace" { return state.backspace() }
+    if key == "space" { state.insert(" "); return true }
+    let text_opt: Option<str> = if event.keystroke.key_char is .Some(ch) && !ch.is_empty() {
+        .Some(ch.clone())
+    } else if key.len() == 1 {
+        .Some(key.clone())
+    } else {
+        .None
+    }
+    let .Some(ch) = move text_opt else { return false }
+    if ch.len() == 1 {
+        let b = ch.byte(0)
+        if event.keystroke.modifiers.shift && b >= 0x61 && b <= 0x7A {
+            let buf = std.bytes.Bytes.with_capacity(1)
+            buf.push_byte(b - 0x20)
+            if (try buf.to_str()) is .Ok(upper) {
+                state.insert(upper)
+                return true
+            }
+        }
+    }
+    state.insert(ch)
+    true
+}
+
+pub struct Input {
+    priv theme: Theme
+    priv value: str = ""
+    priv placeholder: str = ""
+    priv disabled: bool = false
+    priv focused: bool = false
+    priv invalid: bool = false
+    priv element_id: Option<str> = .None
+}
+
+pub fn Input.new(theme: Theme) -> Input {
+    Input { theme: theme.clone() }
+}
+
+pub fn Input.value(move input: Input, move value: str) -> Input {
+    input.value = move value
+    input
+}
+
+pub fn Input.placeholder(move input: Input, move placeholder: str) -> Input {
+    input.placeholder = move placeholder
+    input
+}
+
+pub fn Input.disabled(move input: Input, disabled: bool) -> Input {
+    input.disabled = disabled
+    input
+}
+
+pub fn Input.focused(move input: Input, focused: bool) -> Input {
+    input.focused = focused
+    input
+}
+
+pub fn Input.invalid(move input: Input, invalid: bool) -> Input {
+    input.invalid = invalid
+    input
+}
+
+pub fn Input.id(move input: Input, move id: str) -> Input {
+    input.element_id = .Some(move id)
+    input
+}
+
+pub fn Input.into_div(move input: Input) -> bloodui.Div {
+    let Input { theme, value, placeholder, disabled, focused, invalid, element_id } = move input
+    let border = if invalid {
+        theme.destructive
+    } else if focused {
+        theme.ring
+    } else {
+        theme.input
+    }
+
+    let root = bloodui.div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .h(.Px(36.0))
+        .px(12.0)
+        .bg(theme.background)
+        .border_1()
+        .border_color(border)
+        .rounded(theme.radius)
+        .overflow_hidden()
+
+    if element_id is .Some(id) {
+        root = root.id(bloodui.ElementId.new(move id))
+    }
+
+    root = if disabled {
+        bloodui.Styled.cursor(move root, .NotAllowed).opacity(0.5)
+    } else {
+        root.cursor_text()
+    }
+
+    let (display, fg) = if value.is_empty() {
+        (placeholder, theme.muted_foreground)
+    } else {
+        (value, theme.foreground)
+    }
+
+    root.text_color(fg)
+        .child(bloodui.text(move display).font_size(bloodui.px(14.0)).text_color(fg))
+}
+
+impl bloodui.IntoElement for Input {
+    fn into_element(move item: Self) -> bloodui.AnyElement { item.into_div().into_element() }
+}

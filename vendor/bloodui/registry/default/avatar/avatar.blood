@@ -1,0 +1,80 @@
+namespace bloodui.kit
+
+@derive(Copy, Eq)
+pub enum AvatarSize { Sm, Default, Lg }
+
+pub struct Avatar {
+    priv fallback: str
+    priv theme: Theme
+    priv image_key: Option<str> = .None
+    priv diameter: f32 = 40.0
+    priv element_id: Option<str> = .None
+}
+
+pub fn Avatar.new(move fallback: str, theme: Theme) -> Avatar {
+    Avatar { fallback, theme: theme.clone() }
+}
+
+pub fn Avatar.image(move avatar: Avatar, move source_key: str) -> Avatar {
+    avatar.image_key = .Some(move source_key)
+    avatar
+}
+
+pub fn Avatar.size(move avatar: Avatar, size: AvatarSize) -> Avatar {
+    avatar.diameter = match size {
+        .Sm => 32.0
+        .Default => 40.0
+        .Lg => 48.0
+    }
+    avatar
+}
+
+pub fn Avatar.size_px(move avatar: Avatar, diameter: f32) -> Avatar {
+    avatar.diameter = std.num.max(diameter, 16.0)
+    avatar
+}
+
+pub fn Avatar.id(move avatar: Avatar, move id: str) -> Avatar {
+    avatar.element_id = .Some(move id)
+    avatar
+}
+
+pub fn Avatar.into_div(move avatar: Avatar) -> bloodui.Div {
+    let Avatar { fallback, theme, image_key, diameter, element_id } = move avatar
+    let root = bloodui.div()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(.Px(diameter))
+        .h(.Px(diameter))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(theme.muted)
+        .text_color(theme.muted_foreground)
+
+    if element_id is .Some(id) {
+        root = root.id(bloodui.ElementId.new(move id))
+    }
+
+    let font_px = std.num.max(diameter * 0.35, 10.0)
+    root = root.child(bloodui.text(move fallback).font_size(bloodui.px(font_px)).text_color(theme.muted_foreground))
+
+    if image_key is .Some(key) {
+        let extent = bloodui.size(bloodui.px(diameter), bloodui.px(diameter))
+        let overlay = bloodui.div()
+            .absolute()
+            .top(.Px(0.0))
+            .left(.Px(0.0))
+            .size_full()
+            .child(bloodui.Img.new(move key, extent).object_fit(.Cover))
+        root = root.child(move overlay)
+    }
+
+    root
+}
+
+impl bloodui.IntoElement for Avatar {
+    fn into_element(move item: Self) -> bloodui.AnyElement { item.into_div().into_element() }
+}

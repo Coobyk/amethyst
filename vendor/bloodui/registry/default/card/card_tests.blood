@@ -1,0 +1,26 @@
+namespace bloodui.kit
+
+test "card composes header, content, and footer with theme surface" {
+    let theme = Theme.dark()
+    let window = kit_window(400.0, 300.0)?
+
+    let view = card(theme)
+        .id(bloodui.ElementId.new("card.account"))
+        .w(.Px(320.0))
+        .child(card_header()
+            .child(card_title("Account", theme))
+            .child(card_description("Manage profile settings.", theme)))
+        .child(card_content()
+            .child(bloodui.text("Body text")))
+        .child(card_footer()
+            .child(Button.new("Save", theme)))
+
+    let frame = window.render(move view)?
+    assert frame.hitboxes.len() == 2
+    assert frame.hitboxes[0].element_id == .Some(bloodui.ElementId.new("card.account"))
+    assert frame.hitboxes[0].bounds.size().width == bloodui.px(320.0)
+    let .Quad { background, border_color, radius, .. } = frame.commands[0] else { assert false; return }
+    assert background == .Some(theme.card)
+    assert border_color == .Some(theme.border)
+    assert radius == bloodui.px(theme.radius)
+}
