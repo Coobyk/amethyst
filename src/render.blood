@@ -497,7 +497,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     let (props, body_text) = amethyst.frontmatter.split(tab.text.clone())
     let doc = amethyst.markdown.parse(body_text)
     let content_w = if width > 740.0 { 740.0 } else if width < 260.0 { 260.0 } else { width }
-    let cols = cols_for(content_w - 56.0, 8.4)
+    let cols = cols_for(content_w - 56.0, 9.1)
     let muted_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
     let body_size = 17.0
     v.row("preview-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
