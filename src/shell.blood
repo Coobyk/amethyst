@@ -475,7 +475,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         })
         // Explorer header actions.
         let sort_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, amethyst.fonts.REGULAR) })
-        v.row("shead", ui.Box { gap: 2.0, h: .Fixed(30.0), align: .Center, pad: ui.Insets { left: 8.0, right: 8.0, top: 2.0, bottom: 0.0, specified: true } }, |mut v| {
+        v.row("shead", ui.Box { gap: 2.0, h: .Fixed(30.0), align: .Center, pad: ui.Insets { left: 64.0, right: 8.0, top: 2.0, bottom: 0.0, specified: true } }, |mut v| {
             icon_button_wh(mut v, "s-new", "new-note", p, false, 28.0, 24.0, .NewNoteOpen)
             icon_button_wh(mut v, "s-folder", "folder-plus", p, false, 28.0, 24.0, .NewFolderOpen)
             icon_button_wh(mut v, "s-sort", "sort", p, s.sort_mode != 0u64, 28.0, 24.0, .CycleSort)
@@ -491,7 +491,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 v.field("s-filter", "Filter files", s.explorer_query, fspec, |move x| .SetExplorerQuery(x))
             })
         }
-        v.scroll("file-scroll", ui.Box { h: .Fill, w: .Fill, gap: 1.0, pad: ui.Insets { left: 4.0, right: 4.0, top: 0.0, bottom: 24.0, specified: true } }, |mut v| {
+        v.scroll("file-scroll", ui.Box { h: .Fill, w: .Fill, gap: 1.0, pad: ui.Insets { left: 4.0, right: 4.0, top: 10.0, bottom: 24.0, specified: true } }, |mut v| {
             let all_rows = tree_rows(s.files.clone(), s.folders.clone(), s.collapsed, s.sort_mode, s.file_stamps.clone())
             let rows = explorer_filter_rows(all_rows, s.explorer_query.clone())
             if rows.len() == 0u64 {
@@ -514,7 +514,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 let row_path = r.path.clone()
                 let row_dir = r.dir
                 let row_collapsed = r.collapsed
-                v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(28.0), align: .Center }, |mut v| {
+                v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(26.0), align: .Center }, |mut v| {
                     if r.depth > 0u64 {
                         let gw = (r.depth * 16u64).to_f32() - 4.0
                         v.row("guides", ui.Box { w: .Fixed(gw), h: .Fill, gap: 0.0, align: .Center }, |mut v| {
