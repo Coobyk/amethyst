@@ -601,8 +601,14 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             let mark = if b.checked { "☑" } else { "☐" }
                             let body_text = b.text.clone()
                             let st = v.style(ui.Style { color: .Some(if b.checked { p.muted } else { p.accent }), font: ui.Font.sized(17.0, amethyst.fonts.REGULAR) })
-                            v.row("b${bi}", ui.Box { gap: 8.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
-                                v.text("box", mark, st)
+                            let box_st = v.style(ui.Style { bg: .Some(if b.checked { p.accent } else { ui.Color.clear() }), border_w: if b.checked { 0.0 } else { 1.5 }, border: .Some(if b.checked { p.accent } else { p.faint }), radius: 4.0 })
+                            v.row("b${bi}", ui.Box { gap: 14.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
+                                v.stack("box-wrap", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center }, |mut v| {
+                                    v.rect("box", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: box_st })
+                                    if b.checked {
+                                        v.text("ck", "✓", v.style(ui.Style { color: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)), font: ui.Font.sized(11.0, amethyst.fonts.BOLD) }))
+                                    }
+                                })
                                 v.on_click(.ToggleTask(body_text.clone()))
                                 if b.checked {
                                     let strike = v.style(ui.Style { bg: .Some(p.muted) })
