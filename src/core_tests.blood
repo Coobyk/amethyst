@@ -214,6 +214,7 @@ test "collapsed folders keep their row in the file tree" {
     let folders: Vec<str> = []
     folders.push("Notes".clone())
     let collapsed = Map.new<str, bool>()
+    collapsed.insert("Notes".clone(), false)
     let rows = amethyst.tree_rows(files.clone(), folders.clone(), collapsed, 0u64, Map.new())
     assert rows.len() == 3u64
     collapsed.insert("Notes".clone(), true)
@@ -244,6 +245,7 @@ test "file tree lists folders before files" {
     let folders: Vec<str> = []
     folders.push("Zeta".clone())
     let collapsed = Map.new<str, bool>()
+    collapsed.insert("Zeta".clone(), false)
     let rows = amethyst.tree_rows(files, folders, collapsed, 0u64, Map.new())
     assert rows.len() == 3u64
     assert rows[0u64].dir && rows[0u64].name == "Zeta"

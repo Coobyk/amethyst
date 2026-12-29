@@ -112,7 +112,7 @@ fn rows_for_dir(prefix: str, depth: u64, dirs: Map<str, bool>, files: Vec<str>, 
     child_files.sort_by { a, b => file_order(a, b, sort_mode, stamps) }
     for d in child_dirs {
         let nm = amethyst.util.basename(d.clone())
-        let col = collapsed.lookup(d.clone()) ?? false
+        let col = collapsed.lookup(d.clone()) ?? true
         out.push(TreeRow { depth, name: nm, path: d.clone(), dir: true, collapsed: col })
         if !col { rows_for_dir(d, depth + 1u64, dirs, files.clone(), collapsed, sort_mode, stamps, mut out) }
     }
