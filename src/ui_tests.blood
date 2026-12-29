@@ -3058,8 +3058,8 @@ test "explorer sort label reflects the active sort mode" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let label = ui.key("root").child("body").child("sidebar").child("shead").child("s-sort-label")
-        assert w.slab.shown.find(label.clone()) is .Some(_)
+        let sort_btn = ui.key("root").child("body").child("sidebar").child("shead").child("s-sort")
+        assert w.slab.shown.find(sort_btn.clone()) is .Some(_)
         assert amethyst.sort_mode_label(0u64) == "File name (A to Z)"
         assert amethyst.sort_mode_label(1u64) == "File name (Z to A)"
         assert amethyst.sort_mode_label(2u64) == "Modified time (new to old)"
@@ -3072,7 +3072,7 @@ test "explorer sort label reflects the active sort mode" {
         assert app.sort_mode == 1u64
         assert amethyst.sort_mode_label(app.sort_mode) == "File name (Z to A)"
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w.slab.shown.find(label) is .Some(_)
+        assert w.slab.shown.find(sort_btn.clone()) is .Some(_)
     }
 }
 
