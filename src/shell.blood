@@ -333,7 +333,7 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
                 let show_after = dragging && s.tab_drop_split == 0u8 && s.tab_drop_index == i && s.tab_drop_index > s.tab_drag_index
                 if show_before { draw_tab_drop_indicator(mut v, "tab-drop-a-${i}", p) }
                 if selected {
-                    v.row(tab_key, ui.Box { gap: 0.0, h: .Fixed(29.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center }, |mut v| {
+                    v.row(tab_key, ui.Box { gap: 0.0, h: .Fixed(29.0), w: .Fixed(200.0), align: .Center }, |mut v| {
                         v.on_click(.SwitchTab(api, i))
                         v.canvas_static("ear-l", ui.Size { w: 10.0, h: 29.0 }, |mut c: ui.canvas.Ctx| { draw_tab_ear(mut c, false, p) })
                         v.col("face", ui.Box { w: .Fill, h: .Fixed(29.0), gap: 0.0, style: face_st }, |mut v| {
@@ -389,7 +389,6 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
             }
             icon_button_wh(mut v, "tb-new", "plus", p, false, 28.0, 28.0, .NewTab)
         }
-        icon_button_wh(mut v, "tb-stack", "rows", p, s.stacked_tabs, 28.0, 28.0, .ToggleStackedTabs)
         v.spacer("grow", .Fill, .Fixed(1.0))
         let list_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
         let list_ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY)
