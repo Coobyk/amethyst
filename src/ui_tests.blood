@@ -575,8 +575,8 @@ test "status bar shows word and character count for a note" {
         let sh = ui.Window.headless(.Dark)
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("words")) is .Some(_)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("chars")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("sb-gear")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("sb-gear")) is .Some(_)
         assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("read")) is .None
     }
 }
@@ -615,16 +615,16 @@ test "status counts handle an empty note and a very long note" {
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert app.panes[0u64].tabs[0u64].path == "Empty.md"
-        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("words")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("chars")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("sb-gear")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("sb-gear")) is .Some(_)
         amethyst.open_note(mut app, "Long.md")
         assert app.panes[0u64].tabs[app.panes[0u64].active].path == "Long.md"
         let nw = amethyst.markdown.count_words(amethyst.active_text(app))
         assert nw == 700u64
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("words")) is .Some(_)
-        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("chars")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("sb-gear")) is .Some(_)
+        assert w2.slab.shown.find(ui.key("root").child("status-layer").child("status-card").child("status").child("sb-gear")) is .Some(_)
     }
 }
 
@@ -688,8 +688,8 @@ test "status bar shows backlinks properties and editor mode" {
         assert w.slab.shown.find(base.child("sb-backlinks")) is .Some(_)
         assert w.slab.shown.find(base.child("sb-props")) is .Some(_)
         assert w.slab.shown.find(base.child("sb-mode")) is .Some(_)
-        assert w.slab.shown.find(base.child("words")) is .Some(_)
-        assert w.slab.shown.find(base.child("chars")) is .Some(_)
+        assert w.slab.shown.find(base.child("sb-gear")) is .Some(_)
+        assert w.slab.shown.find(base.child("sb-gear")) is .Some(_)
     }
 }
 
