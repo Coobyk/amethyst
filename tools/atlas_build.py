@@ -36,7 +36,7 @@ def build(label, size, weight=400, lh=1.5, out_dir="atlas"):
         f.write(html)
         page = f.name
     png = os.path.join(out_dir, f"{label.replace(' ', '_')}_{size}.png")
-    subprocess.run([CHROME, "--headless", "--disable-gpu", "--hide-scrollbars",
+    subprocess.run([CHROME, "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--hide-scrollbars",
                     f"--window-size={int(CELL_W * 17)},{int(CELL_H * 17)}",
                     f"--screenshot={png}", f"file://{page}"], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
