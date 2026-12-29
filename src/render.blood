@@ -499,7 +499,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     let content_w = if width > 740.0 { 740.0 } else if width < 260.0 { 260.0 } else { width }
     let cols = cols_for(content_w - 56.0, 8.4)
     let muted_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
-    let body_size = 16.0
+    let body_size = 17.0
     v.row("preview-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("pl", .Fill, .Fixed(1.0))
         v.col("preview-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
@@ -571,7 +571,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                         .Heading => {
                             let size = if b.level == 1u64 { amethyst.theme.HEADING_H1 } else if b.level == 2u64 { amethyst.theme.HEADING_H2 } else if b.level == 3u64 { amethyst.theme.HEADING_H3 } else if b.level == 4u64 { amethyst.theme.HEADING_H4 } else if b.level == 5u64 { amethyst.theme.HEADING_H5 } else { amethyst.theme.HEADING_H6 }
                             let top = if b.level <= 2u64 { 14.0 } else { 8.0 }
-                            let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, amethyst.fonts.BOLD) })
+                            let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size * 1.07, amethyst.fonts.BOLD) })
                             v.col("b${bi}", ui.Box { gap: 2.0, pad: ui.Insets { top, bottom: 14.0, specified: true } }, |mut v| {
                                 v.text("h", amethyst.markdown.plain_text(b.text), ht)
                             })
