@@ -503,7 +503,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     v.row("preview-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("pl", .Fill, .Fixed(1.0))
         v.col("preview-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
-            v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 30.0, bottom: 32.0, left: 20.0, right: 44.0, specified: true } }) { mut v =>
+            v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 23.0, bottom: 32.0, left: 20.0, right: 44.0, specified: true } }) { mut v =>
                 v.col("preview-input", ui.Box { w: .Fill, gap: 13.0 }, |mut v| {
                 inline_title(tab.clone(), mut v, p)
                 if props.len() > 0u64 {

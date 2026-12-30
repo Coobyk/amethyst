@@ -4071,8 +4071,8 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
     } else if right0 > 0.0 && sw == 0.0 && budget >= min_side {
         if right0 > budget { budget } else { right0 }
     } else { 0.0 }
-    let handle_l = if sw > 0.0 { 4.0 } else { 0.0 }
-    let handle_r = if rw > 0.0 { 4.0 } else { 0.0 }
+    let handle_l = if sw > 0.0 { 2.0 } else { 0.0 }
+    let handle_r = if rw > 0.0 { 2.0 } else { 0.0 }
     let center_w = if width - rib_w - sw - rw - handle_l - handle_r > 320.0 { width - rib_w - sw - rw - handle_l - handle_r } else { 320.0 }
     let center_x = rib_w + sw + handle_l
     v.stack("root", ui.Box { h: .Fill, w: .Fill, style: bg }, |mut v| {
@@ -4162,7 +4162,8 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Enter, ui.Mods { shift: true }, .SwitcherCreate)
             v.key(ui.KeyIn.Tab, ui.Mods {}, .SwitcherComplete)
         }
-        v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
+        let frame_bg = v.style(ui.Style { bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, 1.0)) })
+        v.row("body", ui.Box { h: .Fill, w: .Fill, gap: 0.0, style: frame_bg, pad: ui.Insets { top: 10.0, bottom: 10.0, left: 0.0, right: 0.0, specified: true } }, |mut v| {
             if rib_w > 0.0 { draw_ribbon(s, mut v, p) }
             if sw > 0.0 {
                 draw_sidebar(s, mut v, p)
@@ -4183,7 +4184,7 @@ pub fn root_draw(s: App, mut v: ui.View<Msg>) {
                 draw_sidebar(s, mut v, p)
             })
         }
-        v.col("status-layer", ui.Box { h: .Fill, w: .Fill, align: .End, justify: .End }, |mut v| {
+        v.col("status-layer", ui.Box { h: .Fill, w: .Fill, align: .End, justify: .End, pad: ui.Insets { top: 0.0, bottom: 10.0, left: 0.0, right: 0.0, specified: true } }, |mut v| {
             draw_toasts(s, mut v, p)
             if s.status_bar { draw_status(s, mut v, p) }
         })
