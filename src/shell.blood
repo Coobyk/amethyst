@@ -344,6 +344,7 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
                                     tiny_icon(mut v, "ic", "canvas", p.muted, 14.0)
                                 }
                                 v.text("t", label.clone(), ts)
+                                v.spacer("tabsp", .Fill, .Fixed(1.0))
                                 v.text("x", "×", xs)
                                 v.on_click(.CloseTab(api, i))
                             })
@@ -404,7 +405,7 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
             _ => .Pass
         } }
         icon_button_wh(mut v, "right-toggle", "panel-right", p, s.right, 28.0, 28.0, .ToggleRight)
-        let wc_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(6.0, 2.0), radius: 4.0, hover_bg: .Some(p.hover), animate: true })
+        let wc_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(11.0, 2.0), radius: 4.0, hover_bg: .Some(p.hover), animate: true })
         v.text("win-min", "─", wc_st)
         v.text("win-max", "□", wc_st)
         v.text("win-close", "✕", wc_st)
@@ -1360,7 +1361,7 @@ fn draw_view_header(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
     let dir = amethyst.util.dirname(tab.path.clone())
     let mode_icon = if s.mode is .Preview { "book-open" } else { "pencil" }
     let mode_tip = if s.mode is .Preview { "Switch to editing" } else { "Switch to reading view" }
-    v.row("view-header", ui.Box { gap: 8.0, h: .Fixed(amethyst.theme.HEADER_H), style: hdr, align: .Center }, |mut v| {
+    v.row("view-header", ui.Box { gap: 8.0, h: .Fixed(amethyst.theme.HEADER_H), w: .Fill, style: hdr, align: .Center }, |mut v| {
         icon_button_wh(mut v, "vh-back", "arrow-left", p, false, 24.0, 24.0, .NavBack)
         icon_button_wh(mut v, "vh-fwd", "arrow-right", p, false, 24.0, 24.0, .NavForward)
         if dir.len() > 0u64 {
@@ -1385,6 +1386,7 @@ fn draw_view_header(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
             }
         })
         if tab.view is .Note {
+            v.spacer("vhsp", .Fill, .Fixed(1.0))
             let mode_st = v.style(ui.Style { pad: ui.Insets.xy(4.0, 2.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
             v.row("vh-mode", ui.Box { gap: 4.0, h: .Hug, align: .Center, style: mode_st }, |mut v| {
                 v.on_click(.CycleMode)
