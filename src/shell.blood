@@ -1377,7 +1377,7 @@ fn draw_view_header(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
                 }
             }
         }
-        v.row("vh-title-row", ui.Box { gap: 0.0, h: .Hug, align: .Center, w: .Fill }, |mut v| {
+        v.row("vh-title-row", ui.Box { gap: 0.0, h: .Hug, align: .Center, w: .Hug }, |mut v| {
             if tab.view is .Attachment {
                 v.text("vh-title", file_name.clone(), title_st)
             } else {
@@ -1386,7 +1386,7 @@ fn draw_view_header(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
             }
         })
         if tab.view is .Note {
-            v.spacer("vhsp", .Fill, .Fixed(1.0))
+            v.spacer("vhsp", .Fixed(505.0), .Fixed(1.0))
             let mode_st = v.style(ui.Style { pad: ui.Insets.xy(4.0, 2.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
             v.row("vh-mode", ui.Box { gap: 4.0, h: .Hug, align: .Center, style: mode_st }, |mut v| {
                 v.on_click(.CycleMode)
