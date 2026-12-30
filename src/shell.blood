@@ -253,18 +253,16 @@ fn ear_pt(cx: f32, cy: f32, r: f32, ang: f32) -> ui.canvas.Pt {
     ui.canvas.Pt.new(cx + r * std.f32.cos(ang), cy + r * std.f32.sin(ang))
 }
 
-/// Draws one concave 10 px ear beside the active tab: a quarter disc that fuses the
+/// Draws one concave ear beside the active tab: a shallow arc that fuses the
 /// tab's vertical edge into the strip's bottom with a 1 px divider outline.
 fn draw_tab_ear(mut c: ui.canvas.Ctx, right: bool, p: amethyst.theme.Palette) {
-    let r = 5.0f32
-    let h = 35.0f32
-    let cy = h - r
-    let cx = if right { r } else { 0.0 }
-    let center = ui.canvas.Pt.new(cx, cy)
-    let a_start = if right { 1.5707964f32 } else { 0.0f32 }
-    let a_end = if right { 3.1415927f32 } else { 1.5707964f32 }
-    let pivot = ui.canvas.Pt.new(if right { 0.0f32 } else { r }, h)
-    let segs = 10u64
+    let r = 17.4f32
+    let cy = 21.5f32
+    let cx = if right { 16.0f32 } else { -12.0f32 }
+    let a_start = if right { 2.926f32 } else { 0.203f32 }
+    let a_end = if right { 2.293f32 } else { 0.806f32 }
+    let pivot = ui.canvas.Pt.new(if right { 0.0f32 } else { 5.0f32 }, 35.0)
+    let segs = 12u64
     let prev = ear_pt(cx, cy, r, a_start)
     for i in 1..segs + 1u64 {
         let t = i.to_f32() / segs.to_f32()
@@ -272,7 +270,13 @@ fn draw_tab_ear(mut c: ui.canvas.Ctx, right: bool, p: amethyst.theme.Palette) {
         c.tri_solid(pivot, prev, cur, p.tab_active, 0u32)
         prev = cur
     }
-    c.arc(center, r, a_start, a_end, ui.canvas.StrokeStyle { width: 1.0, ink: p.border })
+    let prev2 = ear_pt(cx, cy, r, a_start)
+    for i in 1..segs + 1u64 {
+        let t = i.to_f32() / segs.to_f32()
+        let cur = ear_pt(cx, cy, r, a_start + (a_end - a_start) * t)
+        c.line(prev2, cur, ui.canvas.StrokeStyle { width: 1.0, ink: p.border })
+        prev2 = cur
+    }
 }
 
 fn tab_visible_capacity(center_w: f32) -> u64 {
@@ -300,11 +304,33 @@ fn draw_tab_drop_indicator(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Pale
     v.rect(key, ui.Box { w: .Fixed(2.0), h: .Fixed(35.0), style: st })
 }
 
+fn draw_win_icon(mut c: ui.canvas.Ctx, kind: u8, ox: f32, oy: f32, color: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.0, ink: color, caps: ui.CAP_ROUND }
+    if kind == 0u8 {
+        c.line(ui.canvas.Pt.new(ox + 0.5, oy + 5.5), ui.canvas.Pt.new(ox + 9.5, oy + 5.5), st)
+    } else if kind == 1u8 {
+        c.line(ui.canvas.Pt.new(ox + 0.5, oy + 0.5), ui.canvas.Pt.new(ox + 9.5, oy + 0.5), st)
+        c.line(ui.canvas.Pt.new(ox + 9.5, oy + 0.5), ui.canvas.Pt.new(ox + 9.5, oy + 9.5), st)
+        c.line(ui.canvas.Pt.new(ox + 9.5, oy + 9.5), ui.canvas.Pt.new(ox + 0.5, oy + 9.5), st)
+        c.line(ui.canvas.Pt.new(ox + 0.5, oy + 9.5), ui.canvas.Pt.new(ox + 0.5, oy + 0.5), st)
+    } else {
+        let xst = ui.canvas.StrokeStyle { width: 1.4, ink: color, caps: ui.CAP_ROUND }
+        c.line(ui.canvas.Pt.new(ox + 0.5, oy + 0.5), ui.canvas.Pt.new(ox + 9.5, oy + 9.5), xst)
+        c.line(ui.canvas.Pt.new(ox + 9.5, oy + 0.5), ui.canvas.Pt.new(ox + 0.5, oy + 9.5), xst)
+    }
+}
+
 fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w: f32, center_x: f32) {
-    let strip = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { top: 5.0, bottom: 0.0, left: 1.0, right: 0.0, specified: true } })
-    v.row("tabbar", ui.Box { gap: 2.0, style: strip, h: .Fixed(amethyst.theme.HEADER_H), align: .End }, |mut v| {
+    let strip = v.style(ui.Style { pad: ui.Insets { top: 0.0, bottom: 0.0, left: 3.0, right: 0.0, specified: true } })
+    let bar_bg = v.style(ui.Style { bg: .Some(p.panel) })
+    let edge = v.style(ui.Style { bg: .Some(p.border) })
+    v.stack("tabbar", ui.Box { h: .Fixed(amethyst.theme.HEADER_H), w: .Fill, style: bar_bg }, |mut v| {
+    v.col("tb-edge-layer", ui.Box { h: .Fill, w: .Fill, justify: .End }, |mut v| {
+        v.row("tb-edge", ui.Box { h: .Fixed(1.0), w: .Fill, style: edge }, |mut v| {})
+    })
+    v.row("tb-row", ui.Box { gap: 2.0, style: strip, h: .Fill, w: .Fill, align: .End }, |mut v| {
         if !s.sidebar {
-            icon_button_wh(mut v, "tb-side-open", "panel-left", p, false, 28.0, 28.0, .ToggleSidebar)
+            icon_button_wh(mut v, "tb-side-open", "panel-left", p, false, 28.0, 40.0, .ToggleSidebar)
         }
         let api = active_pane(s)
         let top_tabs: Vec<Tab> = if s.panes.len() > 0u64 { s.panes[api].tabs.clone() } else { [] }
@@ -325,14 +351,13 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
             let end = if start + cap > n { n } else { start + cap }
             let dragging = s.tab_drag_active && s.tab_drag_pane == api
             if start > 0u64 {
-                icon_button_wh(mut v, "tb-left", "chevron-left", p, false, 24.0, 28.0, .TabScroll(start - 1u64))
+                icon_button_wh(mut v, "tb-left", "chevron-left", p, false, 24.0, 40.0, .TabScroll(start - 1u64))
             }
             for i in start..end {
                 let t = top_tabs[i].clone()
                 let selected = i == top_act
                 let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.faint }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
-                let xs = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
-                let xs_ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY)
+                let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.selected), font: ui.Font.sized(20.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: amethyst.theme.RADIUS_S, animate: true })
                 let tab_path = t.path.clone()
                 let raw = amethyst.tab_title(t.path.clone(), t.view)
                 let fallback = if vault_label.len() > 0u64 { vault_label.clone() } else { "Untitled".clone() }
@@ -343,11 +368,11 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
                 let show_after = dragging && s.tab_drop_split == 0u8 && s.tab_drop_index == i && s.tab_drop_index > s.tab_drag_index
                 if show_before { draw_tab_drop_indicator(mut v, "tab-drop-a-${i}", p) }
                 if selected {
-                    v.row(tab_key, ui.Box { gap: 0.0, h: .Fixed(29.0), w: .Fixed(208.0), align: .Center }, |mut v| {
+                    v.row(tab_key, ui.Box { gap: 0.0, h: .Fixed(35.0), w: .Fixed(212.0), align: .Center }, |mut v| {
                         v.on_click(.SwitchTab(api, i))
                         v.canvas_static("ear-l", ui.Size { w: 5.0, h: 35.0 }, |mut c: ui.canvas.Ctx| { draw_tab_ear(mut c, false, p) })
                         v.col("face", ui.Box { w: .Fill, h: .Fixed(35.0), gap: 0.0, style: face_st }, |mut v| {
-                            v.row("face-row", ui.Box { gap: 4.0, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0, top: 0.0, bottom: 10.0, specified: true } }, |mut v| {
+                            v.row("face-row", ui.Box { gap: 4.0, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 11.0, right: 10.0, top: 0.0, bottom: 6.0, specified: true } }, |mut v| {
                                 if t.view is .Search {
                                     tiny_icon(mut v, "ic", "search", p.muted, 14.0)
                                 } else if t.path.ends_with(".canvas") {
@@ -355,9 +380,7 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
                                 }
                                 v.text("t", label.clone(), ts)
                                 v.spacer("tabsp", .Fill, .Fixed(1.0))
-                                v.canvas_static_styled("x", ui.Size { w: 16.0, h: 16.0 }, xs, |mut c: ui.canvas.Ctx| {
-                                    amethyst.icons.draw_icon(mut c, "x", 0.0, 0.0, amethyst.theme.ICON_S, xs_ink)
-                                })
+                                v.text("x", "×", xs)
                                 v.on_click(.CloseTab(api, i))
                             })
                             v.rect("cover", ui.Box { w: .Fill, h: .Fixed(1.0), style: cover_st })
@@ -366,7 +389,7 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
                     })
                 } else {
                     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, animate: true })
-                    v.row(tab_key, ui.Box { gap: 4.0, style: st, h: .Fixed(40.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center, pad: ui.Insets { left: 18.0, right: 8.0, top: 5.0, bottom: 0.0, specified: true } }, |mut v| {
+                    v.row(tab_key, ui.Box { gap: 4.0, style: st, h: .Fixed(40.0), w: .Fixed(208.0), max_w: amethyst.theme.TAB_MAX_W, align: .Center, pad: ui.Insets { left: 18.0, right: 8.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
                         v.on_click(.SwitchTab(api, i))
                         if t.view is .Search {
                             tiny_icon(mut v, "ic", "search", p.muted, 14.0)
@@ -398,15 +421,15 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
                 draw_tab_drop_indicator(mut v, "tab-drop-end", p)
             }
             if end < n {
-                icon_button_wh(mut v, "tb-right", "chevron-right", p, false, 24.0, 28.0, .TabScroll(start + 1u64))
+                icon_button_wh(mut v, "tb-right", "chevron-right", p, false, 24.0, 40.0, .TabScroll(start + 1u64))
             }
-            icon_button_wh(mut v, "tb-new", "plus", p, false, 28.0, 28.0, .NewTab)
+            icon_button_wh(mut v, "tb-new", "plus", p, false, 26.0, 40.0, .NewTab)
         }
         v.spacer("grow", .Fill, .Fixed(1.0))
         let list_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
         let list_ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY)
-        v.canvas_static_styled("tb-list", ui.Size { w: 28.0, h: 28.0 }, list_st, |mut c: ui.canvas.Ctx| {
-            amethyst.icons.draw_icon(mut c, "chevron-down", 0.0, 1.0, amethyst.theme.ICON_S, list_ink)
+        v.canvas_static_styled("tb-list", ui.Size { w: 26.0, h: 40.0 }, list_st, |mut c: ui.canvas.Ctx| {
+            amethyst.icons.draw_icon(mut c, "chevron-down", 5.0, 12.0, amethyst.theme.ICON_S, list_ink)
         })
         v.on_input { move e => match e.kind {
             .Down { button, .. } => {
@@ -416,23 +439,21 @@ fn draw_tabbar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette, center_w:
             }
             _ => .Pass
         } }
-        let rt_st = v.style(ui.Style { bg: .Some(if s.right { p.selected } else { ui.Color.clear() }), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
-        let rt_ink = if s.right { p.text } else { ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY) }
-        v.canvas_static_styled("right-toggle", ui.Size { w: 28.0, h: 28.0 }, rt_st, |mut c: ui.canvas.Ctx| {
-            amethyst.icons.draw_icon(mut c, "panel-right", -3.0, 0.0, amethyst.theme.ICON_S, rt_ink)
+        icon_button_wh(mut v, "right-toggle", "panel-right", p, s.right, 26.0, 40.0, .ToggleRight)
+        v.spacer("wc-gap", .Fixed(8.0), .Fixed(1.0))
+        let wc_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
+        v.row("win-controls", ui.Box { gap: 0.0, h: .Fill, w: .Hug, align: .Center }, |mut v| {
+            v.canvas_static_styled("win-min", ui.Size { w: 44.0, h: 40.0 }, wc_st, |mut c: ui.canvas.Ctx| {
+                draw_win_icon(mut c, 0u8, 19.0, 15.0, p.text)
+            })
+            v.canvas_static_styled("win-max", ui.Size { w: 44.0, h: 40.0 }, wc_st, |mut c: ui.canvas.Ctx| {
+                draw_win_icon(mut c, 1u8, 19.0, 15.0, p.text)
+            })
+            v.canvas_static_styled("win-close", ui.Size { w: 44.0, h: 40.0 }, wc_st, |mut c: ui.canvas.Ctx| {
+                draw_win_icon(mut c, 2u8, 19.0, 15.0, p.text)
+            })
         })
-        v.on_click(.ToggleRight)
-        let wc_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 4.0, animate: true })
-        let wc_ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY)
-        v.canvas_static_styled("win-min", ui.Size { w: 42.0, h: 28.0 }, wc_st, |mut c: ui.canvas.Ctx| {
-            amethyst.icons.draw_icon(mut c, "minus", 13.0, 0.0, amethyst.theme.ICON_S, wc_ink)
-        })
-        v.canvas_static_styled("win-max", ui.Size { w: 42.0, h: 28.0 }, wc_st, |mut c: ui.canvas.Ctx| {
-            amethyst.icons.draw_icon(mut c, "square", 15.0, 2.0, 12.0, wc_ink)
-        })
-        v.canvas_static_styled("win-close", ui.Size { w: 42.0, h: 28.0 }, wc_st, |mut c: ui.canvas.Ctx| {
-            amethyst.icons.draw_icon(mut c, "x", 13.0, 0.0, amethyst.theme.ICON_S, wc_ink)
-        })
+    })
     })
 }
 
@@ -486,7 +507,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let bg = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, specified: true } })
     let hdr = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.MEDIUM) })
     let very_muted = v.style(ui.Style { color: .Some(p.faint), font: ui.Font.sized(11.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 3.0) })
-    let vault_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, amethyst.fonts.MEDIUM) })
+    let vault_st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.5, amethyst.fonts.MEDIUM), pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 5.0, specified: true } })
     let cur_path = current_tab(s) ?? ""
     let strip = v.style(ui.Style { pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } })
     let sd_top_bg = v.style(ui.Style { bg: .Some(p.panel) })
@@ -545,12 +566,12 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 let dragged = s.explorer_drag_active && s.explorer_drag.contains(r.path.clone())
                 let bg = if drop_hi { p.accent_soft } else if multi { p.selected } else if active { ui.Color.srgb(229u8, 229u8, 229u8, 1.0) } else { ui.Color.clear() }
                 let ink = if drop_hi { p.accent } else if multi || active { p.text } else if dragged { p.faint } else { p.muted }
-                let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_M, border: .Some(p.focus_border), border_w: if focused { 2.0 } else { 0.0 }, pad: ui.Insets { left: 24.0, right: 8.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
-                let name_st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
+                let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_M, border: .Some(p.focus_border), border_w: if focused { 2.0 } else { 0.0 }, pad: ui.Insets { left: if r.dir { 6.0 } else { 24.0 }, right: 13.0, top: 4.0, bottom: 4.0, specified: true }, animate: true })
+                let name_st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.5, amethyst.fonts.REGULAR) })
                 let row_path = r.path.clone()
                 let row_dir = r.dir
                 let row_collapsed = r.collapsed
-                v.row_ix(i, ui.Box { gap: 4.0, style: st, h: .Fixed(26.0), align: .Center }, |mut v| {
+                v.row_ix(i, ui.Box { gap: if r.dir { 8.0 } else { 4.0 }, style: st, h: .Fixed(26.0), align: .Center }, |mut v| {
                     if r.depth > 0u64 {
                         let gw = (r.depth * 16u64).to_f32() - 4.0
                         v.row("guides", ui.Box { w: .Fixed(gw), h: .Fill, gap: 0.0, align: .Center }, |mut v| {
@@ -581,7 +602,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                         v.text("name", "${shown}${if dirty { "  •" } else { "" }}", name_st)
                         if !r.dir && r.path.ends_with(".canvas") {
                             v.spacer("cvb-g", .Fill, .Fixed(1.0))
-                            let bst = v.style(ui.Style { color: .Some(p.faint), font: ui.Font.sized(9.5, amethyst.fonts.SEMIBOLD) })
+                            let bst = v.style(ui.Style { color: .Some(p.faint), font: ui.Font.sized(10.0, amethyst.fonts.SEMIBOLD) })
                             v.text("canvas-badge", "CANVAS", bst)
                         }
                     }
@@ -629,7 +650,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         let cur_vault = s.vault.clone()
         let menu_open = s.menu.kind != .None
         v.row("vault-footer", ui.Box { gap: 4.0, h: .Fixed(40.0), w: .Fill, align: .Center, justify: .SpaceBetween, style: foot }, |mut v| {
-            v.row("vault-switcher", ui.Box { gap: 4.0, h: .Hug, w: .Hug, align: .Center, pad: ui.Insets.xy(8.0, 4.0), style: switcher_st }, |mut v| {
+            v.row("vault-switcher", ui.Box { gap: 10.0, h: .Hug, w: .Hug, align: .Center, pad: ui.Insets { left: 7.0, right: 8.0, top: 4.0, bottom: 4.0, specified: true }, style: switcher_st }, |mut v| {
                 tiny_icon(mut v, "vchev", "chevrons-up-down", p.muted, 14.0)
                 v.text("vault-name", amethyst.util.basename(s.vault.clone()), vault_st)
                 v.on_input { move e => match e.kind {
@@ -644,9 +665,9 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
                 } }
             })
             v.spacer("vf-gap", .Fill, .Fixed(1.0))
-            v.row("vault-actions", ui.Box { gap: 7.0, h: .Hug, align: .Center }, |mut v| {
-                icon_button_wh(mut v, "s-help", "help", p, false, 20.0, 24.0, .OpenHelp)
-                icon_button_wh(mut v, "s-settings", "settings", p, false, 20.0, 24.0, .OpenSettings)
+            v.row("vault-actions", ui.Box { gap: 0.0, h: .Hug, align: .Center }, |mut v| {
+                icon_button_wh(mut v, "s-help", "help", p, false, 28.0, 24.0, .OpenHelp)
+                icon_button_wh(mut v, "s-settings", "settings", p, false, 28.0, 24.0, .OpenSettings)
             })
         })
     })
@@ -1373,9 +1394,11 @@ fn clamp_sidebar_width(w: f32, vw: f32) -> f32 {
 
 fn sidebar_resize_handle(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palette, left: bool, vw: f32, vh: f32, rib_w: f32, cur_w: f32) {
     let accent_hover = ui.Color.with_alpha(p.accent, 0.45)
-    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(accent_hover), pressed_bg: .Some(accent_hover), animate: true })
+    let st = v.style(ui.Style { bg: .Some(p.panel), hover_bg: .Some(accent_hover), pressed_bg: .Some(accent_hover), animate: true })
     let line_ink = p.border
     v.canvas_static_styled(key, ui.Size { w: 2.0, h: vh }, st, |mut c: ui.canvas.Ctx| {
+        c.tri_solid(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(2.0, 0.0), ui.canvas.Pt.new(0.0, vh), p.panel, 0u32)
+        c.tri_solid(ui.canvas.Pt.new(2.0, 0.0), ui.canvas.Pt.new(2.0, vh), ui.canvas.Pt.new(0.0, vh), p.panel, 0u32)
         c.line(ui.canvas.Pt.new(1.5, 0.0), ui.canvas.Pt.new(1.5, vh), ui.canvas.StrokeStyle { width: 1.0, ink: line_ink })
     })
     v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
@@ -1391,7 +1414,7 @@ fn sidebar_resize_handle(mut v: ui.View<Msg>, key: str, p: amethyst.theme.Palett
 }
 
 fn draw_view_header(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette, focused: bool) {
-    let hdr = v.style(ui.Style { bg: .Some(p.bg), pad: ui.Insets { left: 14.0, right: 8.0, top: 0.0, bottom: 7.0, specified: true } })
+    let hdr = v.style(ui.Style { bg: .Some(p.bg), pad: ui.Insets { left: 14.0, right: 10.0, top: 0.0, bottom: 7.0, specified: true } })
     let title_st = v.style(ui.Style { color: .Some(if focused { p.text } else { p.muted }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets { left: 6.0, right: 4.0, top: 2.0, bottom: 2.0, specified: true }, animate: true })
     let crumb_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets.xy(4.0, 2.0), animate: true })
     let crumb_sep = v.style(ui.Style { color: .Some(p.faint), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
@@ -1425,12 +1448,12 @@ fn draw_view_header(s: App, tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Pal
         })
         if tab.view is .Note {
             v.spacer("vhsp", .Fixed(515.0), .Fixed(1.0))
-            let mode_st = v.style(ui.Style { pad: ui.Insets.xy(4.0, 2.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
+            let mode_st = v.style(ui.Style { pad: ui.Insets { left: 4.0, right: 4.0, top: 7.0, bottom: 2.0, specified: true }, radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
             v.row("vh-mode", ui.Box { gap: 4.0, h: .Hug, align: .Center, style: mode_st }, |mut v| {
                 v.on_click(.CycleMode)
                 tiny_icon(mut v, "vh-mode-ic", mode_icon, p.muted, amethyst.theme.ICON_S)
             })
-            let more_st = v.style(ui.Style { pad: ui.Insets.xy(4.0, 2.0), radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
+            let more_st = v.style(ui.Style { pad: ui.Insets { left: 4.0, right: 4.0, top: 7.0, bottom: 2.0, specified: true }, radius: amethyst.theme.RADIUS_S, hover_bg: .Some(p.hover), animate: true })
             v.row("vh-more", ui.Box { gap: 4.0, h: .Hug, align: .Center, style: more_st }, |mut v| {
                 v.text("vh-more-t", "⋮", v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(15.0, amethyst.fonts.REGULAR) }))
             })
@@ -1454,8 +1477,7 @@ fn draw_pane(s: App, pi: u64, mut v: ui.View<Msg>, p: amethyst.theme.Palette, wi
                     let selected = ti == act
                     let st = v.style(ui.Style { bg: .Some(if selected { p.tab_active } else { ui.Color.clear() }), hover_bg: .Some(p.hover), pressed_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, animate: true })
                     let ts = v.style(ui.Style { color: .Some(if selected { p.text } else { p.muted }), font: ui.Font.sized(13.0, amethyst.fonts.REGULAR) })
-                    let xs = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
-                let xs_ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY)
+                    let xs = v.style(ui.Style { color: .Some(p.muted), hover_bg: .Some(p.selected), font: ui.Font.sized(20.0, amethyst.fonts.REGULAR), pad: ui.Insets.xy(4.0, 0.0), radius: amethyst.theme.RADIUS_S, animate: true })
                     let label = "${tab_title(t.path.clone(), t.view)}${if t.dirty { " •" } else { "" }}"
                     v.row("stk-${ti}", ui.Box { gap: 6.0, h: .Fixed(28.0), w: .Fill, align: .Center, style: st, pad: ui.Insets { left: 8.0, right: 6.0, top: 0.0, bottom: 0.0, specified: true } }, |mut v| {
                         v.on_click(.SwitchTab(pi, ti))

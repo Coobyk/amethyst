@@ -525,6 +525,72 @@ fn block_kind_id(kind: amethyst.markdown.BlockKind) -> u64 {
     }
 }
 
+fn est_inline_lines(text: str, cols: u64) -> u64 {
+    let spans = amethyst.markdown.parse_inline(text)
+    let words = spans_to_words(spans)
+    let lines = wrap_words(words, cols)
+    if lines.len() == 0u64 { 1u64 } else { lines.len() }
+}
+
+/// Rough rendered height of the preview column, used to size the scrollbar thumb.
+fn est_preview_height(tab: Tab, content_w: f32) -> f32 {
+    let (_props, body_text) = amethyst.frontmatter.split(tab.text.clone())
+    let doc = amethyst.markdown.parse(body_text)
+    if doc.blocks.len() == 0u64 { return 0.0 }
+    let cols = cols_for(content_w - 81.0, 8.0)
+    let h = 20.0f32 + 48.0 + 32.0
+    let prev_k = 0u64
+    for bi in 0..doc.blocks.len() {
+        let b = doc.blocks[bi]
+        let k = block_kind_id(b.kind)
+        let g = if bi == 0u64 { 7.0 }
+            else if prev_k == 1u64 && k == 2u64 { 10.5 }
+            else if prev_k == 1u64 && k >= 3u64 && k <= 5u64 { 8.5 }
+            else if k >= 3u64 && k <= 5u64 {
+                if prev_k == k { if k == 5u64 { 3.5 } else { 4.5 } }
+                else if prev_k >= 3u64 && prev_k <= 5u64 { if k == 5u64 && prev_k == 4u64 { 31.0 } else { 29.0 } }
+                else if prev_k == 8u64 { 26.5 }
+                else { 24.5 }
+            }
+            else if k == 1u64 {
+                if prev_k >= 3u64 && prev_k <= 5u64 { 24.0 } else { 27.0 }
+            }
+            else if prev_k == 2u64 && k == 8u64 { 26.5 }
+            else { 24.5 }
+        h += g
+        match b.kind {
+            .Heading => {
+                let size = if b.level == 1u64 { amethyst.theme.HEADING_H1 } else if b.level == 2u64 { amethyst.theme.HEADING_H2 } else if b.level == 3u64 { amethyst.theme.HEADING_H3 } else if b.level == 4u64 { amethyst.theme.HEADING_H4 } else if b.level == 5u64 { amethyst.theme.HEADING_H5 } else { amethyst.theme.HEADING_H6 }
+                let top = if b.level <= 2u64 { 14.0 } else { 8.0 }
+                h += size * 1.07 * 1.25 + top + 14.0
+            },
+            .Paragraph | .Bullet | .Ordered | .Task | .Quote => {
+                let n = est_inline_lines(b.text, cols)
+                h += n.to_f32() * 21.0 + (n - 1u64).to_f32() * 2.0
+            },
+            .Callout => {
+                let n = est_inline_lines(b.body, cols_for(content_w - 137.0, 8.0))
+                h += 33.0 + 21.0 + 8.0 + n.to_f32() * 21.0
+            },
+            .Code => {
+                let lines = 1u64
+                let i = 0u64
+                while i < b.text.len() {
+                    if b.text.byte(i) == 10u8 { lines += 1u64 }
+                    i += 1u64
+                }
+                h += 24.0 + 22.0 + lines.to_f32() * 18.0
+            },
+            .MathBlock => { h += 58.0 },
+            .Rule => { h += 17.0 },
+            .Table => { h += 20.0 + b.rows.len().to_f32() * 18.0 },
+            .Media => { h += 120.0 },
+        }
+        prev_k = k
+    }
+    h
+}
+
 pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     let p = amethyst.theme.th(s.dark)
     let (props, body_text) = amethyst.frontmatter.split(tab.text.clone())
@@ -536,6 +602,17 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     v.row("preview-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("pl", .Fill, .Fixed(1.0))
         v.col("preview-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
+            // Obsidian's preview scroll extent runs longer than our block model
+            // (its markdown sizer adds trailing space), so scale the estimate to
+            // match the reference thumb proportions.
+            let est_h = est_preview_height(tab.clone(), content_w) * 1.34
+            let view_h = if v.vp().h > 100.0 { v.vp().h - 100.0 } else { 0.0 }
+            let thumb_h = 0.0f32
+            if view_h > 0.0 && est_h > view_h {
+                thumb_h = view_h * view_h / est_h
+                if thumb_h < 48.0 { thumb_h = 48.0 }
+            }
+            v.stack("preview-stack", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
             v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 20.0, bottom: 32.0, left: 32.0, right: 43.0, specified: true } }) { mut v =>
                 v.col("preview-input", ui.Box { w: .Fill, gap: 0.0 }, |mut v| {
                 inline_title(tab.clone(), mut v, p)
@@ -755,6 +832,13 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                 })
                 v.on_input { move e => preview_event(e) }
             }
+            if thumb_h > 0.0 {
+                let thumb_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(229u8, 229u8, 229u8, 1.0)), radius: 3.5 })
+                v.col("sb-layer", ui.Box { h: .Fill, w: .Fill, align: .End, justify: .Start, pad: ui.Insets { right: 1.0, top: 1.0, specified: true } }, |mut v| {
+                    v.rect("sb-thumb", ui.Box { w: .Fixed(7.0), h: .Fixed(thumb_h), style: thumb_st })
+                })
+            }
+            })
         })
         v.spacer("pr", .Fill, .Fixed(1.0))
     })

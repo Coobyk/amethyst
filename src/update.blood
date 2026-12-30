@@ -21,7 +21,7 @@ fn pane_root(s: App) -> ui.Id {
 }
 
 fn preview_focus_id(s: App) -> ui.Id {
-    pane_root(s).child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+    pane_root(s).child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input")
 }
 
 fn focus_id(s: App) -> ui.Id {
