@@ -986,6 +986,7 @@ pub fn draw_icon(mut c: ui.canvas.Ctx, name: str, x: f32, y: f32, size: f32, col
     else if name == "arrow-left" { stroke_pts(mut c, ARROW_LEFT, x, y, size, color) }
     else if name == "type" { stroke_pts(mut c, TYPE, x, y, size, color) }
     else if name == "pencil" { stroke_pts(mut c, PENCIL_LINE, x, y, size, color) }
+    else if name == "pencil-line" { stroke_pts(mut c, PENCIL_LINE, x, y, size, color) }
     else if name == "columns" { stroke_pts(mut c, COLUMNS_2, x, y, size, color) }
     else if name == "save" { stroke_pts(mut c, SAVE, x, y, size, color) }
     else if name == "eye" { stroke_pts(mut c, EYE, x, y, size, color) }
