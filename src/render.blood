@@ -612,9 +612,9 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             else { 24.5 }
                         }
                         else if k == 1u64 {
-                            if prev_k >= 3u64 && prev_k <= 5u64 { 24.0 } else { 27.0 }
+                            if prev_k >= 3u64 && prev_k <= 5u64 { 24.0 } else if prev_k == 8u64 { 26.0 } else { 27.0 }
                         }
-                        else if prev_k == 2u64 && k == 8u64 { 26.5 }
+                        else if prev_k == 2u64 && k == 8u64 { 25.5 }
                         else { 24.5 }
                     gaps.push(g)
                     prev_k = k
@@ -700,7 +700,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             v.col("b${bi}", ui.Box { gap: 2.0, style: qs }, |mut v| render_inline(mut v, p, b.text, cols, body_size, true))
                         },
                         .Callout => {
-                            let cs = v.style(ui.Style { bg: .Some(ui.Color.srgb(230u8, 240u8, 252u8, 1.0)), radius: 8.0, pad: ui.Insets { top: 16.0, bottom: 17.0, left: 16.0, right: 16.0, specified: true } })
+                            let cs = v.style(ui.Style { bg: .Some(ui.Color.srgb(230u8, 240u8, 252u8, 1.0)), radius: 8.0, border_w: 1.0, border: .Some(ui.Color.srgb(218u8, 234u8, 250u8, 1.0)), pad: ui.Insets { top: 17.0, bottom: 18.0, left: 16.0, right: 16.0, specified: true } })
                             let cblue = ui.Color.srgb(8u8, 109u8, 221u8, 1.0)
                             let ts = v.style(ui.Style { color: .Some(cblue), font: ui.Font.sized(17.0, amethyst.fonts.BOLD) })
                             let title = if b.text.len() > 0u64 { b.text.clone() } else { b.lang.clone() }
@@ -711,7 +711,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                                     v.text("title", title.clone(), ts)
                                 })
                                 if cbody.len() > 0u64 {
-                                    v.col("cbody", ui.Box { gap: 2.0, pad: ui.Insets { left: 24.0, specified: true } }, |mut v| render_inline(mut v, p, cbody.clone(), cols_for(content_w - 137.0, 8.0), 17.0, false))
+                                    v.col("cbody", ui.Box { gap: 2.0, pad: ui.Insets { left: 25.0, specified: true } }, |mut v| render_inline(mut v, p, cbody.clone(), cols_for(content_w - 137.0, 8.0), 17.0, false))
                                 }
                             })
                         },
