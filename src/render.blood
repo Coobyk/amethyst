@@ -747,7 +747,7 @@ fn heading_height(level: u64) -> f32 {
 }
 
 pub fn inline_title(tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(amethyst.theme.HEADING_H1 * 1.22, amethyst.fonts.BOLD), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets { top: 4.0, bottom: 4.0, left: 4.0, right: 4.0, specified: true }, animate: true })
+    let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(amethyst.theme.HEADING_H1 * 1.07, amethyst.fonts.BOLD), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets { top: 4.0, bottom: 4.0, left: 4.0, right: 4.0, specified: true }, animate: true })
     v.row("inline-title", ui.Box { h: .Fixed(42.0), w: .Fill, gap: 0.0, align: .Center }, |mut v| {
         v.on_click(.RenameOpen)
         v.text("it", amethyst.util.stem(tab.path.clone()), st)
