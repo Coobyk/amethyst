@@ -467,7 +467,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
     let strip = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets { left: 4.0, right: 4.0, top: 0.0, bottom: 0.0, specified: true } })
     v.col("sidebar", ui.Box { w: .Fixed(s.sidebar_w), h: .Fill, style: bg, gap: 0.0 }, |mut v| {
         // Sidebar tab strip: icon-only tabs.
-        v.row("sd-tabs", ui.Box { gap: 3.0, h: .Fixed(32.0), style: strip, align: .Center }, |mut v| {
+        v.row("sd-tabs", ui.Box { gap: 3.0, h: .Fixed(54.0), style: strip, align: .Center }, |mut v| {
             icon_button_wh(mut v, "sd-tab-files", "files", p, true, 32.0, 28.0, .Noop)
             icon_button_wh(mut v, "sd-tab-search", "search", p, false, 32.0, 28.0, .SearchOpen)
             icon_button_wh(mut v, "sd-tab-bookmarks", "bookmark", p, false, 32.0, 28.0, .Noop)
@@ -476,7 +476,7 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
         })
         // Explorer header actions.
         let sort_st = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(10.5, amethyst.fonts.REGULAR) })
-        v.row("shead", ui.Box { gap: 2.0, h: .Fixed(30.0), align: .Center, pad: ui.Insets { left: 64.0, right: 8.0, top: 2.0, bottom: 0.0, specified: true } }, |mut v| {
+        v.row("shead", ui.Box { gap: 2.0, h: .Fixed(29.0), align: .Center, pad: ui.Insets { left: 64.0, right: 8.0, top: 2.0, bottom: 0.0, specified: true } }, |mut v| {
             icon_button_wh(mut v, "s-new", "new-note", p, false, 28.0, 24.0, .NewNoteOpen)
             icon_button_wh(mut v, "s-folder", "folder-plus", p, false, 28.0, 24.0, .NewFolderOpen)
             icon_button_wh(mut v, "s-sort", "sort", p, s.sort_mode != 0u64, 28.0, 24.0, .CycleSort)
