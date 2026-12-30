@@ -109,7 +109,7 @@ test "typing in reading view does nothing" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input")
         assert w.slab.shown.find(pid) is .Some(_)
         w.input_with(mut app, .Focus { id: pid }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
@@ -382,7 +382,7 @@ test "space bar inserts a space in source and reading modes" {
         app2.mode = .Preview
         let w2 = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let _ = w2.step_with(app2, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let pid = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input")
         w2.input_with(mut app2, .Focus { id: pid }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w2.step_with(app2, mut sh, ui.OutlineText {}, amethyst.root_draw)
         let before2 = app2.panes[0u64].tabs[0u64].text.clone()
@@ -456,7 +456,7 @@ test "ctrl+e toggles editing and reading and code blocks get a copy button" {
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleMode, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Preview
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let copy_id = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("b0").child("code-head").child("copy-code")
+        let copy_id = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input").child("b0").child("code-head").child("copy-code")
         assert w.slab.shown.find(copy_id) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.CycleMode, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.mode is .Source
@@ -1658,7 +1658,7 @@ test "tab drag reorders tabs and splits at the pane edge" {
         assert app.tab_drag_active
         assert app.tab_drop_index == 2u64
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-drop-b-2")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tb-row").child("tab-drop-b-2")) is .Some(_)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.TabUp(0u64, 340.0f32, 20.0f32), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert app.panes[0u64].tabs[0u64].path == "B.md"
         assert app.panes[0u64].tabs[1u64].path == "C.md"
@@ -1723,12 +1723,12 @@ test "stacked tabs toggle renders a vertical tab list" {
         assert w.slab.shown.find(pane.child("stacked-tabs")) is .Some(_)
         assert w.slab.shown.find(pane.child("stacked-tabs").child("stk-0")) is .Some(_)
         assert w.slab.shown.find(pane.child("stacked-tabs").child("stk-1")) is .Some(_)
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-0")) is .None
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tb-row").child("tab-0")) is .None
         ui.dispatch_with(mut w, mut app, amethyst.Msg.ToggleStackedTabs, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert !app.stacked_tabs
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         assert w.slab.shown.find(pane.child("stacked-tabs")) is .None
-        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-0")) is .Some(_)
+        assert w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tb-row").child("tab-0")) is .Some(_)
     }
 }
 
@@ -1751,7 +1751,7 @@ test "overflow tab strip keeps the active tab visible with scroll chevrons" {
         let w = ui.Scene.open<amethyst.Msg>(64, 900.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let tabbar = ui.key("root").child("body").child("center").child("tabbar")
+        let tabbar = ui.key("root").child("body").child("center").child("tabbar").child("tb-row")
         assert w.slab.shown.find(tabbar.child("tab-9")) is .Some(_)
         assert w.slab.shown.find(tabbar.child("tab-0")) is .None
         assert w.slab.shown.find(tabbar.child("tb-left")) is .Some(_)
@@ -1774,7 +1774,7 @@ test "pointer clicks on tab chrome switch tabs and close the active tab" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let tabbar = ui.key("root").child("body").child("center").child("tabbar")
+        let tabbar = ui.key("root").child("body").child("center").child("tabbar").child("tb-row")
         let ix = w.slab.shown.find(tabbar.child("tab-0")) ?? u64.MAX
         assert ix != u64.MAX
         let r0 = w.slab.shown.presented[ix]
@@ -1782,7 +1782,7 @@ test "pointer clicks on tab chrome switch tabs and close the active tab" {
         w.input_with(mut app, .Up { x: r0.x + 20.0, y: r0.y + 14.0 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         assert amethyst.current_tab(app) == .Some("Alpha.md")
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let xix = w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tab-0").child("face").child("face-row").child("x")) ?? u64.MAX
+        let xix = w.slab.shown.find(ui.key("root").child("body").child("center").child("tabbar").child("tb-row").child("tab-0").child("face").child("face-row").child("x")) ?? u64.MAX
         assert xix != u64.MAX
         let xr = w.slab.shown.presented[xix]
         w.input_with(mut app, .Down { x: xr.x + xr.w * 0.5, y: xr.y + xr.h * 0.5 }, amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
@@ -1808,7 +1808,7 @@ test "inline image embeds render parsed sizes and missing fallback" {
         let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input")
         let ix1 = w.slab.shown.find(input.child("b1").child("imgwrap")) ?? u64.MAX
         assert ix1 != u64.MAX
         let r1 = w.slab.shown.presented[ix1]
@@ -1852,7 +1852,7 @@ test "clicking an inline image opens and closes the lightbox" {
         let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input")
         let img = input.child("b0").child("imgwrap")
         let iid = w.slab.shown.find(img) ?? u64.MAX
         assert iid != u64.MAX
@@ -1903,7 +1903,7 @@ test "audio and PDF embeds render player controls and open attachment tab" {
         let w = ui.Scene.open<amethyst.Msg>(128, 1200.0, 900.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input")
+        let input = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input")
         let audio = input.child("b0").child("embed-audio")
         assert w.slab.shown.find(audio) is .Some(_)
         assert w.slab.shown.find(audio.child("audio-head").child("audio-meta").child("audio-time")) is .Some(_)
@@ -2424,7 +2424,7 @@ test "clickable checkbox property toggles frontmatter" {
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
         ui.dispatch_with(mut w, mut app, amethyst.Msg.SetPropTypeFor("archived".clone(), "checkbox".clone()), amethyst.root_draw, |mut s: amethyst.App, move m: amethyst.Msg, move c: ui.Cmds<amethyst.Msg>| amethyst.handle_cmds(mut s, move m, move c))
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let props = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("props")
+        let props = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input").child("props")
         let check = props.child("pr0").child("prop-check")
         assert w.slab.shown.find(check) is .Some(_)
         assert w.slab.shown.find(check.child("state")) is .Some(_)
@@ -2449,7 +2449,7 @@ test "list properties render as tag pills" {
         let w = ui.Scene.open<amethyst.Msg>(64, 1100.0, 760.0)
         let sh = ui.Window.headless(.Dark)
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, amethyst.root_draw)
-        let props = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-scroll").child("preview-input").child("props")
+        let props = ui.key("root").child("body").child("center").child("pane").child("note-pane").child("preview-row").child("preview-col").child("preview-stack").child("preview-scroll").child("preview-input").child("props")
         let pills = props.child("pr0").child("prop-pills")
         assert w.slab.shown.find(pills) is .Some(_)
         assert w.slab.shown.find(pills.child("pill0")) is .Some(_)
