@@ -187,7 +187,7 @@ fn word_style(mut v: ui.View<Msg>, p: amethyst.theme.Palette, kind: amethyst.mar
     match kind {
         .Bold => v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size, amethyst.fonts.BOLD) })
         .Italic => v.style(ui.Style { color: .Some(base), font: ui.Font.sized(size, amethyst.fonts.ITALIC) })
-        .Code => v.style(ui.Style { color: .Some(p.accent), bg: .Some(p.code_bg), font: ui.Font.sized(size - 1.0, amethyst.fonts.CODE), pad: ui.Insets.xy(4.0, 0.0), radius: 4.0 })
+        .Code => v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size - 1.0, amethyst.fonts.CODE), pad: ui.Insets.xy(4.0, 0.0), radius: 4.0 })
         .Strike => v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
         .Highlight => v.style(ui.Style { color: .Some(p.text), bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.REGULAR) })
         .WikiLink => v.style(ui.Style { color: .Some(p.link), hover_bg: .Some(p.accent_soft), font: ui.Font.sized(size, amethyst.fonts.MEDIUM), pad: ui.Insets.xy(1.0, 0.0), radius: 3.0 })
@@ -209,7 +209,23 @@ fn render_inline(mut v: ui.View<Msg>, p: amethyst.theme.Palette, text: str, max_
             for wi in 0..line.len() {
                 let w = line[wi]
                 let st = word_style(mut v, p, w.kind, size, muted)
-                if w.kind is .Math {
+                if w.kind is .WikiLink {
+                    let ul_st = v.style(ui.Style { bg: .Some(p.link) })
+                    v.stack("w${wi}", ui.Box { w: .Hug, h: .Hug }, |mut v| {
+                        v.text("t", w.text.clone(), st)
+                        v.col("ul", ui.Box { pad: ui.Insets { top: 18.0, specified: true } }, |mut v| {
+                            v.rect("l", ui.Box { w: .Fill, h: .Fixed(1.0), style: ul_st })
+                        })
+                    })
+                } else if w.kind is .Code {
+                    let bg_st = v.style(ui.Style { bg: .Some(p.code_bg), radius: 4.0 })
+                    v.stack("w${wi}", ui.Box { w: .Hug, h: .Hug }, |mut v| {
+                        v.col("bgw", ui.Box { pad: ui.Insets { top: 1.0, specified: true } }, |mut v| {
+                            v.rect("bg", ui.Box { w: .Fill, h: .Fixed(21.0), style: bg_st })
+                        })
+                        v.text("t", w.text.clone(), st)
+                    })
+                } else if w.kind is .Math {
                     v.text("w${wi}", amethyst.mathrender.render(w.text), st)
                 } else {
                     v.text("w${wi}", w.text, st)
@@ -520,7 +536,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
     v.row("preview-row", ui.Box { h: .Fill, w: .Fill, gap: 0.0 }, |mut v| {
         v.spacer("pl", .Fill, .Fixed(1.0))
         v.col("preview-col", ui.Box { w: .Fixed(content_w), h: .Fill }, |mut v| {
-            v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 20.0, bottom: 32.0, left: 32.0, right: 44.0, specified: true } }) { mut v =>
+            v.scroll("preview-scroll", ui.Box { h: .Fill, w: .Fill, gap: 8.0, pad: ui.Insets { top: 20.0, bottom: 32.0, left: 32.0, right: 43.0, specified: true } }) { mut v =>
                 v.col("preview-input", ui.Box { w: .Fill, gap: 0.0 }, |mut v| {
                 inline_title(tab.clone(), mut v, p)
                 if props.len() > 0u64 {
@@ -596,9 +612,9 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             else { 24.5 }
                         }
                         else if k == 1u64 {
-                            if prev_k >= 3u64 && prev_k <= 5u64 { 24.0 } else { 27.0 }
+                            if prev_k >= 3u64 && prev_k <= 5u64 { 24.0 } else if prev_k == 8u64 { 26.0 } else { 27.0 }
                         }
-                        else if prev_k == 2u64 && k == 8u64 { 26.5 }
+                        else if prev_k == 2u64 && k == 8u64 { 25.5 }
                         else { 24.5 }
                     gaps.push(g)
                     prev_k = k
@@ -609,9 +625,11 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                     match b.kind {
                         .Heading => {
                             let size = if b.level == 1u64 { amethyst.theme.HEADING_H1 } else if b.level == 2u64 { amethyst.theme.HEADING_H2 } else if b.level == 3u64 { amethyst.theme.HEADING_H3 } else if b.level == 4u64 { amethyst.theme.HEADING_H4 } else if b.level == 5u64 { amethyst.theme.HEADING_H5 } else { amethyst.theme.HEADING_H6 }
-                            let top = if b.level <= 2u64 { 14.0 } else { 8.0 }
-                            let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size * 1.07, amethyst.fonts.BOLD) })
-                            v.col("b${bi}", ui.Box { gap: 2.0, pad: ui.Insets { top, bottom: 14.0, specified: true } }, |mut v| {
+                            let top = if b.level == 1u64 { 13.0 } else if b.level == 2u64 { 14.0 } else { 8.0 }
+                            let bottom = if b.level == 1u64 { 13.0 } else { 14.0 }
+                            let scale = if b.level == 1u64 { 1.12 } else { 1.07 }
+                            let ht = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(size * scale, amethyst.fonts.BOLD) })
+                            v.col("b${bi}", ui.Box { gap: 2.0, pad: ui.Insets { top, bottom, specified: true } }, |mut v| {
                                 v.text("h", amethyst.markdown.plain_text(b.text), ht)
                             })
                         },
@@ -619,7 +637,7 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             v.col("b${bi}", ui.Box { gap: 2.0 }, |mut v| render_inline(mut v, p, b.text, cols, body_size, false))
                         },
                         .Bullet => {
-                            let indent = (b.depth * 18u64).to_f32() + 9.0
+                            let indent = (b.depth * 18u64).to_f32() + 10.0
                             v.row("b${bi}", ui.Box { gap: 5.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
                                 let st = v.style(ui.Style { color: .Some(p.faint), font: ui.Font.sized(body_size, amethyst.fonts.BOLD) })
                                 v.text("dot", "•", st)
@@ -636,12 +654,12 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             })
                         },
                         .Task => {
-                            let indent = (b.depth * 18u64).to_f32() + 6.0
+                            let indent = (b.depth * 18u64).to_f32() + 7.0
                             let mark = if b.checked { "☑" } else { "☐" }
                             let body_text = b.text.clone()
                             let st = v.style(ui.Style { color: .Some(if b.checked { p.muted } else { p.accent }), font: ui.Font.sized(17.0, amethyst.fonts.REGULAR) })
                             let box_st = v.style(ui.Style { bg: .Some(if b.checked { p.accent } else { ui.Color.clear() }), border_w: if b.checked { 0.0 } else { 1.5 }, border: .Some(if b.checked { p.accent } else { p.faint }), radius: 4.0 })
-                            v.row("b${bi}", ui.Box { gap: 4.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
+                            v.row("b${bi}", ui.Box { gap: 9.0, pad: ui.Insets { left: indent, specified: true } }, |mut v| {
                                 v.stack("box-wrap", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center }, |mut v| {
                                     v.rect("box", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: box_st })
                                     if b.checked {
@@ -653,7 +671,9 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                                     let strike = v.style(ui.Style { bg: .Some(p.muted) })
                                     v.stack("body-wrap", ui.Box { w: .Fill, h: .Hug }, |mut v| {
                                         v.col("body", ui.Box { gap: 2.0, pad: ui.Insets { top: 0.0, bottom: 0.0, specified: true } }, |mut v| render_inline(mut v, p, b.text, cols - 4u64, body_size, b.checked))
-                                        v.rect("strike", ui.Box { w: .Fixed(amethyst.markdown.plain_text(b.text.clone()).len().to_f32() * 7.2), h: .Fixed(1.0), pad: ui.Insets { top: 12.0, bottom: 0.0, left: 0.0, right: 0.0, specified: true }, style: strike })
+                                        v.col("strike-wrap", ui.Box { pad: ui.Insets { top: 7.5, bottom: 0.0, left: 0.0, right: 0.0, specified: true } }, |mut v| {
+                                            v.rect("strike", ui.Box { w: .Fixed(amethyst.markdown.plain_text(b.text.clone()).len().to_f32() * 8.45), h: .Fixed(1.0), style: strike })
+                                        })
                                     })
                                 } else {
                                     v.col("body", ui.Box { gap: 2.0 }, |mut v| render_inline(mut v, p, b.text, cols - 4u64, body_size, b.checked))
@@ -680,14 +700,18 @@ pub fn draw_preview(s: App, tab: Tab, mut v: ui.View<Msg>, width: f32) {
                             v.col("b${bi}", ui.Box { gap: 2.0, style: qs }, |mut v| render_inline(mut v, p, b.text, cols, body_size, true))
                         },
                         .Callout => {
-                            let cs = v.style(ui.Style { bg: .Some(ui.Color.srgb(230u8, 240u8, 252u8, 1.0)), radius: 8.0, pad: ui.Insets { top: 16.0, bottom: 17.0, left: 16.0, right: 16.0, specified: true } })
-                            let ts = v.style(ui.Style { color: .Some(ui.Color.srgb(68u8, 138u8, 255u8, 1.0)), font: ui.Font.sized(17.0, amethyst.fonts.SEMIBOLD) })
+                            let cs = v.style(ui.Style { bg: .Some(ui.Color.srgb(230u8, 240u8, 252u8, 1.0)), radius: 8.0, border_w: 1.0, border: .Some(ui.Color.srgb(218u8, 234u8, 250u8, 1.0)), pad: ui.Insets { top: 17.0, bottom: 18.0, left: 16.0, right: 16.0, specified: true } })
+                            let cblue = ui.Color.srgb(8u8, 109u8, 221u8, 1.0)
+                            let ts = v.style(ui.Style { color: .Some(cblue), font: ui.Font.sized(17.0, amethyst.fonts.BOLD) })
                             let title = if b.text.len() > 0u64 { b.text.clone() } else { b.lang.clone() }
                             let cbody = b.body.clone()
                             v.col("b${bi}", ui.Box { gap: 8.0, style: cs }, |mut v| {
-                                v.text("title", "✎  ${title}", ts)
+                                v.row("title-row", ui.Box { gap: 10.0, h: .Hug, align: .Center }, |mut v| {
+                                    tiny_icon(mut v, "ic", "pencil", cblue, 16.0)
+                                    v.text("title", title.clone(), ts)
+                                })
                                 if cbody.len() > 0u64 {
-                                    v.col("cbody", ui.Box { gap: 2.0, pad: ui.Insets { left: 24.0, specified: true } }, |mut v| render_inline(mut v, p, cbody.clone(), cols_for(content_w - 137.0, 8.0), 17.0, false))
+                                    v.col("cbody", ui.Box { gap: 2.0, pad: ui.Insets { left: 25.0, specified: true } }, |mut v| render_inline(mut v, p, cbody.clone(), cols_for(content_w - 137.0, 8.0), 17.0, false))
                                 }
                             })
                         },
@@ -786,7 +810,7 @@ fn heading_height(level: u64) -> f32 {
 }
 
 pub fn inline_title(tab: Tab, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
-    let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(amethyst.theme.HEADING_H1 * 1.07, amethyst.fonts.BOLD), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets { top: 4.0, bottom: 4.0, left: 0.0, right: 4.0, specified: true }, animate: true })
+    let st = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(amethyst.theme.HEADING_H1 * 1.09, amethyst.fonts.BOLD), hover_bg: .Some(p.hover), radius: amethyst.theme.RADIUS_S, pad: ui.Insets { top: 4.0, bottom: 4.0, left: 0.0, right: 4.0, specified: true }, animate: true })
     v.row("inline-title", ui.Box { h: .Fixed(48.0), w: .Fill, gap: 0.0, align: .Center }, |mut v| {
         v.on_click(.RenameOpen)
         v.text("it", amethyst.util.stem(tab.path.clone()), st)
