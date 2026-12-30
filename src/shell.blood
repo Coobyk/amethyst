@@ -666,8 +666,16 @@ fn draw_sidebar(s: App, mut v: ui.View<Msg>, p: amethyst.theme.Palette) {
             })
             v.spacer("vf-gap", .Fill, .Fixed(1.0))
             v.row("vault-actions", ui.Box { gap: 0.0, h: .Hug, align: .Center }, |mut v| {
-                icon_button_wh(mut v, "s-help", "help", p, false, 28.0, 24.0, .OpenHelp)
-                icon_button_wh(mut v, "s-settings", "settings", p, false, 28.0, 24.0, .OpenSettings)
+                let va_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.selected), radius: amethyst.theme.RADIUS_S, animate: true })
+                let va_ink = ui.Color.with_alpha(p.muted, amethyst.theme.ICON_OPACITY)
+                v.canvas_static_styled("s-help", ui.Size { w: 28.0, h: 24.0 }, va_st, |mut c: ui.canvas.Ctx| {
+                    amethyst.icons.draw_icon(mut c, "help", 14.0, 4.0, amethyst.theme.ICON_S, va_ink)
+                })
+                v.on_click(.OpenHelp)
+                v.canvas_static_styled("s-settings", ui.Size { w: 28.0, h: 24.0 }, va_st, |mut c: ui.canvas.Ctx| {
+                    amethyst.icons.draw_icon(mut c, "settings", 14.0, 4.0, amethyst.theme.ICON_S, va_ink)
+                })
+                v.on_click(.OpenSettings)
             })
         })
     })
